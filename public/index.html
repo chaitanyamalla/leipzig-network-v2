@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Leipzig · Network replay v2</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  *{box-sizing:border-box} html,body{margin:0;height:100%;overflow:hidden;
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b;background:#e9e7dc}
+  #gl{position:absolute;inset:0;touch-action:none}
+  .panel{position:absolute;background:rgba(255,255,255,.93);backdrop-filter:blur(10px);
+    border:1px solid rgba(20,30,45,.12);border-radius:14px;
+    box-shadow:0 10px 30px rgba(20,30,45,.16);padding:12px 14px}
+  #head{top:12px;left:12px}
+  #head h1{margin:0;font-size:22px;display:inline;letter-spacing:-.02em}
+  #head .sub{color:#5b6b7d;font-size:13px;margin-left:8px}
+  .badge{display:inline-block;margin-top:7px;font-size:10px;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;background:#e8f0fe;color:#1a56db;border-radius:999px;padding:3px 8px}
+  .badge.warn{background:#fff4e0;color:#9a6200}
+  #modes{top:12px;right:12px;display:flex;gap:7px;padding:8px}
+  .mode{border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;text-align:left}
+  .mode b{display:block;font-size:14px}.mode span{font-size:11px;color:#66788c}
+  .mode.off{opacity:.42}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+  #controls{left:50%;transform:translateX(-50%);bottom:12px;width:min(920px,calc(100% - 20px));padding:10px 14px 8px}
+  #row{display:flex;align-items:center;gap:9px}
+  button.ctl{border:1px solid #d7dee8;background:#fff;border-radius:9px;padding:7px 11px;cursor:pointer;font-size:14px}
+  #play{width:44px;height:38px;font-size:16px;background:#17202b;color:#fff;border-color:#17202b}
+  #clock{font-variant-numeric:tabular-nums;font-weight:750;font-size:19px;min-width:88px}
+  #date{color:#66788c;font-size:12px}
+  select{border:1px solid #d7dee8;border-radius:9px;padding:7px;background:#fff}
+  #hist{width:100%;height:30px;display:block;margin-top:6px}
+  #slider{width:100%;accent-color:#1a56db;margin:2px 0 0}
+  .ticks{display:flex;justify-content:space-between;color:#8494a7;font-size:10px}
+  #card{right:12px;bottom:150px;width:280px;display:none;font-size:13px}
+  #card h2{margin:0 0 4px;font-size:16px}#card p{margin:3px 0;color:#52657a;line-height:1.45}
+  #card .close{position:absolute;top:6px;right:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66788c}
+  .linechip{display:inline-block;color:#fff;font-weight:800;font-size:12px;border-radius:999px;padding:3px 9px;margin:2px 1px}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#e9e7dc;z-index:5;font-size:17px}
+  #hint{left:12px;bottom:150px;font-size:12px;color:#52657a;padding:8px 11px}
+  @media(max-width:700px){
+    #head{top:8px;left:8px;padding:8px 10px;max-width:calc(100% - 16px)}
+    #head h1{font-size:17px}#head .sub{display:none}
+    #head button.ctl,#head select{padding:5px 8px;font-size:13px}
+    #camera{max-width:112px}
+    #modes{top:auto;bottom:164px;right:8px;padding:5px;gap:5px}
+    .mode{padding:4px 8px}.mode b{font-size:12px}.mode>span{display:none}
+    #controls{bottom:8px;width:calc(100% - 16px);padding:8px 10px 6px}
+    #row{gap:6px}#controls button.ctl{padding:5px 8px;font-size:13px}
+    #play{width:38px;height:32px}#clock{font-size:15px;min-width:68px}
+    #date{display:none}#hist{height:20px}
+    #card{bottom:210px;left:8px;right:8px;width:auto;max-height:38vh;overflow:auto}
+    #hint{display:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="loading">Loading Leipzig v2…</div>
+
+<header class="panel" id="head">
+  <h1>Leipzig</h1><span class="sub">Network replay · v2 (WebGL)</span><br>
+  <span class="badge" id="dateBadge">Scheduled</span>
+  <span class="badge warn">Not GPS</span>
+  <div style="margin-top:8px;display:flex;gap:7px">
+    <select id="camera" aria-label="Camera view">
+      <option value="centre">City centre</option>
+      <option value="hbf">Hauptbahnhof</option>
+      <option value="augustus">Augustusplatz</option>
+      <option value="thomas">Thomaskirche</option>
+      <option value="full">Whole city</option>
+      <option value="gruenau">Grünau</option>
+      <option value="plagwitz">Plagwitz</option>
+      <option value="gohlis">Gohlis</option>
+      <option value="connewitz">Connewitz</option>
+      <option value="paunsdorf">Paunsdorf</option>
+      <option value="messe">Neue Messe</option>
+    </select>
+    <button class="ctl" id="aboutBtn">About</button>
+  </div>
+</header>
+
+<div class="panel" id="modes">
+  <button class="mode" id="modeTram"><b><span class="dot" style="background:#f5c400"></span>Tram · <span id="countTram">0</span></b><span>LVB trams</span></button>
+  <button class="mode" id="modeBus"><b><span class="dot" style="background:#f5c400"></span>Bus · <span id="countBus">0</span></b><span>LVB buses</span></button>
+  <button class="mode" id="modeTrain"><b><span class="dot" style="background:#009036"></span>S-Bahn · <span id="countTrain">0</span></b><span>MDV trains</span></button>
+</div>
+
+<div class="panel" id="hint">Drag to pan · scroll/pinch to zoom<br>Right-drag / two-finger drag to tilt &amp; rotate</div>
+
+<section class="panel" id="card">
+  <button class="close" id="cardClose" aria-label="Close">×</button>
+  <h2 id="cardTitle"></h2><p id="cardBody"></p><p id="cardNext"></p>
+</section>
+
+<footer class="panel" id="controls">
+  <div id="row">
+    <button class="ctl" id="back">−5m</button>
+    <button class="ctl" id="play">❚❚</button>
+    <button class="ctl" id="fwd">+5m</button>
+    <div><div id="clock">08:00:00</div><div id="date"></div></div>
+    <div style="flex:1"></div>
+    <label style="font-size:13px;color:#66788c">Speed
+      <select id="speed"><option>1</option><option>2</option><option selected>5</option>
+      <option>10</option><option>30</option><option>60</option><option>120</option></select>×
+    </label>
+  </div>
+  <canvas id="hist" width="880" height="30"></canvas>
+  <input id="slider" type="range" min="0" max="86399" step="1" value="28800" aria-label="Time of day">
+  <div class="ticks"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span></div>
+</footer>
+
+<script>
+"use strict";
+const DATA_URL = "https://leipzig-network.vercel.app/data.json";
+const LOD2_BASE = "https://leipzig-network.vercel.app/lod2/";
+const $ = id => document.getElementById(id);
+const ORIGIN = [12.390, 51.3430];
+const MX = 111320 * Math.cos(ORIGIN[1]*Math.PI/180), MY = 110540;
+const toXY = (lon,lat) => [(lon-ORIGIN[0])*MX, (lat-ORIGIN[1])*MY];
+const TRAM_COLORS = {"1":"#e2001a","2":"#009036","3":"#f39200","4":"#951b81","7":"#009fe3",
+  "8":"#e30613","9":"#6f2c91","10":"#00a19a","11":"#8a1538","12":"#f7a600","14":"#005ca9",
+  "15":"#c8102e","16":"#007a33","N10":"#222f5b","N17":"#222f5b"};
+const TUNNEL_STOPS = new Set(["Leipzig Hbf (tief)","Leipzig Markt",
+  "Leipzig Wilhelm-Leuschner-Platz","Leipzig Bayerischer Bahnhof"]);
+const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
+  [12.37539,51.3354],[12.3785,51.3323],[12.38147,51.32947]];
+const CAMERAS = {
+  centre:[12.378,51.3405,2600], hbf:[12.382,51.3455,1500],
+  augustus:[12.380,51.3395,1300], thomas:[12.3725,51.3395,1100],
+  full:[12.390,51.3430,15000], gruenau:[12.285,51.3180,4200],
+  plagwitz:[12.330,51.3300,3000], gohlis:[12.365,51.3650,3000],
+  connewitz:[12.385,51.3050,3400], paunsdorf:[12.460,51.3450,4200],
+  messe:[12.405,51.4000,4200],
+};
+const state = {t:28800, playing:true, speed:5, showTram:true, showBus:true,
+  showTrain:true, data:null, selected:null, selectedStop:null, vehicles:[]};
+const tripById = new Map(), stopIndex = new Map(), segCache = new Map();
+
+/* ---------- renderer / scene ---------- */
+const canvas = $("gl");
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.8));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfe3d2);
+scene.fog = new THREE.Fog(0xdfe3d2, 9000, 26000);
+const camera = new THREE.PerspectiveCamera(50, 1, 10, 60000);
+scene.add(new THREE.AmbientLight(0xffffff, 0.82));
+const sun = new THREE.DirectionalLight(0xffffff, 0.65);
+sun.position.set(-0.6,-1,1.4); scene.add(sun);
+
+// ground
+{
+  const g = new THREE.Mesh(new THREE.PlaneGeometry(34000, 26000),
+    new THREE.MeshLambertMaterial({color:0xd7dcc4}));
+  g.rotation.x = 0; scene.add(g); // XY plane, z up via camera up
+}
+camera.up.set(0,0,1);
+
+// camera rig: target XY, distance, bearing, pitch (deg from horizontal)
+const rig = {tx:0, ty:0, dist:2600, bearing:-18, pitch:52,
+             gtx:0, gty:0, gdist:2600, gbearing:-18, gpitch:52};
+function setCamera(name){
+  const [lon,lat,d] = CAMERAS[name];
+  const [x,y] = toXY(lon,lat);
+  rig.gtx=x; rig.gty=y; rig.gdist=d; rig.gpitch = name==="full"?42:52;
+}
+setCamera("centre");
+Object.assign(rig,{tx:rig.gtx,ty:rig.gty,dist:rig.gdist,pitch:rig.gpitch});
+function updateCamera(dt){
+  const k = 1 - Math.pow(0.0018, dt); // smooth damping
+  for (const [a,b] of [["tx","gtx"],["ty","gty"],["dist","gdist"],
+                       ["bearing","gbearing"],["pitch","gpitch"]])
+    rig[a] += (rig[b]-rig[a]) * k;
+  const br = rig.bearing*Math.PI/180, pr = rig.pitch*Math.PI/180;
+  camera.position.set(
+    rig.tx - Math.sin(br)*Math.cos(pr)*rig.dist,
+    rig.ty - Math.cos(br)*Math.cos(pr)*rig.dist,
+    Math.sin(pr)*rig.dist);
+  camera.lookAt(rig.tx, rig.ty, 0);
+}
+function resize(){
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+/* ---------- pointer controls ---------- */
+const pointers = new Map();
+let lastPinch = 0, downAt = null, moved = 0;
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY, btn:e.button});
+  downAt = {x:e.clientX, y:e.clientY, t:performance.now()}; moved = 0;
+});
+canvas.addEventListener("pointermove", e => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX-p.x, dy = e.clientY-p.y;
+  moved += Math.abs(dx)+Math.abs(dy);
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 2){
+    const [a,b] = [...pointers.values()];
+    const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (lastPinch) rig.gdist = clamp(rig.gdist * lastPinch/d, 350, 22000);
+    lastPinch = d;
+    rig.gpitch = clamp(rig.gpitch + dy*0.25, 18, 80);
+    return;
+  }
+  if (p.btn === 2 || e.shiftKey){
+    rig.gbearing -= dx*0.35;
+    rig.gpitch = clamp(rig.gpitch + dy*0.3, 18, 80);
+  } else {
+    const s = rig.dist * 0.0011, br = rig.bearing*Math.PI/180;
+    rig.gtx -= (Math.cos(br)*dx + Math.sin(br)*dy) * s;
+    rig.gty -= (-Math.sin(br)*dx + Math.cos(br)*dy) * s;
+  }
+});
+const endPointer = e => {
+  pointers.delete(e.pointerId); lastPinch = 0;
+  if (downAt && moved < 6 && performance.now()-downAt.t < 400)
+    handleClick(e.clientX, e.clientY);
+  downAt = null;
+};
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", e => pointers.delete(e.pointerId));
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  rig.gdist = clamp(rig.gdist * Math.exp(e.deltaY*0.0012), 350, 22000);
+}, {passive:false});
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+
+/* ---------- data helpers (same model as v1) ---------- */
+function routeOf(trip){ return state.data.routes[trip.route]; }
+function modeName(t){ return t===0?"Tram":t===2?"S-Bahn":"Bus"; }
+function colorOf(trip){
+  const r = routeOf(trip);
+  if (r.type===0) return TRAM_COLORS[r.name] || "#d92323";
+  if (r.type===2) return "#007a33";
+  return "#38618c";
+}
+function distM(a,b){
+  return Math.hypot((b[0]-a[0])*MX, (b[1]-a[1])*MY);
+}
+function bearingOf(a,b){
+  return (Math.atan2((b[0]-a[0])*MX, (b[1]-a[1])*MY)*180/Math.PI + 360) % 360;
+}
+function segmentFor(cur, nxt){
+  const key = `${cur[2].toFixed(5)},${cur[3].toFixed(5)}>${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}`;
+  let seg = segCache.get(key);
+  if (seg) return seg;
+  let pts;
+  if (TUNNEL_STOPS.has(cur[4]) && TUNNEL_STOPS.has(nxt[4])){
+    const order = ["Leipzig Hbf (tief)","Leipzig Markt",
+      "Leipzig Wilhelm-Leuschner-Platz","Leipzig Bayerischer Bahnhof"];
+    const i = order.indexOf(cur[4]), j = order.indexOf(nxt[4]);
+    pts = TUNNEL_LINE.slice(Math.min(i,j), Math.max(i,j)+2);
+    if (i > j) pts = [...pts].reverse();
+  } else {
+    const revKey = `${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}>${cur[2].toFixed(5)},${cur[3].toFixed(5)}`;
+    const fwd = state.data.segments?.[key];
+    const rev = !fwd && state.data.segments?.[revKey];
+    pts = fwd || (rev ? [...rev].reverse() : [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
+  }
+  const cum = [0];
+  for (let i=1;i<pts.length;i++) cum.push(cum[i-1]+distM(pts[i-1],pts[i]));
+  seg = {pts, cum, total: cum[cum.length-1]||1};
+  segCache.set(key, seg);
+  return seg;
+}
+function rawPoint(seg, d){
+  d = clamp(d, 0, seg.total);
+  let i = 1;
+  while (i < seg.cum.length-1 && seg.cum[i] < d) i++;
+  const span = seg.cum[i]-seg.cum[i-1] || 1;
+  const f = clamp((d-seg.cum[i-1])/span, 0, 1);
+  const a = seg.pts[i-1], b = seg.pts[i];
+  return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+}
+function pointAtDist(seg, d, lateral=0){
+  const p = rawPoint(seg,d);
+  const bearing = bearingOf(rawPoint(seg,d-14), rawPoint(seg,d+14));
+  if (!lateral) return {lon:p[0], lat:p[1], bearing};
+  const rad = (bearing+90)*Math.PI/180;
+  return {lon:p[0]+Math.sin(rad)*lateral/MX, lat:p[1]+Math.cos(rad)*lateral/MY, bearing};
+}
+const ease = x => x*x*(3-2*x);
+function positionAt(trip, t){
+  const st = trip.stops;
+  if (t < st[0][1] || t > st[st.length-1][0]) return null;
+  const type = routeOf(trip).type;
+  const lateral = type===3 ? 2.6 : 0;
+  let lo=0, hi=st.length-1;
+  while (lo < hi){ const mid=(lo+hi)>>1; if (st[mid][1]<=t) lo=mid+1; else hi=mid; }
+  const i = Math.max(0, lo-1), cur = st[i], nxt = st[i+1];
+  const tunnel = type===2 && TUNNEL_STOPS.has(cur[4]) && (!nxt || TUNNEL_STOPS.has(nxt[4]));
+  if (t <= cur[1] || i === st.length-1){
+    const seg = nxt ? segmentFor(cur,nxt) : segmentFor(st[i-1],cur);
+    const dist = nxt ? 0 : seg.total;
+    return {...pointAtDist(seg,dist,lateral), seg, dist, lateral, tunnel,
+            atStop:cur[4], next:nxt?.[4], nextArr:nxt?.[0]};
+  }
+  const seg = segmentFor(cur,nxt), span = nxt[0]-cur[1];
+  const dist = (span>0 ? ease(clamp((t-cur[1])/span,0,1)) : 1) * seg.total;
+  return {...pointAtDist(seg,dist,lateral), seg, dist, lateral, tunnel,
+          atStop:null, next:nxt[4], nextArr:nxt[0]};
+}
+function fmt(t){
+  t = ((t%86400)+86400)%86400;
+  return [t/3600, t%3600/60, t%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
+}
+
+/* ---------- baked city: lines, stops, boundary ---------- */
+function lineMesh(polylines, color, opacity=1, z=1.2){
+  const pos = [];
+  for (const pts of polylines)
+    for (let i=1;i<pts.length;i++){
+      const a = toXY(pts[i-1][0],pts[i-1][1]), b = toXY(pts[i][0],pts[i][1]);
+      pos.push(a[0],a[1],z, b[0],b[1],z);
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
+  return new THREE.LineSegments(geo, new THREE.LineBasicMaterial(
+    {color, transparent:opacity<1, opacity}));
+}
+function buildNetwork(){
+  const tramSegs = [], seen = new Set();
+  for (const trip of state.data.trips){
+    const r = routeOf(trip);
+    for (const s of trip.stops){
+      let e = stopIndex.get(s[4]);
+      if (!e){ e = {name:s[4], lon:s[2], lat:s[3], lines:new Map(), deps:[]};
+               stopIndex.set(s[4], e); }
+      e.lines.set(r.type+":"+r.name, {type:r.type, name:r.name, color:colorOf(trip)});
+      e.deps.push({t:s[1], line:r.name, type:r.type, headsign:trip.headsign});
+    }
+    if (r.type !== 0) continue;
+    for (let i=0;i<trip.stops.length-1;i++){
+      const a=trip.stops[i], b=trip.stops[i+1];
+      const key=[a[4],b[4]].sort().join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      tramSegs.push(segmentFor(a,b).pts);
+    }
+  }
+  for (const e of stopIndex.values()) e.deps.sort((a,b)=>a.t-b.t);
+  scene.add(lineMesh(tramSegs, 0xc8102e, 0.85, 1.4));
+  scene.add(lineMesh([TUNNEL_LINE], 0x007a33, 0.9, 1.6));
+  if (state.data.meta.boundary)
+    scene.add(lineMesh([state.data.meta.boundary], 0x7c3aed, 0.8, 1.0));
+  // stops as GPU points
+  const pos = [], col = [];
+  const cTram=new THREE.Color(0xc8102e), cBus=new THREE.Color(0x38618c),
+        cSb=new THREE.Color(0x007a33);
+  for (const e of stopIndex.values()){
+    const [x,y] = toXY(e.lon,e.lat);
+    pos.push(x,y,2);
+    const modes = new Set([...e.lines.values()].map(l=>l.type));
+    const c = modes.has(0)?cTram:modes.has(2)?cSb:cBus;
+    col.push(c.r,c.g,c.b);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col,3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial(
+    {size:7, sizeAttenuation:false, vertexColors:true}));
+  scene.add(pts);
+}
+
+/* ---------- buildings: LoD2 tiles, single colour ---------- */
+const lod2 = {tiles:new Map(), loading:new Set(), decoder:null};
+const buildingMat = new THREE.ShaderMaterial({
+  vertexShader:`attribute vec3 aNormal; varying vec3 vN;
+    void main(){ vN=aNormal;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`precision highp float; varying vec3 vN;
+    void main(){ vec3 n=normalize(vN); if(n.z<0.0)n=-n;
+      float d=0.78+0.22*max(0.0,dot(n,normalize(vec3(-0.45,0.55,0.72))));
+      gl_FragColor=vec4(vec3(0.855,0.815,0.745)*d,1.0); }`,
+});
+function utm33ToLonLat(e,n){
+  const a=6378137,f=1/298.257222101,k0=0.9996,lon0=15*Math.PI/180;
+  const e2=f*(2-f),ep2=e2/(1-e2),x=(e-500000)/k0,m=n/k0;
+  const mu=m/(a*(1-e2/4-3*e2*e2/64-5*e2*e2*e2/256));
+  const e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
+  const fp=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)
+          +(151*e1**3/96)*Math.sin(6*mu);
+  const sf=Math.sin(fp),cf=Math.cos(fp),tf=Math.tan(fp);
+  const nu=a/Math.sqrt(1-e2*sf*sf),rho=a*(1-e2)/Math.pow(1-e2*sf*sf,1.5);
+  const t2=tf*tf,c=ep2*cf*cf,d=x/nu;
+  const lat=fp-(nu*tf/rho)*(d*d/2-(5+3*t2+10*c-4*c*c-9*ep2)*d**4/24
+            +(61+90*t2+298*c+45*t2*t2-252*ep2-3*c*c)*d**6/720);
+  const lon=lon0+(d-(1+2*t2+c)*d**3/6+(5-2*c+28*t2-8*c*c+8*ep2+24*t2*t2)*d**5/120)/cf;
+  return [lon*180/Math.PI, lat*180/Math.PI];
+}
+function lonLatToUtm33(lon,lat){
+  const a=6378137,f=1/298.257222101,k0=0.9996,e2=f*(2-f),ep2=e2/(1-e2);
+  const phi=lat*Math.PI/180,lam=(lon-15)*Math.PI/180;
+  const sf=Math.sin(phi),cf=Math.cos(phi),tf=Math.tan(phi);
+  const nu=a/Math.sqrt(1-e2*sf*sf);
+  const m=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*phi
+        -(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*phi)
+        +(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*phi)
+        -(35*e2**3/3072)*Math.sin(6*phi));
+  const t2=tf*tf,c=ep2*cf*cf,A=lam*cf;
+  return [500000+k0*nu*(A+(1-t2+c)*A**3/6+(5-18*t2+t2*t2+72*c-58*ep2)*A**5/120),
+          k0*(m+nu*tf*(A*A/2+(5-t2+9*c+4*c*c)*A**4/24
+            +(61-58*t2+t2*t2+600*c-330*ep2)*A**6/720))];
+}
+async function loadTile(tx,ty){
+  const key = tx+"_"+ty;
+  if (lod2.tiles.has(key) || lod2.loading.has(key)) return;
+  lod2.loading.add(key);
+  try{
+    if (!lod2.decoder){
+      const mod = await import("https://unpkg.com/meshoptimizer@1.3.0/meshopt_decoder.mjs");
+      lod2.decoder = mod.MeshoptDecoder; await lod2.decoder.ready;
+    }
+    const res = await fetch(LOD2_BASE+key+".b64");
+    if (!res.ok) return;
+    const bin = Uint8Array.from(atob(await res.text()), c=>c.charCodeAt(0));
+    const dv = new DataView(bin.buffer);
+    const nv=dv.getUint32(4,true), ni=dv.getUint32(8,true);
+    const oE=dv.getFloat64(12,true), oN=dv.getFloat64(20,true);
+    const eV=dv.getUint32(32,true), eI=dv.getUint32(36,true);
+    const verts=new Uint8Array(nv*12), idxB=new Uint8Array(ni*4);
+    lod2.decoder.decodeVertexBuffer(verts,nv,12,bin.subarray(40,40+eV));
+    lod2.decoder.decodeIndexBuffer(idxB,ni,4,bin.subarray(40+eV,40+eV+eI));
+    const vdv=new DataView(verts.buffer);
+    const pos=new Float32Array(nv*3), nor=new Float32Array(nv*3);
+    for (let i=0;i<nv;i++){
+      const e=oE+vdv.getInt16(i*12,true)/10, n=oN+vdv.getInt16(i*12+2,true)/10;
+      const z=90+vdv.getInt16(i*12+4,true)/10;
+      const [lon,lat]=utm33ToLonLat(e,n), [x,y]=toXY(lon,lat);
+      pos[i*3]=x; pos[i*3+1]=y; pos[i*3+2]=Math.max(0,z-110);
+      nor[i*3]=vdv.getInt8(i*12+7)/127; nor[i*3+1]=vdv.getInt8(i*12+8)/127;
+      nor[i*3+2]=vdv.getInt8(i*12+9)/127;
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
+    geo.setAttribute("aNormal",new THREE.BufferAttribute(nor,3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idxB.buffer),1));
+    const mesh=new THREE.Mesh(geo,buildingMat);
+    mesh.frustumCulled=false;
+    scene.add(mesh); lod2.tiles.set(key,mesh);
+  }catch(err){ console.warn("tile",key,err); }
+  finally{ lod2.loading.delete(key); }
+}
+let lastTileCheck = 0;
+function updateTiles(now){
+  if (now-lastTileCheck < 700 || rig.dist > 9000) return;
+  lastTileCheck = now;
+  const lon = ORIGIN[0]+rig.tx/MX, lat = ORIGIN[1]+rig.ty/MY;
+  const [cE,cN] = lonLatToUtm33(lon,lat);
+  const r = rig.dist*1.15;
+  const wanted = new Set();
+  for (let tx=Math.floor((cE-r)/2000); tx<=Math.floor((cE+r)/2000); tx++)
+    for (let ty=Math.floor((cN-r)/2000); ty<=Math.floor((cN+r)/2000); ty++)
+      wanted.add(tx+"_"+ty);
+  for (const [key,mesh] of lod2.tiles)
+    if (!wanted.has(key)){ scene.remove(mesh); mesh.geometry.dispose(); lod2.tiles.delete(key); }
+  let budget=16;
+  for (const key of wanted){
+    if (budget--<=0) break;
+    const [tx,ty]=key.split("_").map(Number);
+    loadTile(tx,ty);
+  }
+}
+
+/* ---------- vehicles: instanced parts + sprite badges ---------- */
+const PARTS = {
+  tramBody:{size:[9.6,2.4,2.5],z:1.75,color:0xffd200,cap:420},
+  tramWin:{size:[9.0,2.46,0.95],z:2.35,color:0x1c2733,cap:420},
+  tramRoof:{size:[9.2,2.1,0.35],z:3.15,color:0xb9bec4,cap:420},
+  busBody:{size:[12,2.55,2.3],z:1.65,color:0xffd200,cap:220},
+  busWin:{size:[11.2,2.61,0.95],z:2.25,color:0x1c2733,cap:220},
+  busRoof:{size:[11.4,2.3,0.3],z:2.95,color:0xe8e8e8,cap:220},
+  sbBody:{size:[25,2.9,3.1],z:2.15,color:0xf4f6f7,cap:60},
+  sbWin:{size:[23.5,2.96,1.0],z:2.85,color:0x1c2733,cap:60},
+  sbStripe:{size:[25.02,2.94,0.55],z:1.55,color:0x009036,cap:60},
+  sbRoof:{size:[24,2.5,0.4],z:3.85,color:0x9aa1a8,cap:60},
+};
+const pools = {};
+for (const [name,p] of Object.entries(PARTS)){
+  const geo = new THREE.BoxGeometry(p.size[0],p.size[1],p.size[2]);
+  geo.translate(0,0,p.z);
+  const mesh = new THREE.InstancedMesh(geo,
+    new THREE.MeshLambertMaterial({color:p.color}), p.cap);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false; mesh.count = 0;
+  scene.add(mesh); pools[name] = mesh;
+}
+const badgeTex = new Map(), badgePool = [];
+function badgeTexture(name,color){
+  const key = name+color;
+  if (badgeTex.has(key)) return badgeTex.get(key);
+  const c = document.createElement("canvas"); c.width=128; c.height=128;
+  const x = c.getContext("2d");
+  x.beginPath(); x.arc(64,64,52,0,7); x.fillStyle=color; x.fill();
+  x.lineWidth=7; x.strokeStyle="#fff"; x.stroke();
+  x.fillStyle="#fff"; x.font="800 52px Inter,system-ui,sans-serif";
+  x.textAlign="center"; x.textBaseline="middle"; x.fillText(name,64,67);
+  const tex = new THREE.CanvasTexture(c);
+  badgeTex.set(key,tex); return tex;
+}
+function getBadge(i){
+  if (!badgePool[i]){
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({depthTest:false}));
+    s.renderOrder = 20; scene.add(s); badgePool[i] = s;
+  }
+  return badgePool[i];
+}
+const smoothBearing = new Map();
+const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(),
+      _e=new THREE.Euler(), _v=new THREE.Vector3(), _s=new THREE.Vector3();
+function renderVehicles(){
+  const counts = {}; for (const n in pools) counts[n]=0;
+  const scale = clamp(rig.dist/1500, 1, 2.6);
+  const put = (part, veh, off) => {
+    if (counts[part] >= PARTS[part].cap) return;
+    const p = pointAtDist(veh.seg, veh.dist+off*scale, veh.lateral);
+    const key = veh.id+":"+off;
+    let b = smoothBearing.get(key);
+    if (b===undefined) b=p.bearing;
+    else b=(b+(((p.bearing-b+540)%360)-180)*0.35+360)%360;
+    smoothBearing.set(key,b);
+    const [x,y]=toXY(p.lon,p.lat);
+    _e.set(0,0,(90-b)*Math.PI/180); _q.setFromEuler(_e);
+    _v.set(x,y,0.3); _s.set(scale,scale,scale);
+    _m4.compose(_v,_q,_s);
+    pools[part].setMatrixAt(counts[part]++, _m4);
+  };
+  let bi = 0;
+  const badgeScale = clamp(rig.dist*0.022, 26, 190);
+  for (const veh of state.vehicles){
+    if (veh.type===0){
+      for (const off of [-10.1,0,10.1]){ put("tramBody",veh,off); put("tramWin",veh,off); put("tramRoof",veh,off); }
+    } else if (veh.type===3){
+      put("busBody",veh,0); put("busWin",veh,0); put("busRoof",veh,0);
+    } else if (!veh.tunnel){
+      for (const off of [-13.2,13.2]){ put("sbBody",veh,off); put("sbWin",veh,off); put("sbStripe",veh,off); put("sbRoof",veh,off); }
+    }
+    if (rig.dist < 9000 || veh.tunnel){
+      const s = getBadge(bi++);
+      const [x,y]=toXY(veh.lon,veh.lat);
+      s.position.set(x,y,badgeScale*0.62);
+      s.scale.set(badgeScale,badgeScale,1);
+      const tex = badgeTexture(veh.name, veh.tunnel?"rgba(0,122,51,0.85)":veh.color);
+      if (s.material.map!==tex){ s.material.map=tex; s.material.needsUpdate=true; }
+      s.visible = true;
+    }
+  }
+  for (let i=bi;i<badgePool.length;i++) badgePool[i].visible=false;
+  for (const [name,pool] of Object.entries(pools)){
+    pool.count=counts[name]; pool.instanceMatrix.needsUpdate=true;
+  }
+}
+
+/* ---------- simulation tick ---------- */
+let lastTs=null, lastVeh=0, frames=0, fpsT=performance.now();
+function tick(ts){
+  requestAnimationFrame(tick);
+  if (lastTs===null) lastTs=ts;
+  const dt=Math.min(0.1,(ts-lastTs)/1000); lastTs=ts;
+  if (state.playing){
+    state.t+=dt*state.speed;
+    if (state.t>=86400) state.t-=86400;
+    $("slider").value=Math.floor(state.t);
+  }
+  $("clock").textContent=fmt(state.t);
+  if (state.data && ts-lastVeh>33){
+    lastVeh=ts;
+    const vehicles=[]; let nT=0,nB=0,nS=0;
+    const viewR = rig.dist*1.5;
+    for (const trip of state.data.trips){
+      const r=routeOf(trip);
+      if (r.type===0&&!state.showTram) continue;
+      if (r.type===3&&!state.showBus) continue;
+      if (r.type===2&&!state.showTrain) continue;
+      const pos=positionAt(trip,state.t);
+      if (!pos) continue;
+      if (r.type===0)nT++; else if(r.type===2)nS++; else nB++;
+      const [x,y]=toXY(pos.lon,pos.lat);
+      if (Math.hypot(x-rig.tx,y-rig.ty)>viewR && state.selected?.id!==trip.id) continue;
+      vehicles.push({id:trip.id,type:r.type,name:r.name,color:colorOf(trip),
+        lon:pos.lon,lat:pos.lat,seg:pos.seg,dist:pos.dist,
+        lateral:pos.lateral,tunnel:pos.tunnel});
+      if (state.selected?.id===trip.id) updateCard(trip,pos);
+    }
+    state.vehicles=vehicles;
+    $("countTram").textContent=nT; $("countBus").textContent=nB;
+    $("countTrain").textContent=nS;
+    renderVehicles();
+  }
+  updateCamera(dt);
+  updateTiles(ts);
+  renderer.render(scene,camera);
+  frames++;
+  if (ts-fpsT>2000){ window.__fps=Math.round(frames*1000/(ts-fpsT)); frames=0; fpsT=ts; }
+}
+
+/* ---------- selection ---------- */
+function project(lon,lat,z=0){
+  const [x,y]=toXY(lon,lat);
+  const v=new THREE.Vector3(x,y,z).project(camera);
+  return [(v.x*0.5+0.5)*innerWidth, (-v.y*0.5+0.5)*innerHeight];
+}
+function handleClick(cx,cy){
+  if (state.selected || state.selectedStop){ deselect(); return; }
+  let best=null,bd=42;
+  for (const veh of state.vehicles){
+    const [x,y]=project(veh.lon,veh.lat,30);
+    const d=Math.hypot(x-cx,y-cy);
+    if (d<bd){bd=d;best=veh;}
+  }
+  if (best){ select(tripById.get(best.id)); return; }
+  best=null; bd=38;
+  for (const s of stopIndex.values()){
+    const [x,y]=project(s.lon,s.lat,2);
+    const d=Math.hypot(x-cx,y-cy);
+    if (d<bd){bd=d;best=s;}
+  }
+  if (best) showStop(best.name);
+}
+let routeLine=null;
+function select(trip){
+  if (!trip) return;
+  state.selected=trip; state.selectedStop=null;
+  const coords=[];
+  for (let i=0;i<trip.stops.length-1;i++){
+    const seg=segmentFor(trip.stops[i],trip.stops[i+1]);
+    for (const p of seg.pts){
+      const last=coords[coords.length-1];
+      if (!last||last[0]!==p[0]||last[1]!==p[1]) coords.push(p);
+    }
+  }
+  if (routeLine){ scene.remove(routeLine); routeLine.geometry.dispose(); }
+  routeLine=lineMesh([coords], new THREE.Color(colorOf(trip)).getHex(), 1, 6);
+  scene.add(routeLine);
+  $("card").style.display="block";
+  const pos=positionAt(trip,state.t);
+  if (pos) updateCard(trip,pos);
+}
+function updateCard(trip,pos){
+  const r=routeOf(trip);
+  $("cardTitle").textContent=`${modeName(r.type)} ${r.name} → ${trip.headsign}`;
+  $("cardBody").textContent=`Scheduled · ${r.agency}`+(pos.tunnel?" · inside City Tunnel":"");
+  $("cardNext").textContent=pos.atStop
+    ?`At ${pos.atStop}`+(pos.next?` · next ${pos.next} ${fmt(pos.nextArr).slice(0,5)}`:"")
+    :`Next stop ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
+}
+function showStop(name){
+  const e=stopIndex.get(name); if(!e) return;
+  state.selectedStop=e; state.selected=null;
+  if (routeLine){ scene.remove(routeLine); routeLine=null; }
+  $("card").style.display="block";
+  $("cardTitle").textContent="🚏 "+e.name;
+  $("cardBody").innerHTML=[...e.lines.values()]
+    .sort((a,b)=>a.type-b.type||a.name.localeCompare(b.name,undefined,{numeric:true}))
+    .map(l=>`<span class="linechip" style="background:${l.color}">${l.name}</span>`).join(" ");
+  const next=e.deps.filter(d=>d.t>=state.t).slice(0,5);
+  $("cardNext").innerHTML=next.length
+    ?"<b>Next departures</b> (scheduled)<br>"+next.map(d=>
+      `${fmt(d.t).slice(0,5)} · ${modeName(d.type)} ${d.line} → ${d.headsign}`).join("<br>")
+    :"No more departures today.";
+}
+function deselect(){
+  state.selected=null; state.selectedStop=null;
+  $("card").style.display="none";
+  if (routeLine){ scene.remove(routeLine); routeLine=null; }
+}
+
+/* ---------- UI ---------- */
+function drawHistogram(){
+  if (!state.data) return;
+  const bins=new Array(96).fill(0);
+  for (const trip of state.data.trips){
+    const a=trip.stops[0][1],b=trip.stops[trip.stops.length-1][0];
+    for (let i=Math.max(0,Math.floor(a/900));i<=Math.min(95,Math.floor(b/900));i++) bins[i]++;
+  }
+  const c=$("hist"),ctx=c.getContext("2d"),max=Math.max(...bins),w=c.width/96;
+  ctx.clearRect(0,0,c.width,c.height);
+  bins.forEach((v,i)=>{
+    const h=v/max*(c.height-3);
+    ctx.fillStyle=(i*900<=state.t)?"#1a56db":"#c9d6e8";
+    ctx.fillRect(i*w+0.5,c.height-h,w-1,h);
+  });
+}
+$("play").onclick=()=>{state.playing=!state.playing;$("play").textContent=state.playing?"❚❚":"▶";};
+$("back").onclick=()=>{state.t=Math.max(0,state.t-300);$("slider").value=state.t;drawHistogram();};
+$("fwd").onclick=()=>{state.t=Math.min(86399,state.t+300);$("slider").value=state.t;drawHistogram();};
+$("speed").onchange=e=>state.speed=+e.target.value;
+$("slider").oninput=e=>{state.t=+e.target.value;drawHistogram();};
+$("camera").onchange=e=>setCamera(e.target.value);
+$("cardClose").onclick=deselect;
+$("aboutBtn").onclick=()=>{
+  state.selectedStop=null; state.selected=null;
+  $("card").style.display="block";
+  $("cardTitle").textContent="About v2";
+  $("cardBody").textContent="Single WebGL scene (Amblo-style): baked LoD2 building model, "+
+    "no live basemap tiles, no DOM markers. Same scheduled data as v1.";
+  $("cardNext").textContent="DELFI timetable via gtfs.de (CC BY 4.0), geometry © OpenStreetMap, "+
+    "buildings Stadt Leipzig LoD2 (dl-de/by-2-0). Scheduled, not GPS.";
+};
+for (const [id,key] of [["modeTram","showTram"],["modeBus","showBus"],["modeTrain","showTrain"]])
+  $(id).onclick=()=>{state[key]=!state[key];$(id).classList.toggle("off",!state[key]);};
+setInterval(drawHistogram,4000);
+
+(async()=>{
+  const res=await fetch(DATA_URL);
+  state.data=await res.json();
+  if (state.data.stopIndex){
+    const idx=state.data.stopIndex;
+    for (const trip of state.data.trips)
+      trip.stops=trip.stops.map(([arr,dep,i])=>[arr,dep,idx[i][0],idx[i][1],idx[i][2]]);
+    delete state.data.stopIndex;
+  }
+  for (const t of state.data.trips) tripById.set(t.id,t);
+  $("dateBadge").textContent="Scheduled · "+state.data.meta.date_label;
+  $("date").textContent=state.data.meta.date_label;
+  buildNetwork();
+  drawHistogram();
+  $("loading").remove();
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
