@@ -252,6 +252,9 @@ const endPointer = e => {
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", e => pointers.delete(e.pointerId));
 canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("dblclick", e => {
+  zoomAt(e.clientX, e.clientY, e.shiftKey ? 1.9 : 0.52);
+});
 canvas.addEventListener("wheel", e => {
   e.preventDefault();
   const f = Math.exp(e.deltaY*0.0011);
@@ -267,7 +270,7 @@ function groundAt(cx, cy){
 }
 function zoomAt(cx, cy, f){
   const before = groundAt(cx, cy);
-  rig.gdist = clamp(rig.gdist*f, 320, 22000);
+  rig.gdist = clamp(rig.gdist*f, 110, 24000);
   if (before){
     // keep the ground point under the cursor roughly fixed
     rig.gtx += (before[0]-rig.gtx)*(1-f)*0.85;
@@ -376,7 +379,7 @@ async function buildStreets(){
     const g = new THREE.Group();
     g.add(lineMesh(d.minor, 0xffffff, 0.75, 0.7));
     g.add(lineMesh(d.major, 0xf2c14e, 0.95, 0.9));
-    for (const wl of d.waterLines) g.add(ribbonMesh(wl, 16, 0x1e9be0, 0.8));
+    
     // water polygons triangulated
     const pos = [];
     for (const poly of d.waterPolys){
@@ -388,7 +391,7 @@ async function buildStreets(){
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
-    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:0x1e9be0,transparent:true,opacity:0.88})));
+    
     scene.add(g); layerGroups.streets = g;
   }catch(e){ console.warn("streets", e); }
 }
@@ -511,7 +514,7 @@ function tileBoundsLonLat(x,y,z){
 function updateAerial(now){
   if (!aerial.on || now-aerial.lastCheck<500) return;
   aerial.lastCheck=now;
-  const z = rig.dist>9000?13 : rig.dist>4200?14 : rig.dist>1900?15 : 16;
+  const z = rig.dist>9000?13 : rig.dist>4200?14 : rig.dist>1900?15 : rig.dist>800?16 : rig.dist>350?17 : 18;
   const lon=ORIGIN[0]+rig.tx/MX, lat=ORIGIN[1]+rig.ty/MY;
   const [cx,cy]=lonLatToTile(lon,lat,z);
   const span = rig.dist>4200?2:2;
