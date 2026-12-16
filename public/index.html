@@ -231,7 +231,7 @@ canvas.addEventListener("pointermove", e => {
     if (lastAngle !== null){
       let da = ang-lastAngle;
       if (da>180) da-=360; if (da<-180) da+=360;
-      rig.gbearing += da; rig.bearing += da;
+      rig.gbearing -= da; rig.bearing -= da;
     }
     lastAngle = ang;
     rig.gpitch = clamp(rig.gpitch + dy*0.18, 18, 80);
