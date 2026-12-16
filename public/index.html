@@ -526,7 +526,7 @@ function updateAerial(now){
     mesh.position.set((x0+x1)/2,(y0+y1)/2,0.25);
     scene.add(mesh); aerial.tiles.set(key,mesh);
     texLoader.load(
-      `https://a.tile.openstreetmap.fr/osmfr/${z}/${x}/${y}.png`,
+      `https://tile.openstreetmap.de/${z}/${x}/${y}.png`,
       tex=>{ tex.anisotropy=4; mat.map=tex; mat.color.set(0xf2efe9); mat.needsUpdate=true; },
       undefined, ()=>{});
   }
@@ -550,7 +550,9 @@ const buildingMat = new THREE.ShaderMaterial({
     void main(){ vec3 n=normalize(vN); if(n.z<0.0)n=-n;
       float d=0.72+0.28*max(0.0,dot(n,normalize(vec3(-0.45,0.55,0.72))));
       float ao=0.82+0.18*clamp(vZ/22.0,0.0,1.0);
-      vec3 col=vec3(0.867,0.827,0.761)*(0.88+0.12*d);
+      vec3 roofC=vec3(0.93,0.89,0.82);
+      vec3 wallC=vec3(0.72,0.66,0.56)*(0.72+0.38*d);
+      vec3 col=mix(wallC,roofC,vRoof);
       col=mix(col,col*vec3(0.30,0.36,0.55),uNight);
       gl_FragColor=vec4(col,1.0); }`,
 });
