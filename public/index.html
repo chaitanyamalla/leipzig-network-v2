@@ -95,6 +95,7 @@
   <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="opt3d" checked> 3D buildings</label>
   <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
+  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optAerial" checked> Aerial photo ground</label>
   <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optNight"> Night mode</label>
 </section>
 <canvas id="rain" style="position:absolute;inset:0;pointer-events:none;display:none;z-index:3"></canvas>
@@ -207,11 +208,13 @@ addEventListener("resize", resize); resize();
 
 /* ---------- pointer controls ---------- */
 const pointers = new Map();
-let lastPinch = 0, downAt = null, moved = 0;
+let lastPinch = 0, downAt = null, moved = 0, grab = null;
 canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, {x:e.clientX, y:e.clientY, btn:e.button});
   downAt = {x:e.clientX, y:e.clientY, t:performance.now()}; moved = 0;
+  rig.vx = 0; rig.vy = 0;
+  grab = (e.button===0 && pointers.size===1) ? groundAt(e.clientX,e.clientY) : null;
 });
 canvas.addEventListener("pointermove", e => {
   const p = pointers.get(e.pointerId);
@@ -230,12 +233,14 @@ canvas.addEventListener("pointermove", e => {
   if (p.btn === 2 || e.shiftKey){
     rig.gbearing -= dx*0.35;
     rig.gpitch = clamp(rig.gpitch + dy*0.3, 18, 80);
-  } else {
-    const s = rig.dist * 0.00095, br = rig.bearing*Math.PI/180;
-    const mx = -(Math.cos(br)*dx + Math.sin(br)*dy) * s;
-    const my = -(-Math.sin(br)*dx + Math.cos(br)*dy) * s;
-    rig.gtx += mx; rig.gty += my;
-    rig.vx = rig.vx*0.6 + mx*22; rig.vy = rig.vy*0.6 + my*22;
+  } else if (grab){
+    const now = groundAt(e.clientX, e.clientY);
+    if (now){
+      const mx = grab[0]-now[0], my = grab[1]-now[1];
+      rig.gtx += mx; rig.gty += my;
+      rig.tx += mx; rig.ty += my;   // 1:1 finger tracking, no lag
+      rig.vx = rig.vx*0.55 + mx*26; rig.vy = rig.vy*0.55 + my*26;
+    }
   }
 });
 const endPointer = e => {
@@ -487,6 +492,51 @@ async function buildStreetLabels(){
     scene.add(g); layerGroups.streetLabels=g;
   }catch(e){ console.warn("labels",e); }
 }
+/* ---------- aerial photo ground (Esri World Imagery) ---------- */
+const aerial = {tiles:new Map(), on:true, lastCheck:0};
+const texLoader = new THREE.TextureLoader();
+texLoader.setCrossOrigin("anonymous");
+function lonLatToTile(lon,lat,z){
+  const n=2**z;
+  return [Math.floor((lon+180)/360*n),
+          Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n)];
+}
+function tileBoundsLonLat(x,y,z){
+  const n=2**z;
+  const lonW=x/n*360-180, lonE=(x+1)/n*360-180;
+  const latN=Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+  const latS=Math.atan(Math.sinh(Math.PI*(1-2*(y+1)/n)))*180/Math.PI;
+  return [lonW,latS,lonE,latN];
+}
+function updateAerial(now){
+  if (!aerial.on || now-aerial.lastCheck<500) return;
+  aerial.lastCheck=now;
+  const z = rig.dist>9000?13 : rig.dist>4200?14 : rig.dist>1900?15 : 16;
+  const lon=ORIGIN[0]+rig.tx/MX, lat=ORIGIN[1]+rig.ty/MY;
+  const [cx,cy]=lonLatToTile(lon,lat,z);
+  const span = rig.dist>4200?2:2;
+  const wanted=new Set();
+  for (let x=cx-span;x<=cx+span;x++) for (let y=cy-span;y<=cy+span;y++){
+    const key=z+"/"+x+"/"+y; wanted.add(key);
+    if (aerial.tiles.has(key)) continue;
+    const [lonW,latS,lonE,latN]=tileBoundsLonLat(x,y,z);
+    const [x0,y0]=toXY(lonW,latS), [x1,y1]=toXY(lonE,latN);
+    const mat=new THREE.MeshBasicMaterial({color:0xd7dcc4});
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,y1-y0),mat);
+    mesh.position.set((x0+x1)/2,(y0+y1)/2,0.25);
+    scene.add(mesh); aerial.tiles.set(key,mesh);
+    texLoader.load(
+      `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+      tex=>{ tex.anisotropy=4; mat.map=tex; mat.color.set(0xffffff); mat.needsUpdate=true; },
+      undefined, ()=>{});
+  }
+  for (const [key,mesh] of aerial.tiles)
+    if (!wanted.has(key)){
+      scene.remove(mesh); mesh.geometry.dispose();
+      mesh.material.map?.dispose(); mesh.material.dispose();
+      aerial.tiles.delete(key);
+    }
+}
 /* ---------- buildings: LoD2 tiles, single colour ---------- */
 const lod2 = {tiles:new Map(), loading:new Set(), decoder:null};
 const buildingMat = new THREE.ShaderMaterial({
@@ -731,6 +781,7 @@ function tick(ts){
   }
   updateCamera(dt);
   updateTiles(ts);
+  updateAerial(ts);
   renderer.render(scene,camera);
   frames++;
   if (ts-fpsT>2000){ window.__fps=Math.round(frames*1000/(ts-fpsT)); frames=0; fpsT=ts; }
@@ -870,6 +921,10 @@ $("opt3d").onchange=e=>{
 };
 $("optStops").onchange=e=>{ if(layerGroups.network) layerGroups.network.visible=e.target.checked; };
 $("optLandmarks").onchange=e=>{ if(layerGroups.landmarks) layerGroups.landmarks.visible=e.target.checked; };
+$("optAerial").onchange=e=>{
+  aerial.on=e.target.checked;
+  for (const mesh of aerial.tiles.values()) mesh.visible=e.target.checked;
+};
 $("optNight").onchange=e=>{
   state.night=e.target.checked;
   buildingMat.uniforms.uNight.value=e.target.checked?1:0;
