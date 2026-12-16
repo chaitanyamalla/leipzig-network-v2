@@ -492,7 +492,7 @@ async function buildStreetLabels(){
     scene.add(g); layerGroups.streetLabels=g;
   }catch(e){ console.warn("labels",e); }
 }
-/* ---------- OpenStreetMap ground tiles (CARTO light basemap) ---------- */
+/* ---------- OpenStreetMap ground tiles ---------- */
 const aerial = {tiles:new Map(), on:true, lastCheck:0};
 const texLoader = new THREE.TextureLoader();
 texLoader.setCrossOrigin("anonymous");
@@ -526,7 +526,7 @@ function updateAerial(now){
     mesh.position.set((x0+x1)/2,(y0+y1)/2,0.25);
     scene.add(mesh); aerial.tiles.set(key,mesh);
     texLoader.load(
-      `https://basemaps.cartocdn.com/light_all/${z}/${x}/${y}.png`,
+      `https://tile.openstreetmap.org/${z}/${x}/${y}.png`,
       tex=>{ tex.anisotropy=4; mat.map=tex; mat.color.set(0xffffff); mat.needsUpdate=true; },
       undefined, ()=>{});
   }
@@ -959,7 +959,7 @@ $("aboutBtn").onclick=()=>{
   $("cardBody").textContent="Single WebGL scene (Amblo-style): baked LoD2 building model, "+
     "no live basemap tiles, no DOM markers. Same scheduled data as v1.";
   $("cardNext").textContent="DELFI timetable via gtfs.de (CC BY 4.0), geometry © OpenStreetMap, "+
-    "buildings Stadt Leipzig LoD2 (dl-de/by-2-0). Ground: © OpenStreetMap contributors © CARTO. Scheduled, not GPS.";
+    "buildings Stadt Leipzig LoD2 (dl-de/by-2-0). Ground: © OpenStreetMap contributors. Scheduled, not GPS.";
 };
 for (const [id,key] of [["modeTram","showTram"],["modeBus","showBus"],["modeTrain","showTrain"]])
   $(id).onclick=()=>{state[key]=!state[key];$(id).classList.toggle("off",!state[key]);};
