@@ -99,7 +99,7 @@
   <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optNight"> Night mode</label>
 </section>
 <canvas id="rain" style="position:absolute;inset:0;pointer-events:none;display:none;z-index:3"></canvas>
-<div class="panel" id="hint">Drag to pan · scroll/pinch to zoom<br>Right-drag / two-finger drag to tilt &amp; rotate</div>
+<div class="panel" id="hint">Drag to pan · scroll/pinch to zoom<br>Two fingers: pinch zoom · twist rotate · drag tilt</div>
 
 <section class="panel" id="card">
   <button class="close" id="cardClose" aria-label="Close">×</button>
@@ -126,7 +126,7 @@
 
 <script>
 "use strict";
-const DATA_URL = "https://leipzig-network.vercel.app/data.json";
+const DATA_URL = "data.json";
 const LOD2_BASE = "blocks/";
 const $ = id => document.getElementById(id);
 const ORIGIN = [12.390, 51.3430];
@@ -208,7 +208,7 @@ addEventListener("resize", resize); resize();
 
 /* ---------- pointer controls ---------- */
 const pointers = new Map();
-let lastPinch = 0, downAt = null, moved = 0, grab = null;
+let lastPinch = 0, lastAngle = null, downAt = null, moved = 0, grab = null;
 canvas.addEventListener("pointerdown", e => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, {x:e.clientX, y:e.clientY, btn:e.button});
@@ -227,7 +227,14 @@ canvas.addEventListener("pointermove", e => {
     const d = Math.hypot(a.x-b.x, a.y-b.y);
     if (lastPinch) zoomAt((a.x+b.x)/2, (a.y+b.y)/2, lastPinch/d);
     lastPinch = d;
-    rig.gpitch = clamp(rig.gpitch + dy*0.25, 18, 80);
+    const ang = Math.atan2(b.y-a.y, b.x-a.x)*180/Math.PI;
+    if (lastAngle !== null){
+      let da = ang-lastAngle;
+      if (da>180) da-=360; if (da<-180) da+=360;
+      rig.gbearing += da; rig.bearing += da;
+    }
+    lastAngle = ang;
+    rig.gpitch = clamp(rig.gpitch + dy*0.18, 18, 80);
     return;
   }
   if (p.btn === 2 || e.shiftKey){
@@ -244,7 +251,7 @@ canvas.addEventListener("pointermove", e => {
   }
 });
 const endPointer = e => {
-  pointers.delete(e.pointerId); lastPinch = 0;
+  pointers.delete(e.pointerId); lastPinch = 0; lastAngle = null;
   if (downAt && moved < 6 && performance.now()-downAt.t < 400)
     handleClick(e.clientX, e.clientY);
   downAt = null;
@@ -697,7 +704,7 @@ const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(),
       _e=new THREE.Euler(), _v=new THREE.Vector3(), _s=new THREE.Vector3();
 function renderVehicles(){
   const counts = {}; for (const n in pools) counts[n]=0;
-  const scale = clamp(rig.dist/1500, 1, 2.6);
+  const scale = clamp(rig.dist/1100, 1.35, 3.4);
   const put = (part, veh, off) => {
     if (counts[part] >= PARTS[part].cap) return;
     const p = pointAtDist(veh.seg, veh.dist+off*scale, veh.lateral);
@@ -713,7 +720,7 @@ function renderVehicles(){
     pools[part].setMatrixAt(counts[part]++, _m4);
   };
   let bi = 0;
-  const badgeScale = clamp(rig.dist*0.022, 26, 190);
+  const badgeScale = clamp(rig.dist*0.027, 32, 230);
   for (const veh of state.vehicles){
     if (veh.type===0){
       for (const off of [-10.1,0,10.1]){ put("tramBody",veh,off); put("tramWin",veh,off); put("tramRoof",veh,off); }
@@ -845,8 +852,8 @@ function select(trip){
   }
   if (routeLine){ scene.remove(routeLine); }
   routeLine = new THREE.Group();
-  routeLine.add(ribbonMesh(coords, 13, 0xffffff, 5));
-  routeLine.add(ribbonMesh(coords, 8, new THREE.Color(colorOf(trip)).getHex(), 6));
+  routeLine.add(ribbonMesh(coords, 11, 0xffffff, 1.6));
+  routeLine.add(ribbonMesh(coords, 6.5, new THREE.Color(colorOf(trip)).getHex(), 2.1));
   scene.add(routeLine);
   $("card").style.display="block";
   $("followBtn").style.display=""; $("followBtn").textContent="Follow vehicle";
