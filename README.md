@@ -12,13 +12,15 @@ plus a **base map picker** (Layers > Base map) to compare maps:
 | `dark` | OpenFreeMap Dark |
 | `osmde` | OpenStreetMap, German style (raster) |
 | `osm` | OpenStreetMap standard (raster) |
-| `maptiler` | MapTiler Streets v2 with its own 3D buildings (needs a free MapTiler API key) |
+| `maptiler` | MapTiler Streets v2 with its own 3D buildings (free MapTiler API key) |
+| `topo` | MapTiler Topo v4, our 3D buildings from MapTiler data (free MapTiler API key) |
+| `voyager` | CARTO Voyager (free CARTO basemaps API key, carto.com/basemaps/apikey) |
 
 Open a map directly with `?map=<key>`, e.g. `https://leipzig-network-v2.vercel.app/?map=positron`.
 On raster maps the 3D buildings and water colour still come from the OpenFreeMap vector tiles.
 
-MapTiler: choosing it asks once for your API key (free at cloud.maptiler.com) and keeps it
-in that browser only. You can also open `?map=maptiler&maptiler=<your key>`. In MapTiler Cloud,
+MapTiler / CARTO: choosing one asks once for your API key (free at cloud.maptiler.com) and keeps it
+in that browser only. You can also open `?map=maptiler&maptiler=<key>` or `?map=voyager&carto=<key>`. In MapTiler Cloud,
 restrict the key to `leipzig-network-v2.vercel.app` so it can't be used elsewhere.
 
 Timetables: the page loads the same nightly day files as v1 (built by v1's
@@ -26,3 +28,5 @@ Timetables: the page loads the same nightly day files as v1 (built by v1's
 
 The previous v2 (single custom Three.js scene, LoD2 building blocks) is kept on the
 `v2-original` branch.
+
+Not included: Mapbox Standard — it only runs in Mapbox's own renderer (Mapbox GL JS v3, style imports and dynamic lighting), not in MapLibre, and needs a Mapbox token.
