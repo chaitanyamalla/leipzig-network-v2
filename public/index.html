@@ -1026,7 +1026,7 @@ function exStep(dt){
   const lead = walk ? 5 : VEH[EX.vtype].lead;
   const basePitch = walk ? 70 : 66;
   map.jumpTo({center:[EX.lon + Math.sin(cb)*lead/kx, EX.lat + Math.cos(cb)*lead/ky], bearing:view,
-              pitch:clamp(basePitch + L.pitch, 25, map.getMaxPitch())});
+              pitch:clamp(basePitch + L.pitch, 25, map.getMaxPitch()), ...camZoomStep(dt)});
   repaint();
 }
 /* ---- models (x = forward, y = left, z = up, metres) ---- */
@@ -1189,6 +1189,7 @@ function startExplore(mode){
     // drag half-way); keep every touch gesture on the map while exploring
     map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "none";
   }
+  FZ.target = null;
   map.jumpTo({zoom: mode === "walk" ? 20.1 : VEH[EX.vtype].zoom, pitch: mode === "walk" ? 70 : 66});
   updateExHUD();
   $("exBar").style.display = "flex";
@@ -1249,7 +1250,7 @@ function updateExHUD(){
 function setVehicle(key){
   EX.vtype = key; EX.speed = 0; saveExStyle();
   freeSpot();
-  map.jumpTo({zoom:VEH[key].zoom});
+  FZ.target = null; map.jumpTo({zoom:VEH[key].zoom});
   updateExHUD(); placeExUI(); repaint();
 }
 function cycleAvatar(){                    // tap on the avatar: next vehicle / next jacket colour
@@ -1362,6 +1363,76 @@ for (const b of document.querySelectorAll("#exPad button")){
   b.addEventListener("pointerdown", down); b.addEventListener("pointerup", up);
   b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
   b.addEventListener("contextmenu", e => e.preventDefault());
+}
+
+/* ---------- Zoom while the camera follows something (vehicle, walker, car) ----------
+   The follow cameras place the camera every frame, which would cancel the map's own zoom
+   gestures. While following, the wheel, pinch and the +/- buttons set a target zoom instead,
+   kept within limits and eased in by the follow camera. */
+const FZ = {target:null, on:false, ptrs:new Map(), pinch:null};
+function camFollowing(){ return EX.on || !!(state.follow && state.selected); }
+function camRange(){
+  if (EX.on) return EX.mode === "walk" ? [18.2, 21.2] : [VEH[EX.vtype].zoom - 1.8, VEH[EX.vtype].zoom + 1.3];
+  return [14, 20];
+}
+function camZoomStep(dt){
+  if (FZ.target === null) return {};
+  const [lo, hi] = camRange(); FZ.target = clamp(FZ.target, lo, hi);
+  const z = map.getZoom(), nz = z + (FZ.target - z)*Math.min(1, dt*10);
+  if (Math.abs(FZ.target - nz) < 0.003){ const out = FZ.target; FZ.target = null; return {zoom:out}; }
+  return {zoom:nz};
+}
+function camZoomBy(dz){
+  const [lo, hi] = camRange();
+  FZ.target = clamp((FZ.target ?? map.getZoom()) + dz, lo, hi);
+  repaint();
+}
+function camZoomMode(){                     // swap the map's zoom handlers for ours while following
+  const on = camFollowing();
+  if (on === FZ.on) return;
+  FZ.on = on; FZ.target = null; FZ.pinch = null;
+  if (on){
+    map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.doubleClickZoom.disable();
+    map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "none";
+  } else {
+    map.scrollZoom.enable(); map.touchZoomRotate.enable(); map.doubleClickZoom.enable();
+    if (!EX.on) map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "";
+  }
+}
+{
+  const box = map.getCanvasContainer();
+  box.addEventListener("wheel", e => {
+    if (!FZ.on) return;
+    e.preventDefault();
+    camZoomBy(-e.deltaY*(e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.0025));
+  }, {passive:false});
+  box.addEventListener("pointerdown", e => {
+    if (!FZ.on) return;
+    FZ.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (FZ.ptrs.size === 2){
+      const [a, b] = [...FZ.ptrs.values()];
+      FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? map.getZoom()};
+    }
+  });
+  addEventListener("pointermove", e => {
+    if (!FZ.ptrs.has(e.pointerId)) return;
+    FZ.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (FZ.on && FZ.pinch && FZ.ptrs.size === 2){
+      const [a, b] = [...FZ.ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+      const [lo, hi] = camRange();
+      FZ.target = clamp(FZ.pinch.z + Math.log2(d/FZ.pinch.d), lo, hi); repaint();
+    }
+  });
+  const up = e => { FZ.ptrs.delete(e.pointerId); if (FZ.ptrs.size < 2) FZ.pinch = null; };
+  addEventListener("pointerup", up); addEventListener("pointercancel", up);
+  // the map's +/- buttons step the follow zoom (capture: before the map's own handler)
+  document.addEventListener("click", e => {
+    if (!FZ.on) return;
+    const zin = e.target.closest?.(".maplibregl-ctrl-zoom-in"), zout = e.target.closest?.(".maplibregl-ctrl-zoom-out");
+    if (!zin && !zout) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    camZoomBy(zin ? 0.75 : -0.75);
+  }, true);
 }
 
 /* ---------- Leipzig city limits: everything outside the boundary polygon is cut away ---------- */
@@ -2737,9 +2808,10 @@ function tick(ts){
   if (ts - lastVehRender > 33){ lastVehRender = ts; renderVehicles(ts, dt); }
   // Follow cam: keep the vehicle centred every frame (after the initial fly-in),
   // but let the user pinch/rotate without fighting them.
+  camZoomMode();
   if (state.follow && state.selected && ts > followFrom && !map.isMoving()){
     const pos = positionNow(state.selected);
-    if (pos) map.jumpTo({center:[pos.lon, pos.lat]});
+    if (pos) map.jumpTo({center:[pos.lon, pos.lat], ...camZoomStep(dt)});
   }
   // while paused, the map only repaints on camera moves; repaint after scrubs too
   if (!state.playing && state.data && state.t !== lastPaintT) repaint();
