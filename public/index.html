@@ -103,7 +103,12 @@
   #exPad [data-k=down]{grid-column:2;grid-row:2}#exPad [data-k=right]{grid-column:3;grid-row:2}
   body.night #exMenu button, body.night #exBar button, body.night #exPad button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
   body.night #exBar button.on{background:#1a56db}
-  @media (max-width:700px){ #exBar .hint{display:none} }
+  @media (max-width:700px){
+    #exBar .hint{display:none}
+    #exBar{flex-wrap:wrap;justify-content:center;white-space:normal;width:max-content;max-width:calc(100% - 12px);row-gap:5px;font-size:12px}
+    #exBar #exLabel{flex-basis:100%;text-align:center}
+    #exBar button{padding:5px 8px;font-size:12px}
+  }
   #exGarage{display:none;z-index:5;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - 20px));padding:10px 12px;font-size:12px}
   #exGarage .veh{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
   #exGarage .veh button{border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:5px 2px;cursor:pointer;font-size:10.5px;line-height:1.2}
@@ -185,6 +190,7 @@
     <button class="ctl" id="aboutBtn">About</button>
     <button class="ctl" id="layersBtn">Layers</button>
     <button class="ctl" id="rainBtn" title="Day / night and weather">🌗</button>
+    <button class="ctl" id="langBtn" title="Auf Deutsch umschalten" style="font-weight:700;padding:8px 9px">DE</button>
   </div>
 </header>
 
@@ -270,6 +276,139 @@
 </footer>
 
 <script>
+/* ---------- Language: English / Deutsch ----------
+   Static text is swapped in place (text nodes, titles, aria-labels); text the script builds
+   goes through t(). The choice is remembered in this browser; ?lang=de|en overrides. */
+const DE = {
+  "Leipzig · Network replay":"Leipzig · Netz-Replay",
+  "Loading Leipzig…":"Leipzig wird geladen…", "Network replay · Whole city":"Netz-Replay · Ganze Stadt",
+  "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
+  "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
+  "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
+  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten",
+  "Base map":"Grundkarte", "v2 · base map lab":"v2 · Grundkarten-Labor",
+  "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
+  "Clear":"Klar", "🌧 Rain":"🌧 Regen", "⛈ Storm":"⛈ Gewitter",
+  "Auto follows the clock: sunrise, sunset and night.":"Auto folgt der Uhr: Sonnenaufgang, Sonnenuntergang und Nacht.",
+  "LVB trams":"LVB-Straßenbahnen", "LVB buses":"LVB-Busse", "MDV trains":"MDV-Züge",
+  "About the replay":"Über das Replay", "Loading data…":"Daten werden geladen…",
+  "How to read it:":"So liest man es:",
+  "yellow LVB trams and buses and white S-Bahn Mitteldeutschland trains move between their scheduled stop times, following OpenStreetMap track and road geometry. Exact passing points are interpolated, and S-Bahn trains in the City Tunnel are shown only as a number pill with an “in City Tunnel” tag.":
+    "Gelbe LVB-Straßenbahnen und -Busse sowie weiße Züge der S-Bahn Mitteldeutschland fahren zwischen ihren planmäßigen Haltezeiten und folgen dabei Gleisen und Straßen aus OpenStreetMap. Genaue Durchfahrtspunkte sind interpoliert; S-Bahnen im City-Tunnel erscheinen nur als Liniennummer mit dem Hinweis „im City-Tunnel“.",
+  "Data:":"Daten:",
+  "DELFI e.V. timetable via gtfs.de (CC BY 4.0) — LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland. Geometry and map © OpenStreetMap contributors, tiles by OpenFreeMap. Operator names for identification only. Vehicle models are stylised.":
+    "DELFI-e.V.-Fahrplan über gtfs.de (CC BY 4.0) — LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland. Geometrie und Karte © OpenStreetMap-Mitwirkende, Kacheln von OpenFreeMap. Betreibernamen nur zur Kennzeichnung. Fahrzeugmodelle sind stilisiert.",
+  "Next:":"Als Nächstes:",
+  "recorded-delay replay from archived realtime data.":"Replay mit aufgezeichneten Verspätungen aus archivierten Echtzeitdaten.",
+  "Follow vehicle":"Fahrzeug folgen", "Stop following":"Nicht mehr folgen",
+  "Back 5 minutes":"5 Minuten zurück", "Play / pause":"Abspielen / Pause", "Forward 5 minutes":"5 Minuten vor",
+  "Jump to the current time in Leipzig":"Zur aktuellen Uhrzeit in Leipzig springen", "Now":"Jetzt", "Speed":"Tempo",
+  "Time of day":"Tageszeit", "Camera view":"Kameraansicht", "Day / night and weather":"Tag / Nacht und Wetter",
+  "Close":"Schließen", "Point north":"Nach Norden ausrichten",
+  "Explore the city in 3D":"Die Stadt in 3D erkunden", "🚶 Walk":"🚶 Gehen", "🚗 Drive":"🚗 Fahren",
+  "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.":
+    "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: das Pfeilfeld.",
+  "Arrows / WASD · drag to look · Esc":"Pfeile / WASD · ziehen zum Umsehen · Esc",
+  "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
+  "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
+  "Tram":"Straßenbahn", "in City Tunnel":"im City-Tunnel", "inside City Tunnel":"im City-Tunnel",
+  "This platform":"Dieser Bahnsteig", "Next departures":"Nächste Abfahrten", "(scheduled)":"(planmäßig)",
+  "No more departures today.":"Heute keine Abfahrten mehr.", "At":"Halt:", "next":"nächster Halt", "Next stop":"Nächster Halt",
+  "Scheduled positions interpolated along OpenStreetMap track/road geometry; not GPS.":
+    "Planmäßige Positionen, entlang der Gleis- und Straßengeometrie aus OpenStreetMap interpoliert; kein GPS.",
+  "OpenFreeMap Positron (light grey)":"OpenFreeMap Positron (hellgrau)", "OpenFreeMap Fiord (blue-grey)":"OpenFreeMap Fiord (blaugrau)",
+  "OpenStreetMap (German style, raster)":"OpenStreetMap (deutscher Stil, Raster)", "OpenStreetMap (standard, raster)":"OpenStreetMap (Standard, Raster)",
+  "MapTiler Streets (3D) — key":"MapTiler Streets (3D) — Schlüssel", "MapTiler Topo — key":"MapTiler Topo — Schlüssel",
+  "CARTO Voyager — key":"CARTO Voyager — Schlüssel",
+  "MapTiler API key (free at cloud.maptiler.com)":"MapTiler-API-Schlüssel (kostenlos bei cloud.maptiler.com)",
+  "CARTO basemaps API key (free at carto.com/basemaps/apikey)":"CARTO-Basemaps-API-Schlüssel (kostenlos bei carto.com/basemaps/apikey)",
+  "Paste your":"Bitte einfügen:", "It is stored only in this browser.":"Er wird nur in diesem Browser gespeichert.",
+};
+let LANG = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (q === "de" || q === "en") return q;
+  try { const s = localStorage.getItem("lang"); if (s === "de" || s === "en") return s; } catch (_){}
+  return (navigator.language || "").toLowerCase().startsWith("de") ? "de" : "en";
+})();
+const t = en => LANG === "de" ? (DE[en] ?? en) : en;
+const norm = s => s.replace(/\s+/g, " ").trim();
+function dateLabel(meta){
+  if (LANG !== "de" || !meta?.date) return meta?.date_label ?? "";
+  return new Intl.DateTimeFormat("de-DE", {weekday:"short", day:"numeric", month:"short", year:"numeric", timeZone:"UTC"})
+    .format(new Date(meta.date + "T12:00:00Z"));
+}
+// swap the page's own text in place; only text we put there is touched again
+function translateStatic(root = document.body){
+  const swap = (cur, en) => {
+    if (!(en in DE)) return null;
+    const want = t(en), other = LANG === "de" ? en : DE[en];
+    return (norm(cur) === other || norm(cur) === want) ? want : null;
+  };
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());){
+    const p = n.parentElement;
+    if (!p || p.closest("script,style,.maplibregl-canvas-container")) continue;
+    if (n.__en === undefined){
+      const k = norm(n.nodeValue);
+      if (!(k in DE)) continue;
+      n.__en = k; n.__pre = n.nodeValue.match(/^\s*/)[0]; n.__post = n.nodeValue.match(/\s*$/)[0];
+    }
+    const v = swap(n.nodeValue, n.__en);
+    if (v !== null) n.nodeValue = n.__pre + v + n.__post;
+  }
+  for (const el of root.querySelectorAll("[title],[aria-label]")){
+    el.__en = el.__en || {};
+    for (const a of ["title", "aria-label"]){
+      const cur = el.getAttribute(a); if (cur === null) continue;
+      if (el.__en[a] === undefined){ if (!(cur in DE)) continue; el.__en[a] = cur; }
+      const v = swap(cur, el.__en[a]);
+      if (v !== null) el.setAttribute(a, v);
+    }
+  }
+}
+// the texts built from the loaded day
+function renderDataTexts(){
+  const data = state.data; if (!data) return;
+  const day = dateLabel(data.meta), de = LANG === "de";
+  $("dateBadge").textContent = t(state.sample ? "Sample day" : "Scheduled") + " · " + day;
+  $("date").textContent = day;
+  const g = data.meta.geometry || {};
+  const routed = Object.values(g).reduce((a,v)=>a+v.routed,0);
+  const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
+  const n = data.trips.length.toLocaleString(de ? "de-DE" : "en-GB"), note = t(data.meta.note);
+  $("aboutText").textContent = de
+    ? `${n} Straßenbahn-, Bus- und S-Bahn-Fahrten durch ganz Leipzig, von Stadtgrenze zu Stadtgrenze, am ${day}. ${note}` +
+      (total ? ` ${routed} von ${total} Abschnitten zwischen Haltestellen folgen echten Gleis- bzw. Straßenverläufen.` : "") +
+      (data.meta.carryover
+        ? ` Der Fahrplan wird jede Nacht aus den neuesten DELFI-Daten erstellt; nach Mitternacht sieht man noch die Fahrten des Vorabends. Um 24:00 beginnt der nächste Tag.`
+        : ` Der heutige Fahrplan ist noch nicht verfügbar, daher ist dies ein Beispieltag. Zwischen Mitternacht und etwa 01:45 zeigt er die spätabendlichen Fahrten, die über Mitternacht hinaus laufen.`)
+    : `${n} tram, bus and S-Bahn trips through the whole city of Leipzig, border to border, on ${day}. ${note}` +
+      (total ? ` ${routed} of ${total} stop-to-stop sections follow real track/road geometry.` : "") +
+      (data.meta.carryover
+        ? ` Timetable rebuilt every night from the latest DELFI data; after midnight you see the previous evening's trips still running. At 24:00 the next day starts.`
+        : ` Today's timetable isn't available yet, so this is a sample day. Between midnight and about 01:45 it shows the late-evening trips that run past midnight.`);
+}
+function setLang(l){
+  LANG = l;
+  try { localStorage.setItem("lang", l); } catch (_){}
+  applyLang();
+}
+function applyLang(){
+  document.documentElement.lang = LANG;
+  document.title = t("Leipzig · Network replay");
+  translateStatic();
+  renderDataTexts();
+  const lb = $("langBtn");
+  if (lb){ lb.textContent = LANG === "de" ? "EN" : "DE"; lb.title = LANG === "de" ? "Switch to English" : "Auf Deutsch umschalten"; }
+  if (typeof updateSkyUI === "function") updateSkyUI();
+  if (typeof updateExHUD === "function" && EX.on) updateExHUD();
+  if ($("followBtn")) $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
+  if (state.selected){ const p = positionNow(state.selected); if (p) updateCard(state.selected, p); }
+  else if (selectedStop) showStop(selectedStop.key);
+  if (typeof relabelBaseMaps === "function") relabelBaseMaps();
+  repaint();
+}
+
 const CAMERAS = {
   centre:   {center:[12.378,51.3405], zoom:14.6, pitch:55, bearing:-18},
   hbf:      {center:[12.382,51.3455], zoom:15.4, pitch:58, bearing:12},
@@ -324,7 +463,7 @@ function apiKey(provider, ask){
   if (fromUrl) { try { localStorage.setItem(provider + "Key", fromUrl); } catch (e) {} return fromUrl; }
   let k = null; try { k = localStorage.getItem(provider + "Key"); } catch (e) {}
   if (!k && ask){
-    k = (prompt(`Paste your ${KEY_INFO[provider]}. It is stored only in this browser.`) || "").trim();
+    k = (prompt(`${t("Paste your")} ${t(KEY_INFO[provider])}. ${t("It is stored only in this browser.")}`) || "").trim();
     if (k) try { localStorage.setItem(provider + "Key", k); } catch (e) {}
   }
   return k || null;
@@ -399,7 +538,7 @@ const geolocate = new maplibregl.GeolocateControl({
   positionOptions:{enableHighAccuracy:true}, trackUserLocation:true, showUserHeading:true,
   showAccuracyCircle:true, fitBoundsOptions:{maxZoom:16.5}});
 map.addControl(geolocate, "bottom-right");
-queueMicrotask(() => { map.addControl(exploreCtrl, "bottom-right"); updateExButton(); });
+queueMicrotask(() => { map.addControl(exploreCtrl, "bottom-right"); updateExButton(); applyLang(); });
 
 /* ---------- 3D vehicle models (Three.js instanced boxes) ---------- */
 // Stylised low-poly models, dimensions in metres, forward = +X, up = +Z.
@@ -1582,11 +1721,11 @@ function drawBadges(items){
     ctx.fillText(name, p.x, by + h/2 + 0.5);
     if (v.tunnel){
       ctx.font = `700 9px Inter, system-ui, sans-serif`;
-      const tw = ctx.measureText("in City Tunnel").width + 10;
+      const tw = ctx.measureText(t("in City Tunnel")).width + 10;
       pillPath(ctx, p.x - tw/2, by + h + 2, tw, 13);
       ctx.fillStyle = "rgba(20,30,45,0.8)"; ctx.fill();
       ctx.fillStyle = "#ffffff";
-      ctx.fillText("in City Tunnel", p.x, by + h + 8.5);
+      ctx.fillText(t("in City Tunnel"), p.x, by + h + 8.5);
     }
     badgeHits.push({id:v.id, x:p.x, y:by + h/2, w:w + 8, h:h + 10});
   }
@@ -1887,18 +2026,7 @@ function installData(data, sample){
   }
   state.data = data; state.sample = sample;
   tripById.clear(); stopIndex.clear(); segCache.clear(); state.vehicles = [];
-  $("dateBadge").textContent = (sample ? "Sample day · " : "Scheduled · ") + data.meta.date_label;
-  $("date").textContent = data.meta.date_label;
-  const g = data.meta.geometry || {};
-  const routed = Object.values(g).reduce((a,v)=>a+v.routed,0);
-  const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
-  $("aboutText").textContent =
-    `${data.trips.length.toLocaleString()} tram, bus and S-Bahn trips through ` +
-    `the whole city of Leipzig, border to border, on ${data.meta.date_label}. ${data.meta.note}` +
-    (total ? ` ${routed} of ${total} stop-to-stop sections follow real track/road geometry.` : "") +
-    (data.meta.carryover
-      ? ` Timetable rebuilt every night from the latest DELFI data; after midnight you see the previous evening's trips still running. At 24:00 the next day starts.`
-      : ` Today's timetable isn't available yet, so this is a sample day. Between midnight and about 01:45 it shows the late-evening trips that run past midnight.`);
+  renderDataTexts();
   for (const t of data.trips) tripById.set(t.id, t);
   buildStopIndex();          // departures boards use the published times...
   let retimed = 0;
@@ -2311,16 +2439,16 @@ function showStop(key){
     .map(l=>`<span class="linechip" style="background:${l.color}">${l.name}</span>`).join(" ");
   // which direction this platform serves (most frequent destinations)
   const dirs = [...e.towards.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(d => d[0]);
-  const esc = t => t.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
-  $("cardBody").innerHTML = lines + (dirs.length ? `<br><span style="font-size:12px">This platform → ${dirs.map(esc).join(" · ")}</span>` : "");
+  const esc = x => x.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  $("cardBody").innerHTML = lines + (dirs.length ? `<br><span style="font-size:12px">${t("This platform")} → ${dirs.map(esc).join(" · ")}</span>` : "");
   const next = e.deps.filter(d=>d.t >= state.t).slice(0,5);
   $("cardNext").innerHTML = next.length
-    ? "<b>Next departures</b> (scheduled)<br>" + next.map(d=>
+    ? `<b>${t("Next departures")}</b> ${t("(scheduled)")}<br>` + next.map(d=>
         `${fmt(d.t).slice(0,5)} · ${modeName(d.type)} ${d.line} → ${d.headsign}`).join("<br>")
-    : "No more departures today.";
+    : t("No more departures today.");
 }
 function routeOf(trip){ return state.data.routes[trip.route]; }
-function modeName(type){ return type===0 ? "Tram" : type===2 ? "S-Bahn" : "Bus"; }
+function modeName(type){ return type===0 ? t("Tram") : type===2 ? "S-Bahn" : "Bus"; }
 function colorOf(trip){
   const r = routeOf(trip);
   if (r.type===0) return TRAM_COLORS[r.name] || "#d92323";
@@ -2400,7 +2528,7 @@ function renderVehicles(ts, dt){
 function select(trip){
   state.selected = trip; state.follow = false; selectedStop = null;
   $("followBtn").style.display = "";
-  $("followBtn").textContent = "Follow vehicle";
+  $("followBtn").textContent = t("Follow vehicle");
   const coords = [];
   for (let i=0;i<trip.stops.length-1;i++){
     const seg = tripSeg(trip, i);
@@ -2425,11 +2553,11 @@ function select(trip){
 function updateCard(trip, pos){
   const r = routeOf(trip);
   $("cardTitle").textContent = `${modeName(r.type)} ${r.name} → ${trip.headsign}`;
-  $("cardBody").textContent = `Scheduled · ${r.agency}` +
-    (pos.tunnel ? " · inside City Tunnel" : "");
+  $("cardBody").textContent = `${t("Scheduled")} · ${r.agency}` +
+    (pos.tunnel ? " · " + t("inside City Tunnel") : "");
   $("cardNext").textContent = pos.atStop
-    ? `At ${pos.atStop}` + (pos.next ? ` · next ${pos.next} ${fmt(pos.nextArr).slice(0,5)}` : "")
-    : `Next stop ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
+    ? `${t("At")} ${pos.atStop}` + (pos.next ? ` · ${t("next")} ${pos.next} ${fmt(pos.nextArr).slice(0,5)}` : "")
+    : `${t("Next stop")} ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
 }
 function deselect(){
   state.selected = null; state.follow = false; selectedStop = null;
@@ -2517,7 +2645,8 @@ document.addEventListener("pointerdown", e => {
   if (!$("sky").contains(e.target) && e.target.id !== "rainBtn") $("sky").style.display = "none";
 });
 updateSkyUI();
-for (const [k, v] of Object.entries(BASEMAPS)) $("baseMap").add(new Option(v.label, k, false, k === startMap));
+for (const [k, v] of Object.entries(BASEMAPS)) $("baseMap").add(new Option(t(v.label), k, false, k === startMap));
+function relabelBaseMaps(){ for (const o of $("baseMap").options) o.textContent = t(BASEMAPS[o.value].label); }
 $("baseMap").onchange = e => {
   if (!styleFor(e.target.value, true)){ e.target.value = BASEMAPS[state.opts.style] ? state.opts.style : startMap; return; }   // no key given
   setBaseStyle(e.target.value);
@@ -2531,7 +2660,7 @@ $("modeTrain").onclick= () => { state.showTrain=!state.showTrain;$("modeTrain").
 $("cardClose").onclick = deselect;
 $("followBtn").onclick = () => {
   state.follow = !state.follow;
-  $("followBtn").textContent = state.follow ? "Stop following" : "Follow vehicle";
+  $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
   if (state.follow && state.selected){
     const pos = positionNow(state.selected);
     if (pos) map.flyTo({center:[pos.lon,pos.lat], zoom:16.2, pitch:60, duration:1200});
@@ -2574,6 +2703,7 @@ for (const layerId of ["stops-hit","route-stops"]){
   map.on("mouseleave", layerId, () => map.getCanvas().style.cursor = "");
 }
 setInterval(drawHistogram, 4000);
+$("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
 </body>
 </html>
