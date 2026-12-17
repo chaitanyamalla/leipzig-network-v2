@@ -12,9 +12,14 @@ plus a **base map picker** (Layers > Base map) to compare maps:
 | `dark` | OpenFreeMap Dark |
 | `osmde` | OpenStreetMap, German style (raster) |
 | `osm` | OpenStreetMap standard (raster) |
+| `maptiler` | MapTiler Streets v2 with its own 3D buildings (needs a free MapTiler API key) |
 
 Open a map directly with `?map=<key>`, e.g. `https://leipzig-network-v2.vercel.app/?map=positron`.
 On raster maps the 3D buildings and water colour still come from the OpenFreeMap vector tiles.
+
+MapTiler: choosing it asks once for your API key (free at cloud.maptiler.com) and keeps it
+in that browser only. You can also open `?map=maptiler&maptiler=<your key>`. In MapTiler Cloud,
+restrict the key to `leipzig-network-v2.vercel.app` so it can't be used elsewhere.
 
 Timetables: the page loads the same nightly day files as v1 (built by v1's
 "Daily timetable" workflow, `daily-data` branch of `leipzig-network-opnv`).

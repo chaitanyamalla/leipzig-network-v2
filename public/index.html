@@ -270,9 +270,27 @@ const BASEMAPS = {
               "© OpenStreetMap contributors")},
   osm:      {label:"OpenStreetMap (standard, raster)", style:RASTER(["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
               "© OpenStreetMap contributors")},
+  // MapTiler needs a (free) API key from cloud.maptiler.com; it keeps its own 3D buildings
+  maptiler: {label:"MapTiler Streets (3D) — needs key", maptiler:"streets-v2"},
 };
-const STYLES = Object.fromEntries(Object.entries(BASEMAPS).map(([k, v]) => [k, v.style]));
-const startMap = BASEMAPS[new URLSearchParams(location.search).get("map")] ? new URLSearchParams(location.search).get("map") : "liberty";
+function maptilerKey(ask){
+  const fromUrl = new URLSearchParams(location.search).get("maptiler");
+  if (fromUrl) { try { localStorage.setItem("maptilerKey", fromUrl); } catch (e) {} return fromUrl; }
+  let k = null; try { k = localStorage.getItem("maptilerKey"); } catch (e) {}
+  if (!k && ask){
+    k = (prompt("Paste your MapTiler API key (free at cloud.maptiler.com). It is stored only in this browser.") || "").trim();
+    if (k) try { localStorage.setItem("maptilerKey", k); } catch (e) {}
+  }
+  return k || null;
+}
+function styleFor(name, ask){
+  const b = BASEMAPS[name];
+  if (!b?.maptiler) return b?.style;
+  const k = maptilerKey(ask);
+  return k ? `https://api.maptiler.com/maps/${b.maptiler}/style.json?key=${encodeURIComponent(k)}` : null;
+}
+const wantMap = new URLSearchParams(location.search).get("map");
+const startMap = BASEMAPS[wantMap] && styleFor(wantMap, false) ? wantMap : "liberty";
 const LANDMARKS = [
   ["Hauptbahnhof",12.3819,51.3454],["Augustusplatz",12.3805,51.3393],
   ["City-Hochhaus",12.3784,51.3386],["Oper Leipzig",12.3812,51.3403],
@@ -295,7 +313,7 @@ const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
 const map = new maplibregl.Map({
   container:"map",
   pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
-  style:STYLES[startMap],
+  style:styleFor(startMap, false),
   ...CAMERAS.centre,
   attributionControl:{compact:true}, fadeDuration:0,
 });
@@ -665,7 +683,7 @@ function updateAtmosphere(){
   b = mixRGB(b, rgbOf("#3b4258"), night*0.9);
   b = mixRGB(b, rgbOf("#9a9894"), wet*0.3);
   if (dark) b = mixRGB(rgbOf("#333a4a"), rgbOf("#262c38"), night);
-  setPaint("3d-buildings", "fill-extrusion-color", css(b));
+  setPaint(buildLayer, "fill-extrusion-color", css(b));
   let w = mixRGB(rgbOf("#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
   w = mixRGB(w, rgbOf("#123a5c"), night);
   if (dark) w = rgbOf("#14304a");
@@ -1059,14 +1077,17 @@ function addMapLayers(){
   const base = layers.filter(l => !OUR_LAYERS.has(l.id));
   let lastGround = -1;
   base.forEach((l, i) => { if (l.type !== "symbol") lastGround = i; });
-  const labelLayer = base[lastGround + 1]?.id;
+  // a style with its own 3D buildings (e.g. MapTiler): our ground layers go below them
+  const styleExtrusion = base.find(l => l.type === "fill-extrusion")?.id;
+  const labelLayer = styleExtrusion || base[lastGround + 1]?.id;
   for (const l of layers)
     if (l.id.includes("poi") && map.getLayer(l.id))
       map.setLayoutProperty(l.id, "visibility", "none");
-  // hide the style's own 3D buildings; ours are styled consistently
-  if (map.getLayer("building-3d"))
-    map.setLayoutProperty("building-3d", "visibility", "none");
   const hasVector = !!map.getSource("openmaptiles");
+  // With OpenFreeMap data we draw our own 3D buildings (and hide the style's);
+  // otherwise (MapTiler) the style's own 3D buildings are used and recoloured by time of day.
+  for (const l of base) if (l.type === "fill-extrusion" && hasVector) map.setLayoutProperty(l.id, "visibility", "none");
+  buildLayer = hasVector ? "3d-buildings" : (styleExtrusion || "3d-buildings");
   if (hasVector && state.opts.water && !map.getLayer("water-colour")){
     map.addLayer({id:"water-colour", type:"fill", source:"openmaptiles",
       "source-layer":"water",
@@ -1172,9 +1193,10 @@ function addMapLayers(){
 const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-lines","tram-lines","stops-hit","stops",
                        "route-casing","route-line","route-stops"];
 function sinkUnderBuildings(){
-  const under = map.getLayer("3d-buildings") ? "3d-buildings" : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
+  const under = map.getLayer(buildLayer) ? buildLayer : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
   for (const id of GROUND_LAYERS) if (map.getLayer(id)) map.moveLayer(id, under);
 }
+let buildLayer = "3d-buildings";
 const OUR_LAYERS = new Set(["water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
   "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
@@ -1192,7 +1214,7 @@ function updateLandmarks(){
 function setBaseStyle(name){
   state.opts.style = name;
   map.once("style.load", addMapLayers);
-  map.setStyle(STYLES[name], {diff:false});   // full reload, so our own layers get re-added
+  map.setStyle(styleFor(name, false), {diff:false});   // full reload, so our own layers get re-added
 }
 
 map.on("zoom", () => document.body.classList.toggle("zoomed-out", map.getZoom() < 12.6));
@@ -1843,7 +1865,9 @@ $("layersBtn").onclick = () => {
 };
 $("opt3d").onchange = e => {
   state.opts.buildings3d = e.target.checked;
-  if (!e.target.checked && map.getLayer("3d-buildings")) map.removeLayer("3d-buildings");
+  if (buildLayer !== "3d-buildings"){            // the map style's own 3D buildings
+    if (map.getLayer(buildLayer)) map.setLayoutProperty(buildLayer, "visibility", e.target.checked ? "visible" : "none");
+  } else if (!e.target.checked && map.getLayer("3d-buildings")) map.removeLayer("3d-buildings");
   else addMapLayers();
 };
 $("optStops").onchange = e => {
@@ -1875,6 +1899,7 @@ document.addEventListener("pointerdown", e => {
 updateSkyUI();
 for (const [k, v] of Object.entries(BASEMAPS)) $("baseMap").add(new Option(v.label, k, false, k === startMap));
 $("baseMap").onchange = e => {
+  if (!styleFor(e.target.value, true)){ e.target.value = BASEMAPS[state.opts.style] ? state.opts.style : startMap; return; }   // no key given
   setBaseStyle(e.target.value);
   const u = new URL(location.href); u.searchParams.set("map", e.target.value); history.replaceState(null, "", u);
   atmLast = {}; atmDirty = true;
