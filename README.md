@@ -26,6 +26,11 @@ restrict the key to `leipzig-network-v2.vercel.app` so it can't be used elsewher
 Timetables: the page loads the same nightly day files as v1 (built by v1's
 "Daily timetable" workflow, `daily-data` branch of `leipzig-network-opnv`).
 
+**Stadt Leipzig LoD2 buildings** (Layers > "Stadt Leipzig LoD2 buildings (test)"): the official city
+3D building models (dl-de/by-2-0, 207k buildings with real roof shapes) as 86 tiles of 2×2 km in
+`public/blocks/`, loaded near the view from zoom 13. While on, they replace the OpenStreetMap
+3D buildings. Heavy for phones (~50k triangles per tile).
+
 The previous v2 (single custom Three.js scene, LoD2 building blocks) is kept on the
 `v2-original` branch.
 
