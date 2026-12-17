@@ -12,8 +12,20 @@
   #map{position:absolute;inset:0}
   .panel{position:absolute;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border:1px solid rgba(20,30,45,.12);
     border-radius:16px;box-shadow:0 10px 30px rgba(20,30,45,.16);padding:14px 16px}
-  #head{top:16px;left:16px;max-width:440px}
-  #head > div{flex-wrap:wrap}
+  #head{top:16px;left:16px;width:470px;max-width:calc(100% - 32px)}
+  #head > div{flex-wrap:nowrap}
+  #head #camera{flex:1;min-width:0}
+  /* language switch: EN | DE pill with a sliding highlight */
+  .langsw{position:relative;display:inline-flex;align-items:center;flex:none;width:72px;height:38px;padding:3px;border-radius:999px;
+    border:1px solid #d7dee8;background:#eef2f7;cursor:pointer;font:700 12px/1 Inter,system-ui,sans-serif;letter-spacing:.04em}
+  .langsw::before{content:"";position:absolute;top:3px;left:3px;width:calc(50% - 3px);height:calc(100% - 6px);border-radius:999px;
+    background:#17202b;box-shadow:0 2px 6px rgba(20,30,45,.25);transition:transform .25s cubic-bezier(.3,.7,.2,1)}
+  .langsw.de::before{transform:translateX(100%)}
+  .langsw span{position:relative;flex:1;text-align:center;color:#66788c;transition:color .25s}
+  .langsw:not(.de) span:first-child, .langsw.de span:last-child{color:#fff}
+  body.night .langsw{background:#1d2939;border-color:#35465c}
+  body.night .langsw::before{background:#e8eef7}
+  body.night .langsw:not(.de) span:first-child, body.night .langsw.de span:last-child{color:#17202b}
   #head h1{margin:0;font-size:26px;letter-spacing:-.02em}
   #head .sub{color:#5b6b7d;font-size:14px;margin-top:2px}
   .badge{display:inline-block;margin-top:9px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
@@ -104,10 +116,13 @@
   body.night #exMenu button, body.night #exBar button, body.night #exPad button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
   body.night #exBar button.on{background:#1a56db}
   @media (max-width:700px){
-    #exBar .hint{display:none}
-    #exBar{flex-wrap:wrap;justify-content:center;white-space:normal;width:max-content;max-width:calc(100% - 12px);row-gap:5px;font-size:12px}
-    #exBar #exLabel{flex-basis:100%;text-align:center}
-    #exBar button{padding:5px 8px;font-size:12px}
+    #exBar .hint, #exBar .txt{display:none}
+    #exBar{padding:4px 5px 4px 10px;gap:4px;border-radius:999px;font-size:13px;font-weight:650}
+    #exBar button{padding:4px 9px;font-size:15px;line-height:1.25;border-radius:999px}
+    #exPad{grid-template-columns:46px 46px 46px;grid-template-rows:46px 46px;gap:5px;left:8px}
+    #exPad button{font-size:16px;border-radius:12px;background:rgba(255,255,255,.5);backdrop-filter:blur(3px);
+      -webkit-backdrop-filter:blur(3px);box-shadow:0 2px 8px rgba(20,30,45,.15);border-color:rgba(20,30,45,.12)}
+    body.night #exPad button{background:rgba(29,38,51,.55)}
   }
   #exGarage{display:none;z-index:5;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - 20px));padding:10px 12px;font-size:12px}
   #exGarage .veh{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
@@ -130,6 +145,8 @@
     #head{top:6px;left:6px;right:6px;max-width:none;padding:6px 8px;border-radius:10px}
     #head > div{flex-wrap:nowrap}
     #head #camera{flex:1;max-width:none;min-width:0}
+    #head{width:auto}
+    .langsw{width:62px;height:auto;align-self:stretch;font-size:11px}
     #head h1{font-size:14px;display:inline}
     #head .sub{display:none}
     #head .badge{margin-top:2px;font-size:8px;padding:2px 5px;letter-spacing:.03em}
@@ -190,7 +207,7 @@
     <button class="ctl" id="aboutBtn">About</button>
     <button class="ctl" id="layersBtn">Layers</button>
     <button class="ctl" id="rainBtn" title="Day / night and weather">🌗</button>
-    <button class="ctl" id="langBtn" title="Auf Deutsch umschalten" style="font-weight:700;padding:8px 9px">DE</button>
+    <button class="langsw" id="langBtn" title="Language / Sprache" aria-label="Language: English / Deutsch"><span>EN</span><span>DE</span></button>
   </div>
 </header>
 
@@ -247,7 +264,7 @@
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
   <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.</small></div>
 <div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
-  <button id="exStyle">🎨</button><button id="exRun">🏃 Run</button><button id="exSwap">🚗 Drive</button><button id="exExit">✕ Exit</button></div>
+  <button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
 <div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
   <div class="sw" id="exSw"><span class="ttl" style="margin:0 4px 0 0">Colour</span></div></div>
 <div id="exPad"><button data-k="up" aria-label="Forward">▲</button><button data-k="left" aria-label="Left">◀</button>
@@ -309,7 +326,7 @@ const DE = {
   "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.":
     "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: das Pfeilfeld.",
   "Arrows / WASD · drag to look · Esc":"Pfeile / WASD · ziehen zum Umsehen · Esc",
-  "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
+  "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Run":"Rennen", "Exit":"Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
   "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
   "Tram":"Straßenbahn", "in City Tunnel":"im City-Tunnel", "inside City Tunnel":"im City-Tunnel",
   "This platform":"Dieser Bahnsteig", "Next departures":"Nächste Abfahrten", "(scheduled)":"(planmäßig)",
@@ -399,7 +416,7 @@ function applyLang(){
   translateStatic();
   renderDataTexts();
   const lb = $("langBtn");
-  if (lb){ lb.textContent = LANG === "de" ? "EN" : "DE"; lb.title = LANG === "de" ? "Switch to English" : "Auf Deutsch umschalten"; }
+  if (lb){ lb.classList.toggle("de", LANG === "de"); lb.title = LANG === "de" ? "Sprache: Deutsch (zu English wechseln)" : "Language: English (switch to Deutsch)"; }
   if (typeof updateSkyUI === "function") updateSkyUI();
   if (typeof updateExHUD === "function" && EX.on) updateExHUD();
   if ($("followBtn")) $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
@@ -1190,10 +1207,12 @@ function stopExplore(){
 }
 function updateExHUD(){
   const walk = EX.mode === "walk", v = VEH[EX.vtype], de = (typeof LANG !== "undefined" && LANG === "de");
-  $("exLabel").textContent = walk ? (de ? "🚶 Zu Fuß" : "🚶 Walking") : `${v.icon} ${de ? v.de : v.name} · ${v.kmh} km/h`;
+  $("exLabel").innerHTML = walk ? `🚶<span class="txt"> ${de ? "Zu Fuß" : "Walking"}</span>`
+                                 : `${v.icon}<span class="txt"> ${de ? v.de : v.name} ·</span> ${v.kmh} km/h`;
   $("exRun").style.display = walk ? "" : "none";
-  $("exSwap").textContent = walk ? (de ? "🚗 Fahren" : "🚗 Drive") : (de ? "🚶 Gehen" : "🚶 Walk");
-  $("exStyle").textContent = walk ? "🎨" : "🎨 " + (de ? "Garage" : "Garage");
+  $("exSwap").innerHTML = walk ? `<span class="ic">🚗</span><span class="txt"> ${de ? "Fahren" : "Drive"}</span>`
+                               : `<span class="ic">🚶</span><span class="txt"> ${de ? "Gehen" : "Walk"}</span>`;
+  $("exStyle").innerHTML = walk ? "🎨" : `<span class="ic">🎨</span><span class="txt"> Garage</span>`;
   // garage: vehicles (driving only) and colours
   $("exVehWrap").style.display = walk ? "none" : "";
   const vb = $("exVeh"); vb.innerHTML = "";
