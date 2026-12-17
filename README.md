@@ -30,6 +30,11 @@ Timetables: the page loads the same nightly day files as v1 (built by v1's
 (day/night coloured), vehicles and landmarks outside it are not shown, and the view is kept
 on the city. 3D buildings are OpenFreeMap's (MapTiler styles use their own).
 
+**Tram tracks like OpenRailwayMap:** the tram network is drawn straight from the
+OpenStreetMap tram tracks (`public/tracks.json`, built by `scripts/build_tracks.py` from an
+OSM extract: main tracks, sidings, spurs and crossovers; no depot yards), one continuous line
+per physical track. Vehicles follow their route geometry, which lies on the same tracks.
+
 **Explore (walk or drive):** zoom into the 3D view (zoom 15+) and tap the 🚶 button on the
 right. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
 arrow pad on phones. Buildings (from the base map's vector tiles) and the trams, buses and

@@ -1782,8 +1782,19 @@ function badgeAt(pt){
 // Tram and S-Bahn lines drawn from the exact paths vehicles follow: every direction,
 // joined through stations (stitched sections), each stop pair once, and a single line
 // where both directions really share one track.
+// Tram tracks straight from OpenStreetMap (scripts/build_tracks.py), drawn like
+// OpenRailwayMap: one continuous line per physical track. Vehicles still follow their own
+// route geometry, which lies on these same tracks.
+let TRACKS = null;
+fetch("tracks.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
+  if (!j?.features?.length) return;
+  TRACKS = j;
+  if (state.data) map.getSource("network")?.setData(networkGeoJSON());
+});
 function networkGeoJSON(){
   const feats = [], drawn = new Map();
+  if (TRACKS) for (const f of TRACKS.features)
+    feats.push({type:"Feature", properties:{kind:"tramline"}, geometry:f.geometry});
   const sameTrack = (p, q) => {           // p lies on q (within ~3 m) at 25/50/75 %
     const s = withCum(p), kx = 111320*Math.cos(p[0][1]*Math.PI/180), ky = 110540;
     return [0.25, 0.5, 0.75].every(f => {
@@ -1799,7 +1810,7 @@ function networkGeoJSON(){
   };
   for (const trip of state.data.trips){
     const r = routeOf(trip);
-    if (r.type === 3) continue;
+    if (r.type === 3 || (r.type === 0 && TRACKS)) continue;      // trams: drawn from the OSM tracks
     for (let i=0;i<trip.stops.length-1;i++){
       const a=trip.stops[i], b=trip.stops[i+1];
       if (r.type === 2 && TUNNEL_STOPS.has(a[4]) && TUNNEL_STOPS.has(b[4])) continue;   // tunnel: dashed line
