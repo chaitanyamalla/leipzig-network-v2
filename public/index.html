@@ -1798,8 +1798,10 @@ fetch("tracks.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch
 function networkGeoJSON(){
   const feats = [], drawn = new Map();
   const railTracks = !!TRACKS?.features.some(f => f.properties?.kind === "rail");
-  if (TRACKS) for (const f of TRACKS.features)
+  if (TRACKS) for (const f of TRACKS.features){
+    if (f.properties?.tunnel) continue;            // tunnel tracks: followed by trains, not drawn
     feats.push({type:"Feature", properties:{kind: f.properties?.kind === "rail" ? "sbahnline" : "tramline"}, geometry:f.geometry});
+  }
   const sameTrack = (p, q) => {           // p lies on q (within ~3 m) at 25/50/75 %
     const s = withCum(p), kx = 111320*Math.cos(p[0][1]*Math.PI/180), ky = 110540;
     return [0.25, 0.5, 0.75].every(f => {

@@ -5,7 +5,8 @@ track). The page draws these lines and snaps tram/S-Bahn paths onto them.
 Inputs: Overpass-style JSON of ways with geometry (osm_from_pbf.py output).
 Tram: main tracks, sidings, spurs and crossovers; no depot yards or test tracks.
 Rail: only tracks our S-Bahn routes run on (at least half of the piece within 6 m of an
-S-Bahn route in data.json); tunnel tracks are left out (the City Tunnel is drawn dashed).
+S-Bahn route in data.json). Tunnel tracks are marked "tunnel": the page doesn't draw them
+(the City Tunnel is drawn dashed) but the trains follow them on the ramps.
 Connected pieces are chained into long lines (no seams), points within 0.15 m of the line
 are dropped, coordinates rounded to ~1 cm.
 
@@ -21,7 +22,8 @@ TOL_M = 0.15
 MARGIN_DEG = 0.01            # keep tracks a little past the city boundary (map mask hides them)
 
 
-def ways_from(path, kinds=("tram",), skip_tunnel=False):
+def ways_from(path, kinds=("tram",), tunnel=None):
+    """tunnel=None: all ways; False: only above ground; True: only tunnel ways."""
     d = json.load(open(path))
     nodes = {e["id"]: (e["lon"], e["lat"]) for e in d["elements"] if e["type"] == "node"}
     for e in d["elements"]:
@@ -30,7 +32,7 @@ def ways_from(path, kinds=("tram",), skip_tunnel=False):
         t = e.get("tags", {})
         if t.get("railway") not in kinds or t.get("service") in SKIP_SERVICE or t.get("usage") in SKIP_USAGE:
             continue
-        if skip_tunnel and t.get("tunnel") not in (None, "no"):
+        if tunnel is not None and (t.get("tunnel") not in (None, "no")) != tunnel:
             continue
         if "geometry" in e:
             coords = [(g["lon"], g["lat"]) for g in e["geometry"]]
@@ -142,7 +144,7 @@ def used_by(way, lines, near_m=6.0, share=0.5):
     return hit >= share * len(samples)
 
 
-def features(ways, kind, bbox):
+def features(ways, kind, bbox, tunnel=False):
     w, e, s, n = bbox
     feats, npts = [], 0
     for line in chain(ways):
@@ -150,7 +152,7 @@ def features(ways, kind, bbox):
             continue
         pts = simplify(line, TOL_M)
         npts += len(pts)
-        feats.append({"type": "Feature", "properties": {"kind": kind},
+        feats.append({"type": "Feature", "properties": {"kind": kind, **({"tunnel": True} if tunnel else {})},
                       "geometry": {"type": "LineString", "coordinates": [[round(x, 7), round(y, 7)] for x, y in pts]}})
     return feats, npts
 
@@ -171,11 +173,16 @@ def main():
     info = {"tram_ways": len(tram_ways), "tram_lines": len(feats)}
     if a.rail and a.data:
         sb = sbahn_geometry(a.data)
-        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), skip_tunnel=True))
+        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False))
         rail_ways = [wy for wy in rail_all if used_by([c for _, c in wy], sb)]
         rf, rp = features(rail_ways, "rail", bbox)
-        feats += rf; npts += rp
-        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_lines=len(rf))
+        # tunnel tracks (City Tunnel and its ramps): not drawn, but the trains follow them
+        tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True))
+        tun_ways = [wy for wy in tun_all if used_by([c for _, c in wy], sb, near_m=8, share=0.3)]
+        tf, tp = features(tun_ways, "rail", bbox, tunnel=True)
+        feats += rf + tf; npts += rp + tp
+        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_lines=len(rf),
+                    tunnel_ways=len(tun_ways), tunnel_lines=len(tf))
     json.dump({"type": "FeatureCollection",
                "properties": dict(source="OpenStreetMap contributors (ODbL)", points=npts, **info),
                "features": feats}, open(a.out, "w"), separators=(",", ":"))
