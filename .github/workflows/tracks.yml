@@ -1,0 +1,39 @@
+name: Build track lines (OSM tram + S-Bahn rails)
+# Rebuilds public/tracks.json from the latest OpenStreetMap data and commits it to main.
+# Runs weekly, by hand, or when something is pushed to the build-tracks branch.
+on:
+  schedule:
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [build-tracks]
+permissions:
+  contents: write
+jobs:
+  tracks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: OSM data (BBBike Leipzig extract, Geofabrik Saxony as fallback)
+        timeout-minutes: 15
+        run: |
+          pip install -q osmium
+          curl -sSfL --max-time 300 -o city.osm.pbf https://download.bbbike.org/osm/bbbike/Leipzig/Leipzig.osm.pbf \
+            || curl -sSfL --max-time 600 -o city.osm.pbf https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf
+          ls -la city.osm.pbf
+          python3 scripts/osm_from_pbf.py city.osm.pbf tram.json
+          python3 scripts/osm_from_pbf.py city.osm.pbf rail.json --rail
+      - name: Build public/tracks.json
+        run: |
+          python3 scripts/build_tracks.py --tram tram.json --rail rail.json --data public/data.json \
+            --boundary scripts/leipzig_boundary.json --out public/tracks.json
+      - name: Commit to main
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add public/tracks.json
+          git commit -m "Track lines rebuilt from OpenStreetMap (tram + S-Bahn rails)" || exit 0
+          git push origin HEAD:main

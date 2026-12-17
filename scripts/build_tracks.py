@@ -1,14 +1,18 @@
-"""Build public/tracks.json: Leipzig's tram tracks straight from OpenStreetMap, drawn like
-OpenRailwayMap (one continuous line per physical track) instead of per-route pieces.
+"""Build public/tracks.json: Leipzig's tram tracks and the railway tracks the S-Bahn uses,
+straight from OpenStreetMap, drawn like OpenRailwayMap (one continuous line per physical
+track). The page draws these lines and snaps tram/S-Bahn paths onto them.
 
-Input: Overpass-style JSON of railway=tram ways with geometry (osm_from_pbf.py output).
-Keeps main tracks, sidings, spurs and crossovers; drops depot yards and test tracks.
-Connected pieces are chained into long lines (no seams), points within 0.15 m of the
-line are dropped, coordinates rounded to ~1 cm.
+Inputs: Overpass-style JSON of ways with geometry (osm_from_pbf.py output).
+Tram: main tracks, sidings, spurs and crossovers; no depot yards or test tracks.
+Rail: only tracks our S-Bahn routes run on (at least half of the piece within 6 m of an
+S-Bahn route in data.json); tunnel tracks are left out (the City Tunnel is drawn dashed).
+Connected pieces are chained into long lines (no seams), points within 0.15 m of the line
+are dropped, coordinates rounded to ~1 cm.
 
-  python scripts/build_tracks.py tram.json scripts/leipzig_boundary.json public/tracks.json
+  python scripts/build_tracks.py --tram tram.json [--rail rail.json --data public/data.json] \
+      --boundary scripts/leipzig_boundary.json --out public/tracks.json
 """
-import json, math, sys
+import argparse, json, math
 from collections import defaultdict
 
 SKIP_SERVICE = {"yard"}
@@ -17,14 +21,16 @@ TOL_M = 0.15
 MARGIN_DEG = 0.01            # keep tracks a little past the city boundary (map mask hides them)
 
 
-def ways_from(path):
+def ways_from(path, kinds=("tram",), skip_tunnel=False):
     d = json.load(open(path))
     nodes = {e["id"]: (e["lon"], e["lat"]) for e in d["elements"] if e["type"] == "node"}
     for e in d["elements"]:
         if e["type"] != "way":
             continue
         t = e.get("tags", {})
-        if t.get("railway") != "tram" or t.get("service") in SKIP_SERVICE or t.get("usage") in SKIP_USAGE:
+        if t.get("railway") not in kinds or t.get("service") in SKIP_SERVICE or t.get("usage") in SKIP_USAGE:
+            continue
+        if skip_tunnel and t.get("tunnel") not in (None, "no"):
             continue
         if "geometry" in e:
             coords = [(g["lon"], g["lat"]) for g in e["geometry"]]
@@ -92,29 +98,89 @@ def simplify(pts, tol):
     return [p for p, k in zip(pts, keep) if k]
 
 
-def main(src, boundary_path, out):
-    ring = json.load(open(boundary_path))
-    ring = ring.get("coordinates", ring) if isinstance(ring, dict) else ring
-    while isinstance(ring[0][0], list):
-        ring = ring[0]
-    w, e = min(p[0] for p in ring) - MARGIN_DEG, max(p[0] for p in ring) + MARGIN_DEG
-    s, n = min(p[1] for p in ring) - MARGIN_DEG, max(p[1] for p in ring) + MARGIN_DEG
-    ways = list(ways_from(src))
-    lines = chain(ways)
+def sbahn_geometry(data_path):
+    """Points (metres grid) along every S-Bahn stop-to-stop section in data.json."""
+    d = json.load(open(data_path))
+    si, segs = d["stopIndex"], d["segments"]
+    keys = set()
+    for t in d["trips"]:
+        if d["routes"][t["route"]]["type"] != 2:
+            continue
+        st = t["stops"]
+        for a, b in zip(st, st[1:]):
+            A, B = si[a[2]], si[b[2]]
+            keys.add(f"{A[0]:.5f},{A[1]:.5f}>{B[0]:.5f},{B[1]:.5f}")
+    return [segs[k] for k in keys if k in segs]
+
+
+def used_by(way, lines, near_m=6.0, share=0.5):
+    """True if at least `share` of the way (sampled every ~8 m) lies within near_m of the lines."""
+    kx, ky = 111320 * math.cos(math.radians(51.34)), 110540
+    C = 20.0
+    grid = used_by.grid if getattr(used_by, "src", None) is lines else None
+    if grid is None:
+        grid = defaultdict(list)
+        for line in lines:
+            for (x0, y0), (x1, y1) in zip(line, line[1:]):
+                a, b = (x0 * kx, y0 * ky), (x1 * kx, y1 * ky)
+                for gx in range(int(min(a[0], b[0]) // C) - 1, int(max(a[0], b[0]) // C) + 2):
+                    for gy in range(int(min(a[1], b[1]) // C) - 1, int(max(a[1], b[1]) // C) + 2):
+                        grid[(gx, gy)].append((a, b))
+        used_by.grid, used_by.src = grid, lines
+    samples = []
+    for (x0, y0), (x1, y1) in zip(way, way[1:]):
+        a, b = (x0 * kx, y0 * ky), (x1 * kx, y1 * ky)
+        n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) // 8))
+        samples += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+    samples.append((way[-1][0] * kx, way[-1][1] * ky))
+    def dist(p, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]; L = dx * dx + dy * dy
+        t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) if L else 0
+        return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+    hit = sum(1 for p in samples
+              if any(dist(p, a, b) < near_m for a, b in grid.get((int(p[0] // C), int(p[1] // C)), ())))
+    return hit >= share * len(samples)
+
+
+def features(ways, kind, bbox):
+    w, e, s, n = bbox
     feats, npts = [], 0
-    for line in lines:
+    for line in chain(ways):
         if not any(w <= x <= e and s <= y <= n for x, y in line):
             continue
         pts = simplify(line, TOL_M)
         npts += len(pts)
-        feats.append({"type": "Feature", "properties": {},
+        feats.append({"type": "Feature", "properties": {"kind": kind},
                       "geometry": {"type": "LineString", "coordinates": [[round(x, 7), round(y, 7)] for x, y in pts]}})
+    return feats, npts
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tram", required=True); ap.add_argument("--rail"); ap.add_argument("--data")
+    ap.add_argument("--boundary", required=True); ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    ring = json.load(open(a.boundary))
+    ring = ring.get("coordinates", ring) if isinstance(ring, dict) else ring
+    while isinstance(ring[0][0], list):
+        ring = ring[0]
+    bbox = (min(p[0] for p in ring) - MARGIN_DEG, max(p[0] for p in ring) + MARGIN_DEG,
+            min(p[1] for p in ring) - MARGIN_DEG, max(p[1] for p in ring) + MARGIN_DEG)
+    tram_ways = list(ways_from(a.tram))
+    feats, npts = features(tram_ways, "tram", bbox)
+    info = {"tram_ways": len(tram_ways), "tram_lines": len(feats)}
+    if a.rail and a.data:
+        sb = sbahn_geometry(a.data)
+        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), skip_tunnel=True))
+        rail_ways = [wy for wy in rail_all if used_by([c for _, c in wy], sb)]
+        rf, rp = features(rail_ways, "rail", bbox)
+        feats += rf; npts += rp
+        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_lines=len(rf))
     json.dump({"type": "FeatureCollection",
-               "properties": {"source": "OpenStreetMap contributors (ODbL), railway=tram",
-                              "ways": len(ways), "lines": len(feats), "points": npts},
-               "features": feats}, open(out, "w"), separators=(",", ":"))
-    print(f"{len(ways)} ways -> {len(feats)} lines, {npts} points -> {out}")
+               "properties": dict(source="OpenStreetMap contributors (ODbL)", points=npts, **info),
+               "features": feats}, open(a.out, "w"), separators=(",", ":"))
+    print(info, "points", npts, "->", a.out)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main()
