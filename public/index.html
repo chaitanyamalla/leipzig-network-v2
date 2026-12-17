@@ -104,6 +104,18 @@
   body.night #exMenu button, body.night #exBar button, body.night #exPad button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
   body.night #exBar button.on{background:#1a56db}
   @media (max-width:700px){ #exBar .hint{display:none} }
+  #exGarage{display:none;z-index:5;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - 20px));padding:10px 12px;font-size:12px}
+  #exGarage .veh{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  #exGarage .veh button{border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:5px 2px;cursor:pointer;font-size:10.5px;line-height:1.2}
+  #exGarage .veh button i{display:block;font-style:normal;font-size:22px}
+  #exGarage .veh button small{color:#66788c}
+  #exGarage .veh button.on{border-color:#1a56db;box-shadow:0 0 0 2px #1a56db inset}
+  #exGarage .sw{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px;align-items:center}
+  #exGarage .sw button{width:26px;height:26px;border-radius:50%;border:2px solid rgba(20,30,45,.25);cursor:pointer;padding:0}
+  #exGarage .sw button.on{border-color:#1a56db;box-shadow:0 0 0 2px #fff inset}
+  #exGarage .ttl{font-weight:700;font-size:12px;margin:0 0 6px;color:#3d4b5c}
+  body.night #exGarage .veh button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
+  body.night #exGarage .ttl{color:#c9d4e3}
   body.night .panel{background:rgba(16,22,34,.92);color:#e8eef7;border-color:rgba(255,255,255,.14)}
   body.night #head .sub,body.night .mode span,body.night #date,body.night .ticks{color:#9fb0c3}
   body.night .mode,body.night button.ctl,body.night select{background:#1d2939;color:#e8eef7;border-color:#35465c}
@@ -228,8 +240,10 @@
 <div class="panel" id="exMenu"><b>Explore the city in 3D</b>
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
   <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.</small></div>
-<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint">Arrows / WASD · Esc</span>
-  <button id="exRun">🏃 Run</button><button id="exSwap">🚗 Drive</button><button id="exExit">✕ Exit</button></div>
+<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
+  <button id="exStyle">🎨</button><button id="exRun">🏃 Run</button><button id="exSwap">🚗 Drive</button><button id="exExit">✕ Exit</button></div>
+<div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
+  <div class="sw" id="exSw"><span class="ttl" style="margin:0 4px 0 0">Colour</span></div></div>
 <div id="exPad"><button data-k="up" aria-label="Forward">▲</button><button data-k="left" aria-label="Left">◀</button>
   <button data-k="down" aria-label="Back">▼</button><button data-k="right" aria-label="Right">▶</button></div>
 <footer class="panel" id="controls">
@@ -687,10 +701,31 @@ const vehicleLayer = {
 };
 
 /* ---------- Explore: walk or drive through the city like a game (3D view only) ----------
-   The walker/car moves in metres on the ground; building footprints (from the base map's
-   vector tiles) and the tram/bus/S-Bahn bodies of the last frame are solid. */
-const EX = {on:false, mode:"walk", lon:0, lat:0, heading:0, speed:0, phase:0, run:false, camBrg:0,
-            keys:{up:0, down:0, left:0, right:0}, saved:null};
+   The walker/vehicle moves in metres on the ground; building footprints (from the base map's
+   vector tiles) and the tram/bus/S-Bahn bodies of the last frame are solid. Drag to look
+   around; the camera swings back behind you a moment after you let go. */
+// Vehicles of the garage: top speed (km/h), acceleration (m/s²), turn rate (°/s),
+// collision circles [offset along heading, radius] in metres, default colour, camera zoom.
+const VEH = {
+  hatch:    {name:"Hatchback",   de:"Kleinwagen",  icon:"🚗", kmh:60, acc:4.5, turn:70,  circles:[[1.45,1.05],[-1.45,1.05]], color:"#d62d2d", lead:14, zoom:19.1, scale:1.1},
+  trabi:    {name:"Trabant",     de:"Trabant",     icon:"🚘", kmh:45, acc:2.2, turn:65,  circles:[[1.1,0.85],[-1.1,0.85]], color:"#8fb7c9", lead:12, zoom:19.2, scale:1.1},
+  taxi:     {name:"Taxi",        de:"Taxi",        icon:"🚕", kmh:60, acc:4.5, turn:65,  circles:[[1.7,1.05],[-1.7,1.05]], color:"#efe6c8", lead:14, zoom:19.0, scale:1.1},
+  van:      {name:"Delivery van",de:"Lieferwagen", icon:"🚐", kmh:50, acc:3.0, turn:55,  circles:[[1.75,1.1],[-1.75,1.1]], color:"#f4f4f2", lead:15, zoom:18.9, scale:1.1},
+  ambulance:{name:"Ambulance",   de:"Rettungswagen",icon:"🚑",kmh:70, acc:3.6, turn:58,  circles:[[1.8,1.15],[-1.8,1.15]], color:"#f7f7f5", lead:15, zoom:18.9, scale:1.1, siren:true},
+  fire:     {name:"Fire truck",  de:"Feuerwehr",   icon:"🚒", kmh:55, acc:2.2, turn:44,  circles:[[2.7,1.3],[0,1.3],[-2.7,1.3]], color:"#c8161d", lead:18, zoom:18.5, scale:1.05, siren:true},
+  truck:    {name:"Truck",       de:"Lkw",         icon:"🚚", kmh:40, acc:1.6, turn:42,  circles:[[2.6,1.3],[0,1.3],[-2.6,1.3]], color:"#f07c1b", lead:18, zoom:18.5, scale:1.05},
+  scooter:  {name:"Scooter",     de:"Motorroller", icon:"🛵", kmh:45, acc:4.0, turn:110, circles:[[0.45,0.45],[-0.45,0.45]], color:"#1f9d55", lead:7, zoom:19.7, scale:1.3},
+  bike:     {name:"Bicycle",     de:"Fahrrad",     icon:"🚲", kmh:25, acc:2.5, turn:120, circles:[[0.45,0.4],[-0.45,0.4]], color:"#1f6feb", lead:6, zoom:19.9, scale:1.3},
+  escooter: {name:"E-scooter",   de:"E-Scooter",   icon:"🛴", kmh:20, acc:3.0, turn:130, circles:[[0.3,0.4],[-0.3,0.4]], color:"#22262b", lead:5, zoom:20.0, scale:1.3},
+};
+const SWATCHES = ["#d62d2d","#f07c1b","#f2c200","#1f9d55","#1f6feb","#7c3aed","#8fb7c9","#efe6c8","#f7f7f5","#22262b"];
+const EX = {on:false, mode:"walk", vtype:"hatch", lon:0, lat:0, heading:0, speed:0, phase:0, run:false, camBrg:0,
+            keys:{up:0, down:0, left:0, right:0}, saved:null, colors:{walk:"#1f6feb"},
+            look:{brg:0, pitch:0, drag:null, releasedAt:0}};
+try { const v = JSON.parse(localStorage.getItem("exStyle") || "{}");
+      if (VEH[v.vtype]) EX.vtype = v.vtype; Object.assign(EX.colors, v.colors || {}); } catch(_){}
+function saveExStyle(){ try { localStorage.setItem("exStyle", JSON.stringify({vtype:EX.vtype, colors:EX.colors})); } catch(_){} }
+const exColor = () => EX.mode === "walk" ? EX.colors.walk : (EX.colors[EX.vtype] || VEH[EX.vtype].color);
 const EX_MIN_ZOOM = 15;
 const CAR_RECTS = [];
 const COL = {lon0:0, lat0:0, kx:1, ky:1, polys:[], grid:new Map(), cell:8, at:0, stale:true};
@@ -742,7 +777,7 @@ function hitBuilding(x, y, r){
       }
   return false;
 }
-// a vehicle body overlapping a circle (metres around the avatar): {u, v, rect} in the body's frame
+// a vehicle body overlapping a circle: {u, v, c, fx, fy} in the body's frame (metres)
 function hitVehicle(lon, lat, r){
   const [kx, ky] = exK(lat);
   for (const c of CAR_RECTS){
@@ -754,11 +789,11 @@ function hitVehicle(lon, lat, r){
   }
   return null;
 }
-// the avatar as circles: one for the walker, two (front and back) for the car
+// the avatar as circles along its heading (sized like the drawn model)
 function exCircles(lon, lat, heading){
-  if (EX.mode === "walk") return [[lon, lat, 0.45]];
-  const [kx, ky] = exK(lat), h = heading*Math.PI/180, d = 1.45;
-  return [[lon + Math.sin(h)*d/kx, lat + Math.cos(h)*d/ky, 1.05], [lon - Math.sin(h)*d/kx, lat - Math.cos(h)*d/ky, 1.05]];
+  const spec = EX.mode === "walk" ? {circles:[[0, 0.33]], scale:1.35} : VEH[EX.vtype];
+  const [kx, ky] = exK(lat), h = heading*Math.PI/180;
+  return spec.circles.map(([d, r]) => [lon + Math.sin(h)*d*spec.scale/kx, lat + Math.cos(h)*d*spec.scale/ky, r*spec.scale]);
 }
 function exBlocked(lon, lat, heading){
   for (const [lo, la, r] of exCircles(lon, lat, heading)){
@@ -781,11 +816,12 @@ function exStep(dt){
     EX.speed += clamp(target - EX.speed, -9*dt, 9*dt);
     EX.heading += turn*150*dt;
   } else {
-    if (fwd > 0) EX.speed += (EX.speed < 0 ? 10 : 4.5)*dt;
-    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 10 : 3)*dt;
+    const v = VEH[EX.vtype], vmax = v.kmh/3.6;
+    if (fwd > 0) EX.speed += (EX.speed < 0 ? 2.2*v.acc : v.acc)*dt;
+    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 2.2*v.acc : 0.7*v.acc)*dt;
     else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
-    EX.speed = clamp(EX.speed, -5, 16.7);                              // up to 60 km/h
-    EX.heading += turn*Math.min(70, 26*Math.abs(EX.speed))*Math.sign(EX.speed)*dt;
+    EX.speed = clamp(EX.speed, -Math.min(5, vmax*0.3), vmax);
+    EX.heading += turn*Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed))*Math.sign(EX.speed)*dt;
   }
   EX.heading = (EX.heading + 360) % 360;
   const stuck = exBlocked(EX.lon, EX.lat, h0);
@@ -811,73 +847,161 @@ function exStep(dt){
     EX.lon += ex/kx; EX.lat += ny/ky;
     if (!walk) EX.speed *= 0.5;
   }
-  EX.phase += EX.speed*dt*3.4;
-  // third-person camera behind the avatar, turning smoothly with it
+  EX.phase += EX.speed*dt*(walk ? 3.4 : 2.2);
+  // third-person camera behind the avatar, turning smoothly with it; a drag swings it
+  // around, and a couple of seconds after letting go it settles back behind
   const diff = ((EX.heading - EX.camBrg + 540) % 360) - 180;
   EX.camBrg = (EX.camBrg + diff*Math.min(1, dt*(walk ? 5 : 3.2)) + 360) % 360;
-  const cb = EX.camBrg*Math.PI/180, lead = walk ? 5 : 14;
-  map.jumpTo({center:[EX.lon + Math.sin(cb)*lead/kx, EX.lat + Math.cos(cb)*lead/ky], bearing:EX.camBrg});
+  const L = EX.look;
+  if (!L.drag && performance.now() - L.releasedAt > 2000){
+    const f = Math.exp(-dt*2.6); L.brg *= f; L.pitch *= f;
+    if (Math.abs(L.brg) < 0.05) L.brg = 0; if (Math.abs(L.pitch) < 0.05) L.pitch = 0;
+  }
+  const view = (EX.camBrg + L.brg + 360) % 360, cb = view*Math.PI/180;
+  const lead = walk ? 5 : VEH[EX.vtype].lead;
+  const basePitch = walk ? 70 : 66;
+  map.jumpTo({center:[EX.lon + Math.sin(cb)*lead/kx, EX.lat + Math.cos(cb)*lead/ky], bearing:view,
+              pitch:clamp(basePitch + L.pitch, 25, map.getMaxPitch())});
   repaint();
 }
+/* ---- models (x = forward, y = left, z = up, metres) ---- */
 function buildAvatars(scene){
   const lam = (c, em) => new THREE.MeshLambertMaterial({color:c, emissive:em ?? 0x000000});
-  const box = (x, y, z, c, em) => new THREE.Mesh(new THREE.BoxGeometry(x, y, z), lam(c, em));
-  // walker: model x = forward, z = up, metres
-  const walker = new THREE.Group();
-  const skin = 0xf0c39a, jacket = 0x1f6feb, pants = 0x2b3440, shoe = 0x161616;
-  const torso = box(0.26, 0.42, 0.6, jacket); torso.position.z = 1.17;
-  const hips = box(0.24, 0.38, 0.16, pants); hips.position.z = 0.86;
-  const neck = box(0.1, 0.1, 0.08, skin); neck.position.z = 1.5;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), lam(skin)); head.position.z = 1.64;
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.137, 16, 10, 0, Math.PI*2, 0, Math.PI*0.5), lam(0x3a2a1e));
-  hair.rotation.x = Math.PI/2; hair.position.set(-0.012, 0, 1.655);
-  const pack = box(0.13, 0.3, 0.36, 0xe0a030); pack.position.set(-0.19, 0, 1.2);
-  const limb = (side, z, len, w, col, endCol, endZ, endX) => {
-    const g = new THREE.Group(); g.position.set(0, side, z);
-    const l = box(w, w, len, col); l.position.z = -len/2;
-    const e = box(endX, w, endZ, endCol); e.position.set(endX/2 - w/2, 0, -len - endZ/2 + 0.02);
-    g.add(l, e); return g;
+  const BOX = (x, y, z, mat, px = 0, py = 0, pz = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), mat); m.position.set(px, py, pz); return m; };
+  const glassM = lam(0x1c2733), darkM = lam(0x2a2f36), tyreM = lam(0x141414), chromeM = lam(0xb8bec6), whiteM = lam(0xf4f4f2);
+  const wheel = (r, w, x, y, z = r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 18), tyreM); m.position.set(x, y, z); return m; };
+  const ring = (r, x, z) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 8, 26), tyreM); m.rotation.x = Math.PI/2; m.position.set(x, 0, z); return m; };
+  const lightsOf = (g, front, back, y, z) => {
+    const out = [];
+    for (const s of [y, -y]){
+      const hl = BOX(0.05, 0.34, 0.15, lam(0xfff3c4), front, s, z); hl.userData.head = true; g.add(hl); out.push(hl);
+      const tl = BOX(0.05, 0.34, 0.14, lam(0xb01818), back, s, z); g.add(tl); out.push(tl);
+    }
+    return out;
   };
-  const legL = limb(0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26), legR = limb(-0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26);
-  const armL = limb(0.27, 1.44, 0.6, 0.1, jacket, skin, 0.1, 0.1), armR = limb(-0.27, 1.44, 0.6, 0.1, jacket, skin, 0.1, 0.1);
-  walker.add(torso, hips, neck, head, hair, pack, legL, legR, armL, armR);
-  // car: red hatchback
-  const car = new THREE.Group(), red = 0xd62d2d;
-  const body = box(4.3, 1.8, 0.66, red); body.position.z = 0.66;
-  const glass = box(2.3, 1.62, 0.42, 0x1c2733); glass.position.set(-0.3, 0, 1.2);
-  const roof = box(2.16, 1.58, 0.1, red); roof.position.set(-0.36, 0, 1.46);
-  const bumperF = box(0.12, 1.82, 0.22, 0x2a2f36); bumperF.position.set(2.16, 0, 0.42);
-  const bumperB = box(0.12, 1.82, 0.22, 0x2a2f36); bumperB.position.set(-2.16, 0, 0.42);
-  car.add(body, glass, roof, bumperF, bumperB);
-  for (const [x, y] of [[1.4, 0.86], [1.4, -0.86], [-1.35, 0.86], [-1.35, -0.86]]){
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 18), lam(0x141414));
-    w.position.set(x, y, 0.34); car.add(w);                   // cylinder axis = y (sideways)
+  // a person; seated/standing poses are set on the returned limbs
+  function person(jacketM, helmet){
+    const g = new THREE.Group(), skin = lam(0xf0c39a), pants = lam(0x2b3440), shoe = lam(0x161616);
+    g.add(BOX(0.26, 0.42, 0.6, jacketM, 0, 0, 1.17), BOX(0.24, 0.38, 0.16, pants, 0, 0, 0.86), BOX(0.1, 0.1, 0.08, skin, 0, 0, 1.5));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), skin); head.position.set(0, 0, 1.64); g.add(head);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(helmet ? 0.16 : 0.137, 16, 10, 0, Math.PI*2, 0, Math.PI*0.5), helmet ? lam(helmet) : lam(0x3a2a1e));
+    hair.rotation.x = Math.PI/2; hair.position.set(-0.012, 0, helmet ? 1.66 : 1.655); g.add(hair);
+    const limb = (side, z, len, w, m, endM, endZ, endX) => {
+      const l = new THREE.Group(); l.position.set(0, side, z);
+      l.add(BOX(w, w, len, m, 0, 0, -len/2), BOX(endX, w, endZ, endM, endX/2 - w/2, 0, -len - endZ/2 + 0.02));
+      g.add(l); return l;
+    };
+    return {g, legL:limb(0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26), legR:limb(-0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26),
+            armL:limb(0.27, 1.44, 0.6, 0.1, jacketM, skin, 0.1, 0.1), armR:limb(-0.27, 1.44, 0.6, 0.1, jacketM, skin, 0.1, 0.1)};
   }
-  const lights = [];
-  for (const y of [0.6, -0.6]){
-    const hl = box(0.05, 0.36, 0.16, 0xfff3c4, 0x000000); hl.position.set(2.16, y, 0.8); car.add(hl); lights.push(hl);
-    const tl = box(0.05, 0.36, 0.14, 0xb01818, 0x000000); tl.position.set(-2.16, y, 0.82); car.add(tl); lights.push(tl);
-  }
-  for (const g of [walker, car]){ g.visible = false; g.traverse(m => { m.frustumCulled = false; m.renderOrder = 10; }); scene.add(g); }
-  return {walker, car, legL, legR, armL, armR, lights};
+  const models = {};
+  const add = (key, g, paint, extra = {}) => { models[key] = Object.assign({g, paint}, extra); };
+  // walker
+  { const paint = lam(0x1f6feb), p = person(paint);
+    p.g.add(BOX(0.13, 0.3, 0.36, lam(0xe0a030), -0.19, 0, 1.2));
+    add("walk", p.g, paint, {p}); }
+  // hatchback
+  { const g = new THREE.Group(), paint = lam(0xd62d2d);
+    g.add(BOX(4.3, 1.8, 0.66, paint, 0, 0, 0.66), BOX(2.3, 1.62, 0.42, glassM, -0.3, 0, 1.2), BOX(2.16, 1.58, 0.1, paint, -0.36, 0, 1.46),
+          BOX(0.12, 1.82, 0.22, darkM, 2.16, 0, 0.42), BOX(0.12, 1.82, 0.22, darkM, -2.16, 0, 0.42));
+    for (const [x, y] of [[1.4, .86], [1.4, -.86], [-1.35, .86], [-1.35, -.86]]) g.add(wheel(0.34, 0.24, x, y));
+    add("hatch", g, paint, {lights:lightsOf(g, 2.16, -2.16, 0.6, 0.8)}); }
+  // Trabant: small, white roof, chrome bumpers
+  { const g = new THREE.Group(), paint = lam(0x8fb7c9);
+    g.add(BOX(3.55, 1.5, 0.6, paint, 0, 0, 0.6), BOX(1.85, 1.38, 0.42, glassM, -0.2, 0, 1.1), BOX(1.8, 1.42, 0.08, whiteM, -0.22, 0, 1.34),
+          BOX(0.1, 1.52, 0.14, chromeM, 1.8, 0, 0.42), BOX(0.1, 1.52, 0.14, chromeM, -1.8, 0, 0.42));
+    for (const [x, y] of [[1.15, .73], [1.15, -.73], [-1.1, .73], [-1.1, -.73]]) g.add(wheel(0.3, 0.2, x, y));
+    add("trabi", g, paint, {lights:lightsOf(g, 1.78, -1.78, 0.5, 0.72)}); }
+  // taxi: sedan with roof sign
+  { const g = new THREE.Group(), paint = lam(0xefe6c8);
+    g.add(BOX(4.8, 1.82, 0.66, paint, 0, 0, 0.66), BOX(2.6, 1.64, 0.42, glassM, -0.15, 0, 1.2), BOX(2.5, 1.6, 0.1, paint, -0.18, 0, 1.46),
+          BOX(0.12, 1.84, 0.22, darkM, 2.41, 0, 0.42), BOX(0.12, 1.84, 0.22, darkM, -2.41, 0, 0.42));
+    const sign = BOX(0.25, 0.6, 0.18, lam(0xffe27a), -0.1, 0, 1.6); sign.userData.sign = true; g.add(sign);
+    for (const [x, y] of [[1.55, .87], [1.55, -.87], [-1.5, .87], [-1.5, -.87]]) g.add(wheel(0.34, 0.24, x, y));
+    add("taxi", g, paint, {lights:lightsOf(g, 2.41, -2.41, 0.62, 0.8), sign}); }
+  // delivery van
+  const vanBody = (g, paint, len, h) => {
+    g.add(BOX(0.9, 1.95, 0.8, paint, len/2 - 0.45, 0, 0.75), BOX(len - 0.9, 1.95, h, paint, -0.45, 0, 0.38 + h/2),
+          BOX(0.04, 1.75, 0.62, glassM, len/2 - 0.92, 0, 1.6), BOX(0.75, 1.97, 0.52, glassM, len/2 - 1.35, 0, 1.68),
+          BOX(0.12, 1.97, 0.22, darkM, len/2, 0, 0.42), BOX(0.12, 1.97, 0.22, darkM, -len/2, 0, 0.42));
+    for (const [x, y] of [[len/2 - 0.9, .9], [len/2 - 0.9, -.9], [-len/2 + 0.85, .9], [-len/2 + 0.85, -.9]]) g.add(wheel(0.36, 0.26, x, y));
+  };
+  { const g = new THREE.Group(), paint = lam(0xf4f4f2); vanBody(g, paint, 5.0, 1.9);
+    add("van", g, paint, {lights:lightsOf(g, 2.5, -2.5, 0.65, 0.85)}); }
+  // ambulance (German RTW): white box, red-orange bands, blue lights on the roof
+  { const g = new THREE.Group(), paint = lam(0xf7f7f5); vanBody(g, paint, 5.3, 2.15);
+    const band = lam(0xe8471c);
+    g.add(BOX(5.32, 1.99, 0.18, band, 0, 0, 1.05), BOX(4.35, 1.99, 0.12, band, -0.47, 0, 2.2));
+    const blues = [BOX(0.2, 0.45, 0.14, lam(0x1c4fd6), 1.55, 0.55, 2.62), BOX(0.2, 0.45, 0.14, lam(0x1c4fd6), 1.55, -0.55, 2.62),
+                   BOX(0.18, 0.3, 0.12, lam(0x1c4fd6), -2.55, 0.7, 2.58), BOX(0.18, 0.3, 0.12, lam(0x1c4fd6), -2.55, -0.7, 2.58)];
+    g.add(...blues);
+    add("ambulance", g, paint, {lights:lightsOf(g, 2.65, -2.65, 0.65, 0.85), blues}); }
+  // fire truck: red cab + body, white stripe, ladder on the roof, blue lights
+  { const g = new THREE.Group(), paint = lam(0xc8161d);
+    g.add(BOX(7.6, 2.0, 0.3, darkM, 0, 0, 0.55), BOX(2.1, 2.45, 2.5, paint, 2.75, 0, 1.65), BOX(5.4, 2.45, 2.6, paint, -1.0, 0, 1.95),
+          BOX(0.05, 2.2, 0.85, glassM, 3.81, 0, 2.3), BOX(0.9, 2.47, 0.7, glassM, 3.2, 0, 2.35),
+          BOX(7.62, 2.47, 0.16, whiteM, 0.05, 0, 1.15), BOX(0.12, 2.47, 0.3, darkM, 3.83, 0, 0.6));
+    const ladder = new THREE.Group(); ladder.position.set(-0.6, 0, 3.4);
+    ladder.add(BOX(6.4, 0.08, 0.1, chromeM, 0, 0.42, 0), BOX(6.4, 0.08, 0.1, chromeM, 0, -0.42, 0));
+    for (let x = -3; x <= 3; x += 0.5) ladder.add(BOX(0.06, 0.84, 0.05, chromeM, x, 0, 0));
+    g.add(ladder);
+    const blues = [BOX(0.22, 0.5, 0.16, lam(0x1c4fd6), 3.4, 0.7, 2.98), BOX(0.22, 0.5, 0.16, lam(0x1c4fd6), 3.4, -0.7, 2.98)];
+    g.add(...blues);
+    for (const [x, y] of [[2.9, 1.1], [2.9, -1.1], [-1.0, 1.1], [-1.0, -1.1], [-2.6, 1.1], [-2.6, -1.1]]) g.add(wheel(0.5, 0.34, x, y));
+    add("fire", g, paint, {lights:lightsOf(g, 3.86, -3.72, 0.85, 0.75), blues}); }
+  // truck: cab + white box
+  { const g = new THREE.Group(), paint = lam(0xf07c1b);
+    g.add(BOX(7.4, 2.0, 0.3, darkM, 0, 0, 0.55), BOX(2.0, 2.4, 2.4, paint, 2.7, 0, 1.6), BOX(0.05, 2.2, 0.8, glassM, 3.71, 0, 2.25),
+          BOX(0.8, 2.42, 0.7, glassM, 3.15, 0, 2.3), BOX(5.3, 2.45, 2.9, whiteM, -0.95, 0, 1.95));
+    for (const [x, y] of [[2.9, 1.1], [2.9, -1.1], [-0.6, 1.1], [-0.6, -1.1], [-2.6, 1.1], [-2.6, -1.1]]) g.add(wheel(0.5, 0.34, x, y));
+    add("truck", g, paint, {lights:lightsOf(g, 3.72, -3.6, 0.85, 0.75)}); }
+  // two-wheelers with a rider
+  { const g = new THREE.Group(), paint = lam(0x1f9d55);
+    g.add(BOX(1.2, 0.5, 0.35, paint, -0.15, 0, 0.45), BOX(0.15, 0.55, 0.7, paint, 0.55, 0, 0.75), BOX(0.7, 0.38, 0.12, darkM, -0.25, 0, 0.78),
+          BOX(0.08, 0.7, 0.06, darkM, 0.55, 0, 1.12), wheel(0.25, 0.12, 0.65, 0), wheel(0.25, 0.12, -0.65, 0));
+    const p = person(lam(0x2b3440), 0xf4f4f2); p.g.position.set(-0.32, 0, -0.04);
+    p.legL.rotation.y = p.legR.rotation.y = -1.25; p.armL.rotation.y = p.armR.rotation.y = -1.15; g.add(p.g);
+    add("scooter", g, paint, {lights:[BOX(0.05, 0.2, 0.12, lam(0xfff3c4), 0.64, 0, 1.0)].map(m => (g.add(m), m))}); }
+  { const g = new THREE.Group(), paint = lam(0x1f6feb);
+    g.add(BOX(0.95, 0.07, 0.07, paint, 0, 0, 0.62), BOX(0.06, 0.06, 0.45, paint, -0.25, 0, 0.8), BOX(0.06, 0.06, 0.5, paint, 0.38, 0, 0.86),
+          BOX(0.06, 0.55, 0.05, darkM, 0.38, 0, 1.1), BOX(0.26, 0.14, 0.06, darkM, -0.25, 0, 1.04), ring(0.33, 0.52, 0.34), ring(0.33, -0.52, 0.34));
+    const p = person(lam(0xe0a030), 0x1f6feb); p.g.position.set(-0.22, 0, 0.16);
+    p.armL.rotation.y = p.armR.rotation.y = -0.95; g.add(p.g);
+    add("bike", g, paint, {p, pedal:true}); }
+  { const g = new THREE.Group(), paint = lam(0x22262b);
+    const stem = BOX(0.05, 0.05, 1.0, paint, 0.42, 0, 0.62); stem.rotation.y = -0.12;
+    g.add(BOX(0.85, 0.18, 0.05, paint, 0, 0, 0.12), stem, BOX(0.05, 0.5, 0.04, darkM, 0.47, 0, 1.13), wheel(0.1, 0.06, 0.42, 0), wheel(0.1, 0.06, -0.4, 0));
+    const p = person(lam(0x7c3aed)); p.g.position.set(-0.08, 0, 0.15);
+    p.legL.rotation.y = 0.15; p.legR.rotation.y = -0.2; p.armL.rotation.y = p.armR.rotation.y = -0.8; g.add(p.g);
+    add("escooter", g, paint); }
+  for (const m of Object.values(models)){ m.g.visible = false; m.g.traverse(o => { o.frustumCulled = false; o.renderOrder = 10; }); scene.add(m.g); }
+  return models;
 }
-function placeAvatar(av, o, m0){
-  const walk = EX.mode === "walk";
-  av.walker.visible = EX.on && walk; av.car.visible = EX.on && !walk;
+function placeAvatar(models, o, m0){
+  const key = EX.mode === "walk" ? "walk" : EX.vtype;
+  for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && k === key;
   if (!EX.on) return;
-  const g = walk ? av.walker : av.car;
+  const m = models[key], spec = EX.mode === "walk" ? {scale:1.35} : VEH[key];
+  m.paint.color.set(exColor());
   const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
-  g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, 0.02*k);
-  g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
-  g.scale.setScalar(k*(walk ? 1.35 : 1.1));
-  if (walk){
-    const amp = 0.75*Math.min(1, Math.abs(EX.speed)/1.7), sw = Math.sin(EX.phase)*amp;
-    av.legL.rotation.y = sw; av.legR.rotation.y = -sw; av.armL.rotation.y = -sw*0.8; av.armR.rotation.y = sw*0.8;
-  } else {
-    const on = atm.lightsOn ? 1 : 0;
-    av.lights.forEach((m, i) => m.material.emissive.setHex(on ? (i % 2 ? 0x8a0a0a : 0xffd27a) : 0x000000));
+  m.g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, 0.02*k);
+  m.g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
+  m.g.scale.setScalar(k*spec.scale);
+  if (key === "walk"){
+    const amp = 0.75*Math.min(1, Math.abs(EX.speed)/1.7), sw = Math.sin(EX.phase)*amp, p = m.p;
+    p.legL.rotation.y = sw; p.legR.rotation.y = -sw; p.armL.rotation.y = -sw*0.8; p.armR.rotation.y = sw*0.8;
+  }
+  if (m.pedal){ const c = Math.sin(EX.phase*1.6)*0.55; m.p.legL.rotation.y = -0.55 + c; m.p.legR.rotation.y = -0.55 - c; }
+  const on = atm.lightsOn;
+  (m.lights || []).forEach(l => l.material.emissive.setHex(on ? (l.material.color.r > 0.6 && l.material.color.g < 0.3 ? 0x8a0a0a : 0xffd27a) : 0x000000));
+  if (m.sign) m.sign.material.emissive.setHex(on ? 0x7a6200 : 0x000000);
+  if (m.blues){                                        // flashing blue lights (emergency vehicles)
+    const t = performance.now()/1000, flash = (t*3.2 % 1) < 0.45;
+    m.blues.forEach((b, i) => b.material.emissive.setHex((flash === (i % 2 === 0)) ? 0x2c6cff : 0x000000));
+    repaint();
   }
 }
+/* ---- start / stop, HUD, garage ---- */
 function startExplore(mode){
   if (map.getZoom() < EX_MIN_ZOOM) return;
   $("exMenu").style.display = "none";
@@ -892,43 +1016,90 @@ function startExplore(mode){
     EX.on = true;
   }
   buildColliders();
-  // start on free ground: search outwards from the map centre
-  if (exBlocked(EX.lon, EX.lat, EX.heading)){
-    const [kx, ky] = exK(EX.lat);
-    found: for (let r = 2; r <= 120; r += 2)
-      for (let a = 0; a < 360; a += 15){
-        const lo = EX.lon + Math.sin(a*Math.PI/180)*r/kx, la = EX.lat + Math.cos(a*Math.PI/180)*r/ky;
-        if (!exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; break found; }
-      }
-  }
+  freeSpot();
   if (first){
     map.dragPan.disable(); map.dragRotate.disable(); map.keyboard.disable(); map.doubleClickZoom.disable();
     map.touchZoomRotate.disableRotation(); map.touchPitch.disable();
   }
-  map.jumpTo({zoom: mode === "walk" ? 20.1 : 19.1, pitch: mode === "walk" ? 70 : 66});
-  $("exLabel").textContent = mode === "walk" ? "🚶 Walking" : "🚗 Driving";
-  $("exRun").style.display = mode === "walk" ? "" : "none";
-  $("exSwap").textContent = mode === "walk" ? "🚗 Drive" : "🚶 Walk";
+  map.jumpTo({zoom: mode === "walk" ? 20.1 : VEH[EX.vtype].zoom, pitch: mode === "walk" ? 70 : 66});
+  updateExHUD();
   $("exBar").style.display = "flex";
   const touch = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
   $("exPad").style.display = touch ? "grid" : "none";          // desktop: keyboard
   placeExUI(); updateExButton();
   repaint();
 }
+function freeSpot(){                       // nearest free ground (start, or after changing vehicle)
+  if (!exBlocked(EX.lon, EX.lat, EX.heading)) return;
+  const [kx, ky] = exK(EX.lat);
+  for (let r = 1; r <= 120; r += 1.5)
+    for (let a = 0; a < 360; a += 15){
+      const lo = EX.lon + Math.sin(a*Math.PI/180)*r/kx, la = EX.lat + Math.cos(a*Math.PI/180)*r/ky;
+      if (!exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return; }
+    }
+}
 function stopExplore(){
   if (!EX.on) return;
   EX.on = false; EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
+  EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
   map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
   map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
-  $("exBar").style.display = "none"; $("exPad").style.display = "none";
+  for (const id of ["exBar", "exPad", "exGarage"]) $(id).style.display = "none";
   for (const b of document.querySelectorAll("#exPad button")) b.classList.remove("down");
   if (map.getZoom() >= EX_MIN_ZOOM) map.easeTo({zoom:Math.min(EX.saved?.zoom ?? 17, 17.5), pitch:55, duration:700});
   updateExButton(); repaint();
 }
+function updateExHUD(){
+  const walk = EX.mode === "walk", v = VEH[EX.vtype], de = (typeof LANG !== "undefined" && LANG === "de");
+  $("exLabel").textContent = walk ? (de ? "🚶 Zu Fuß" : "🚶 Walking") : `${v.icon} ${de ? v.de : v.name} · ${v.kmh} km/h`;
+  $("exRun").style.display = walk ? "" : "none";
+  $("exSwap").textContent = walk ? (de ? "🚗 Fahren" : "🚗 Drive") : (de ? "🚶 Gehen" : "🚶 Walk");
+  $("exStyle").textContent = walk ? "🎨" : "🎨 " + (de ? "Garage" : "Garage");
+  // garage: vehicles (driving only) and colours
+  $("exVehWrap").style.display = walk ? "none" : "";
+  const vb = $("exVeh"); vb.innerHTML = "";
+  for (const [key, x] of Object.entries(VEH)){
+    const b = document.createElement("button");
+    b.className = key === EX.vtype ? "on" : "";
+    b.innerHTML = `<i>${x.icon}</i>${de ? x.de : x.name}<br><small>${x.kmh} km/h</small>`;
+    b.onclick = () => setVehicle(key);
+    vb.appendChild(b);
+  }
+  const sw = $("exSw"); sw.querySelectorAll("button").forEach(b => b.remove());
+  for (const c of SWATCHES){
+    const b = document.createElement("button"); b.style.background = c; b.title = c;
+    b.className = c === exColor() ? "on" : "";
+    b.onclick = () => { EX.colors[walk ? "walk" : EX.vtype] = c; saveExStyle(); updateExHUD(); repaint(); };
+    sw.appendChild(b);
+  }
+  sw.querySelector(".ttl").textContent = de ? (walk ? "Jackenfarbe" : "Farbe") : (walk ? "Jacket colour" : "Colour");
+  $("exVehWrap").querySelector(".ttl").textContent = de ? "Fahrzeug" : "Vehicle";
+}
+function setVehicle(key){
+  EX.vtype = key; EX.speed = 0; saveExStyle();
+  freeSpot();
+  map.jumpTo({zoom:VEH[key].zoom});
+  updateExHUD(); placeExUI(); repaint();
+}
+function cycleAvatar(){                    // tap on the avatar: next vehicle / next jacket colour
+  if (EX.mode === "walk"){
+    const i = SWATCHES.indexOf(EX.colors.walk); EX.colors.walk = SWATCHES[(i + 1) % SWATCHES.length];
+    saveExStyle(); updateExHUD(); repaint();
+  } else {
+    const keys = Object.keys(VEH); setVehicle(keys[(keys.indexOf(EX.vtype) + 1) % keys.length]);
+  }
+}
 function placeExUI(){
-  const head = $("head").getBoundingClientRect(), ctr = $("controls").getBoundingClientRect();
+  const ctr = $("controls").getBoundingClientRect(), bar = $("exBar"), gar = $("exGarage");
+  if (innerWidth > 700){                   // desktop: game HUD just above the timeline
+    bar.style.top = "auto"; bar.style.bottom = Math.round(innerHeight - ctr.top + 10) + "px";
+    gar.style.top = "auto"; gar.style.bottom = Math.round(innerHeight - ctr.top + 10 + bar.offsetHeight + 8) + "px";
+  } else {                                 // phone: under the header
+    const head = $("head").getBoundingClientRect();
+    bar.style.bottom = "auto"; bar.style.top = Math.round(head.bottom + 8) + "px";
+    gar.style.bottom = "auto"; gar.style.top = Math.round(head.bottom + 8 + bar.offsetHeight + 8) + "px";
+  }
   const modes = innerWidth <= 700 ? $("modes").getBoundingClientRect() : null;
-  $("exBar").style.top = Math.round(head.bottom + 8) + "px";
   $("exPad").style.bottom = Math.round(innerHeight - Math.min(ctr.top, modes ? modes.top : Infinity) + 10) + "px";
 }
 addEventListener("resize", () => { if (EX.on) placeExUI(); });
@@ -962,10 +1133,45 @@ map.on("zoom", updateExButton);
 for (const b of document.querySelectorAll("#exMenu [data-ex]")) b.onclick = () => startExplore(b.dataset.ex);
 document.addEventListener("pointerdown", e => {
   if (!$("exMenu").contains(e.target) && !e.target.closest(".ex-ctrl")) $("exMenu").style.display = "none";
+  if (!$("exGarage").contains(e.target) && e.target.id !== "exStyle") $("exGarage").style.display = "none";
 });
 $("exExit").onclick = stopExplore;
 $("exSwap").onclick = () => startExplore(EX.mode === "walk" ? "car" : "walk");
 $("exRun").onclick = () => { EX.run = !EX.run; $("exRun").classList.toggle("on", EX.run); };
+$("exStyle").onclick = () => {
+  const g = $("exGarage"); g.style.display = g.style.display === "block" ? "none" : "block";
+  updateExHUD(); placeExUI();
+};
+// drag on the map: look around (one finger / mouse); a tap on the avatar changes it
+{
+  const box = map.getCanvasContainer(), ptrs = new Map();
+  box.addEventListener("pointerdown", e => {
+    if (!EX.on) return;
+    ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+    if (ptrs.size === 1) EX.look.drag = {x:e.clientX, y:e.clientY, brg:EX.look.brg, pitch:EX.look.pitch, moved:0};
+    else EX.look.drag = null;                       // pinch: let the map zoom
+  });
+  addEventListener("pointermove", e => {
+    const d = EX.look.drag; if (!EX.on || !d || !ptrs.has(e.pointerId)) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    d.moved = Math.max(d.moved, Math.hypot(dx, dy));
+    EX.look.brg = clamp(d.brg - dx*0.35, -180, 180);
+    EX.look.pitch = clamp(d.pitch - dy*0.18, -40, 8);
+    repaint();
+  });
+  const end = e => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    const d = EX.look.drag;
+    if (EX.on && d && d.moved < 6 && e.type === "pointerup"){      // a tap: on the avatar?
+      const p = map.project([EX.lon, EX.lat]), r = box.getBoundingClientRect();
+      if (Math.hypot(e.clientX - r.left - p.x, e.clientY - r.top - p.y) < 55) cycleAvatar();
+    }
+    if (d && d.moved >= 6) EX.look.releasedAt = performance.now();
+    if (!ptrs.size) EX.look.drag = null;
+  };
+  addEventListener("pointerup", end); addEventListener("pointercancel", end);
+}
 const EX_KEYS = {ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right"};
 addEventListener("keydown", e => {
   if (!EX.on || e.target.closest?.("input,select,textarea")) return;
@@ -980,8 +1186,8 @@ addEventListener("keyup", e => {
 addEventListener("blur", () => { for (const k in EX.keys) EX.keys[k] = 0; });
 for (const b of document.querySelectorAll("#exPad button")){
   const k = b.dataset.k;
-  const down = e => { e.preventDefault(); EX.keys[k] = 1; b.classList.add("down"); try { b.setPointerCapture(e.pointerId); } catch(_){} };
-  const up = e => { EX.keys[k] = 0; b.classList.remove("down"); };
+  const down = e => { e.preventDefault(); e.stopPropagation(); EX.keys[k] = 1; b.classList.add("down"); try { b.setPointerCapture(e.pointerId); } catch(_){} };
+  const up = () => { EX.keys[k] = 0; b.classList.remove("down"); };
   b.addEventListener("pointerdown", down); b.addEventListener("pointerup", up);
   b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
   b.addEventListener("contextmenu", e => e.preventDefault());
