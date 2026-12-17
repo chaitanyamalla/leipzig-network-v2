@@ -1370,7 +1370,7 @@ for (const b of document.querySelectorAll("#exPad button")){
    The follow cameras place the camera every frame, which would cancel the map's own zoom
    gestures. While following, the wheel, pinch and the +/- buttons set a target zoom instead,
    kept within limits and eased in by the follow camera. */
-const FZ = {target:null, on:false, ptrs:new Map(), pinch:null};
+const FZ = {target:null, on:false, ptrs:new Map(), pinch:null, orbit:null};
 function camFollowing(){ return EX.on || !!(state.follow && state.selected); }
 function camRange(){
   if (EX.on) return EX.mode === "walk" ? [18.2, 21.2] : [VEH[EX.vtype].zoom - 1.8, VEH[EX.vtype].zoom + 1.3];
@@ -1391,13 +1391,18 @@ function camZoomBy(dz){
 function camZoomMode(){                     // swap the map's zoom handlers for ours while following
   const on = camFollowing();
   if (on === FZ.on) return;
-  FZ.on = on; FZ.target = null; FZ.pinch = null;
+  FZ.on = on; FZ.target = null; FZ.pinch = null; FZ.orbit = null;
   if (on){
     map.scrollZoom.disable(); map.touchZoomRotate.disable(); map.doubleClickZoom.disable();
+    // following a vehicle: drags orbit around it instead of panning away (walk/drive has its own)
+    if (!EX.on){ map.dragPan.disable(); map.dragRotate.disable(); map.touchPitch.disable(); }
     map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "none";
   } else {
     map.scrollZoom.enable(); map.touchZoomRotate.enable(); map.doubleClickZoom.enable();
-    if (!EX.on) map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "";
+    if (!EX.on){
+      map.dragPan.enable(); map.dragRotate.enable(); map.touchPitch.enable();
+      map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "";
+    }
   }
 }
 {
@@ -1410,21 +1415,38 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
   box.addEventListener("pointerdown", e => {
     if (!FZ.on) return;
     FZ.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (FZ.ptrs.size === 1 && !EX.on)                     // following: drag = orbit around the vehicle
+      FZ.orbit = {x:e.clientX, y:e.clientY, brg:map.getBearing(), pitch:map.getPitch()};
     if (FZ.ptrs.size === 2){
       const [a, b] = [...FZ.ptrs.values()];
-      FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? map.getZoom()};
+      FZ.orbit = null;
+      FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? map.getZoom(),
+                  ang:Math.atan2(b[1] - a[1], b[0] - a[0]), brg:map.getBearing()};
     }
   });
   addEventListener("pointermove", e => {
     if (!FZ.ptrs.has(e.pointerId)) return;
     FZ.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+    if (FZ.on && FZ.orbit && FZ.ptrs.size === 1 && !EX.on){
+      const o = FZ.orbit;
+      if (Math.hypot(e.clientX - o.x, e.clientY - o.y) > 5) FZ.dragAt = performance.now();
+      map.jumpTo({bearing:o.brg - (e.clientX - o.x)*0.35,
+                  pitch:clamp(o.pitch - (e.clientY - o.y)*0.25, 0, map.getMaxPitch())});
+      repaint();
+    }
     if (FZ.on && FZ.pinch && FZ.ptrs.size === 2){
       const [a, b] = [...FZ.ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
       const [lo, hi] = camRange();
-      FZ.target = clamp(FZ.pinch.z + Math.log2(d/FZ.pinch.d), lo, hi); repaint();
+      FZ.target = clamp(FZ.pinch.z + Math.log2(d/FZ.pinch.d), lo, hi);
+      FZ.dragAt = performance.now();
+      if (!EX.on){                                         // two-finger twist rotates (following)
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        map.jumpTo({bearing:FZ.pinch.brg - (ang - FZ.pinch.ang)*180/Math.PI});
+      }
+      repaint();
     }
   });
-  const up = e => { FZ.ptrs.delete(e.pointerId); if (FZ.ptrs.size < 2) FZ.pinch = null; };
+  const up = e => { FZ.ptrs.delete(e.pointerId); if (FZ.ptrs.size < 2) FZ.pinch = null; if (!FZ.ptrs.size) FZ.orbit = null; };
   addEventListener("pointerup", up); addEventListener("pointercancel", up);
   // the map's +/- buttons step the follow zoom (capture: before the map's own handler)
   document.addEventListener("click", e => {
@@ -3074,6 +3096,7 @@ $("followBtn").onclick = () => {
   }
 };
 map.on("click", e => {
+  if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap
   const hit = badgeAt(e.point);
   if (hit){
     const trip = tripById.get(hit.id);
