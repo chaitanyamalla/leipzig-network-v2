@@ -564,7 +564,7 @@ queueMicrotask(() => { map.addControl(exploreCtrl, "bottom-right"); updateExButt
 // chamfered roof edge. Metres, forward = +X, left = +Y, up = +Z.
 const C = {yellow:[1,0.80,0], glass:[0.10,0.14,0.19], skirt:[0.17,0.19,0.22], roof:[0.80,0.82,0.84],
            white:[0.96,0.97,0.975], green:[0,0.56,0.21], sbRoof:[0.62,0.66,0.69], grey:[0.25,0.27,0.3],
-           door:[0.30,0.33,0.37], mask:[0.09,0.1,0.12], display:[0.95,0.62,0.1]};
+           door:[0.30,0.33,0.37], mask:[0.09,0.1,0.12], display:[0.95,0.62,0.1], sbTop:[0.27,0.31,0.34]};
 function outline(L, W, rF, rB, breaks = [], n = 7){
   const hx = L/2, hy = W/2, pts = [];
   rF = Math.min(rF, hy - 0.01); rB = Math.min(rB, hy - 0.01);
@@ -660,27 +660,35 @@ const BUS_BANDS  = [[0.25,0.48,C.skirt,0.05,0.05],[0.48,0.95,C.yellow,0,0,C.glas
 const busBody = () => vehicle({L:12, W:2.55, rF:0.45, rB:0.4, bands:BUS_BANDS, top:C.roof, noseDepth:0.4, rearDepth:0.3,
   doors:[[4.25,5.4,-1],[-0.55,0.75,-1],[-4.6,-3.4,-1]], winFrom:-5.4, winTo:5.45, win:1.25,
   body:C.yellow, doorCol:C.door, winZ:[0.95,2.3], doorZ:[0.48,2.3]});
-// S-Bahn Mitteldeutschland (MDV): white body, green lower band and doors, dark front mask
-const SB_BANDS   = [[0.3,0.62,C.skirt,0.06,0.06],[0.62,1.05,C.green,0,0,C.green],[1.05,1.6,C.white,0,0,C.mask],
-                    [1.6,2.6,C.white,0,0,C.glass],[2.6,3.3,C.white,0,0,C.mask],[3.3,3.75,C.white,0,0.38]];
-const sbCar = () => vehicle({L:24.6, W:2.85, rF:1.5, rB:0.3, bands:SB_BANDS, top:C.sbRoof, noseDepth:1.7,
-  doors:[[6.4,7.7,0],[-8.4,-7.1,0]], winFrom:-11.9, winTo:10.4, win:1.7,
-  body:C.white, doorCol:C.green, winZ:[1.6,2.6], doorZ:[0.62,2.6]});
+// S-Bahn Mitteldeutschland (MDV): a big three-car train, unlike the trams - white body,
+// green lower band, green doors and green cab fronts, dark roof with pantograph and roof gear
+const SB_BANDS   = [[0.3,0.75,C.skirt,0.06,0.06],[0.75,1.3,C.green,0,0,C.green],[1.3,1.75,C.white,0,0,C.green],
+                    [1.75,2.75,C.white,0,0,C.glass],[2.75,3.4,C.white,0,0,C.green],[3.4,3.95,C.sbTop,0,0.42,C.green]];
+const sbCar = () => vehicle({L:22.5, W:2.95, rF:1.7, rB:0.3, bands:SB_BANDS, top:C.sbTop, noseDepth:1.9,
+  doors:[[4.6,5.9,0],[-7.0,-5.7,0]], winFrom:-10.7, winTo:8.6, win:1.6,
+  body:C.white, doorCol:C.green, winZ:[1.75,2.75], doorZ:[0.75,2.75]});
+const sbMidCar = () => vehicle({L:20, W:2.95, rF:0.3, rB:0.3, bands:SB_BANDS.map(b => b.slice(0, 5)), top:C.sbTop,
+  doors:[[5.4,6.7,0],[-6.7,-5.4,0]], winFrom:-9.7, winTo:9.7, win:1.6,
+  body:C.white, doorCol:C.green, winZ:[1.75,2.75], doorZ:[0.75,2.75]});
 const MODELS = {   // geo builders + instance capacity
   tramEnd: {cap:520, geo:() => tramCar(true)},
   tramMid: {cap:300, geo:() => tramCar(false)},
   bus:     {cap:520, geo:busBody},
   sbEnd:   {cap:120, geo:sbCar},
+  sbMid:   {cap:70,  geo:sbMidCar},
+  sbPant:  {cap:70,  geo:() => { const g = new THREE.BoxGeometry(0.16, 2.1, 0.12); g.translate(0, 0, 4.55); return g; }, color:0x2a3038},
+  sbGear:  {cap:140, geo:() => { const g = new THREE.BoxGeometry(3.2, 1.7, 0.32); g.translate(0, 0, 4.1); return g; }, color:0x4a525b},
   joint:   {cap:900, geo:() => buildCar({L:0.9, W:2.0, rF:0.2, rB:0.2, bands:[[0.4,2.9,C.grey,0,0],[2.9,3.0,C.grey,0,0.1]], top:C.grey})},
   pant:    {cap:300, geo:() => { const g = new THREE.BoxGeometry(2.2, 0.12, 0.12); g.translate(0, 0, 3.55); return g; }, color:0x333a42},
   headlight:{cap:700, geo:() => { const g = new THREE.BoxGeometry(0.15, 1.6, 0.3); g.translate(0, 0, 0.85); return g; }, color:0xffe9a8, emissive:0xffca55},
 };
-const SHADOW_MODELS = ["tramEnd", "tramMid", "bus", "sbEnd"];
+const SHADOW_MODELS = ["tramEnd", "tramMid", "bus", "sbEnd", "sbMid"];
 // Car layouts: [model, centre offset (m), flipped?] - flipped cars face backwards
 const LAYOUT = {
   0: {cars:[["tramEnd", 10, false], ["tramMid", 0, false], ["tramEnd", -10, true]], joints:[5, -5], half:4.0, nose:14.8, pant:0},
   3: {cars:[["bus", 0, false]], joints:[], half:3.0, nose:6.05},
-  2: {cars:[["sbEnd", 12.6, false], ["sbEnd", -12.6, true]], joints:[0], half:9.0, nose:24.95},
+  2: {cars:[["sbEnd", 21.4, false], ["sbMid", 0, false], ["sbEnd", -21.4, true]], joints:[10.08, -10.08], half:8.0, nose:32.85,
+      extras:[["sbPant", 0], ["sbGear", 14.5], ["sbGear", -14.5]]},
 };
 const vehicleLayer = {
   id:"vehicles-3d", type:"custom", renderingMode:"3d",
@@ -816,6 +824,7 @@ const vehicleLayer = {
       });
       for (const j of lay.joints) placeCar("joint", veh, j, 0.6, false);
       if (lay.pant !== undefined) placeCar("pant", veh, lay.pant, 1.0, false);
+      for (const [m, off] of lay.extras || []) placeCar(m, veh, off, 1.0, false);
       if (atm.lightsOn) placeCar("headlight", veh, lay.nose, 0.3, false);
     }
     for (const [name, pool] of Object.entries(this.pools)){
@@ -1628,7 +1637,7 @@ const BADGE_MINZOOM = 12.6;
 let badgeHits = [], modelHits = [], lastPaintT = null;
 // Models are true size once 3D buildings appear (z>=14); only exaggerated when zoomed far out.
 function vehicleScale(){ return Math.min(1.9, Math.max(1.0, Math.pow(2, 14 - map.getZoom()))); }
-const HALF_LEN = {0:14.8, 2:25, 3:6.1};   // metres, nose to centre
+const HALF_LEN = {0:14.8, 2:33, 3:6.1};   // metres, nose to centre
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // Keep the info card attached to its vehicle/stop (like a map popup).
 function positionCard(){
@@ -1799,7 +1808,7 @@ function networkGeoJSON(){
   const feats = [], drawn = new Map();
   const railTracks = !!TRACKS?.features.some(f => f.properties?.kind === "rail");
   if (TRACKS) for (const f of TRACKS.features){
-    if (f.properties?.tunnel) continue;            // tunnel tracks: followed by trains, not drawn
+    if (f.properties?.tunnel){ feats.push({type:"Feature", properties:{kind:"sbahntunnel"}, geometry:f.geometry}); continue; }
     feats.push({type:"Feature", properties:{kind: f.properties?.kind === "rail" ? "sbahnline" : "tramline"}, geometry:f.geometry});
   }
   const sameTrack = (p, q) => {           // p lies on q (within ~3 m) at 25/50/75 %
@@ -1942,6 +1951,10 @@ function addMapLayers(){
       filter:["==",["get","kind"],"sbahnline"], minzoom:11,
       paint:{"line-color":"#5fae7f","line-width":["interpolate",["linear"],["zoom"],11,0.6,14,0.9,17,1.4]},
       layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
+    map.addLayer({id:"sbahn-tunnel-tracks",type:"line",source:"network",      // City Tunnel ramps
+      filter:["==",["get","kind"],"sbahntunnel"], minzoom:13,
+      paint:{"line-color":"#5fae7f","line-width":["interpolate",["linear"],["zoom"],13,0.7,17,1.3],"line-dasharray":[3,2]},
+      layout:{"line-cap":"butt","line-join":"round"}}, labelLayer);
     map.addLayer({id:"tram-lines",type:"line",source:"network",
       filter:["==",["get","kind"],"tramline"], minzoom:11,
       paint:{"line-color":"#e0707f","line-width":["interpolate",["linear"],["zoom"],11,0.4,14,0.7,17,1.1]},
@@ -1980,7 +1993,7 @@ function addMapLayers(){
 }
 // Everything drawn on the ground goes below the 3D buildings, so a building in front
 // hides the tram lines and stop dots behind it (as in reality).
-const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-lines","tram-lines","stops-hit","stops",
+const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-tunnel-tracks","sbahn-lines","tram-lines","stops-hit","stops",
                        "route-casing","route-line","route-stops"];
 function sinkUnderBuildings(){
   const under = map.getLayer(buildLayer) ? buildLayer : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
@@ -1988,7 +2001,7 @@ function sinkUnderBuildings(){
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
 const OUR_LAYERS = new Set(["outside-city","water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
-  "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","tram-lines",
+  "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
   for (const m of landmarkMarkers) m.remove();
@@ -2273,7 +2286,7 @@ function startAt(pts, J){
    between two samples on the same track line the path follows that line's own vertices. So the
    vehicles run exactly on the lines that are drawn. Where no track is near, the path is kept. */
 const SNAP = {lines:[], grid:new Map(), C:25, ready:false, cache:new Map()};
-const SNAP_KX = 111320*Math.cos(51.34*Math.PI/180), SNAP_KY = 110540, SNAP_MAX = 4;
+const SNAP_KX = 111320*Math.cos(51.34*Math.PI/180), SNAP_KY = 110540, SNAP_MAX = 4, SNAP_MAX_RAIL = 9;
 function buildSnap(){
   SNAP.lines = []; SNAP.grid = new Map(); SNAP.cache = new Map(); SNAP.ready = false;
   if (!TRACKS) return;
@@ -2285,8 +2298,8 @@ function buildSnap(){
     const id = SNAP.lines.push({kind:(f.properties?.kind === "rail" ? "rail" : "tram"), c, xy, cum}) - 1;
     for (let i = 1; i < xy.length; i++){
       const [x0, y0] = xy[i-1], [x1, y1] = xy[i];
-      for (let gx = Math.floor((Math.min(x0, x1) - SNAP_MAX)/C); gx <= Math.floor((Math.max(x0, x1) + SNAP_MAX)/C); gx++)
-        for (let gy = Math.floor((Math.min(y0, y1) - SNAP_MAX)/C); gy <= Math.floor((Math.max(y0, y1) + SNAP_MAX)/C); gy++){
+      for (let gx = Math.floor((Math.min(x0, x1) - SNAP_MAX_RAIL)/C); gx <= Math.floor((Math.max(x0, x1) + SNAP_MAX_RAIL)/C); gx++)
+        for (let gy = Math.floor((Math.min(y0, y1) - SNAP_MAX_RAIL)/C); gy <= Math.floor((Math.max(y0, y1) + SNAP_MAX_RAIL)/C); gy++){
           const k = gx + "," + gy; let a = SNAP.grid.get(k); if (!a) SNAP.grid.set(k, a = []); a.push(id, i);
         }
     }
@@ -2301,7 +2314,7 @@ function buildSnap(){
 function snapPoint(kind, x, y, prefer, hx, hy, keepRight){
   const a = SNAP.grid.get(Math.floor(x/SNAP.C) + "," + Math.floor(y/SNAP.C));
   if (!a) return null;
-  const R = keepRight ? SNAP_MAX + 2 : SNAP_MAX, cands = [];
+  const MAXD = kind === "rail" ? SNAP_MAX_RAIL : SNAP_MAX, R = Math.max(MAXD, keepRight ? SNAP_MAX + 2 : 0), cands = [];
   for (let k = 0; k < a.length; k += 2){
     const L = SNAP.lines[a[k]]; if (L.kind !== kind) continue;
     const i = a[k+1], [x0, y0] = L.xy[i-1], [x1, y1] = L.xy[i], dx = x1 - x0, dy = y1 - y0, l2 = dx*dx + dy*dy;
@@ -2314,12 +2327,15 @@ function snapPoint(kind, x, y, prefer, hx, hy, keepRight){
                 side: keepRight ? hx*(py - y) - hy*(px - x) : 0});          // > 0: to the left
   }
   let best = null, pref = null;
-  for (const c of cands) if (c.d <= SNAP_MAX){
+  for (const c of cands) if (c.d <= MAXD){
     if (!best || c.d < best.d) best = c;
     if (c.id === prefer && (!pref || c.d < pref.d)) pref = c;
   }
   if (!best) return null;
   if (pref && pref.d <= best.d + 0.4) best = pref;
+  // S-Bahn: only on a plain double track (exactly two parallel tracks here), never in the
+  // multi-track corridors where neighbouring tracks belong to other trains
+  if (keepRight === "pair" && cands.filter(c => c.par && Math.abs(c.side - best.side) < 10).length !== 2) return best;
   if (keepRight && best.par){
     let right = null;
     for (const c of cands){
@@ -2332,7 +2348,7 @@ function snapPoint(kind, x, y, prefer, hx, hy, keepRight){
 }
 function snapPath(pts, kind){
   if (!SNAP.ready || pts.length < 2) return pts;
-  const key = kind + "|r2|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
+  const key = kind + "|r3|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
   const hit = SNAP.cache.get(key); if (hit) return hit;
   // resample the path every ~4 m (metres)
   const P = pts.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), S = [P[0]];
@@ -2342,7 +2358,7 @@ function snapPath(pts, kind){
     const n = Math.max(1, Math.ceil(L/4));
     for (let k = 1; k <= n; k++) S.push([x0 + (x1 - x0)*k/n, y0 + (y1 - y0)*k/n]);
   }
-  const keepRight = kind === "tram", n = S.length;
+  const keepRight = kind === "tram" ? "tram" : "pair", n = S.length;
   // pass 1: nearest track for every sample (and its right-hand partner for trams)
   const H = []; let prevId;
   for (let k = 0; k < n; k++){
@@ -2414,7 +2430,7 @@ function tripSeg(trip, i){
 // The timetable sometimes puts two vehicles of the same kind on the same spot of the
 // same track (e.g. lines 3 and 4 at a shared stop). Like real trams, the one leaving
 // later waits behind: it is moved back along its own path by `back` metres.
-const QUEUE_LEN = {0:31.5, 2:51, 3:13.5};
+const QUEUE_LEN = {0:31.5, 2:68, 3:13.5};
 const backTarget = new Map(), backNow = new Map();
 function queueVehicles(list){
   backTarget.clear();
@@ -2869,7 +2885,7 @@ $("opt3d").onchange = e => {
 };
 $("optStops").onchange = e => {
   state.opts.stops = e.target.checked;
-  for (const id of ["tram-lines","sbahn-lines","stops","stops-hit","stop-names"])
+  for (const id of ["tram-lines","sbahn-lines","sbahn-tunnel-tracks","stops","stops-hit","stop-names"])
     if (map.getLayer(id)) map.setLayoutProperty(id,"visibility",e.target.checked?"visible":"none");
   if (e.target.checked) addMapLayers();
 };
