@@ -498,7 +498,7 @@ const vehicleLayer = {
     this.shadowMat = new THREE.MeshBasicMaterial({color:0x141b2b, transparent:true, opacity:0.3, side:THREE.DoubleSide,
       depthTest:true, depthWrite:false, stencilWrite:true, stencilRef:0,
       stencilFunc:THREE.EqualStencilFunc, stencilZPass:THREE.IncrementStencilOp});
-    this.lod2Mat = new THREE.MeshLambertMaterial({vertexColors:true});
+    this.lod2Mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide});   // LoD2 wall orientation is not consistent in the city data
     this.lod2Meshes = new Map();
     this.bldgShadow = new THREE.Mesh(new THREE.BufferGeometry(), this.shadowMat);
     this.bldgShadow.frustumCulled = false; this.bldgShadow.renderOrder = 1; this.bldgShadow.visible = false;
