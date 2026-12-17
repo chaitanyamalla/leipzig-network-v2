@@ -82,6 +82,28 @@
   .compass-ctrl button{width:38px!important;height:38px!important;display:flex;align-items:center;justify-content:center;border-radius:50%}
   body.night .compass-ctrl button{background:#1d2633}
   #badges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  /* Explore (walk / drive) */
+  .ex-ctrl button{width:38px!important;height:38px!important;font-size:19px;line-height:1}
+  body.night .ex-ctrl button{background:#1d2633}
+  #exMenu{display:none;z-index:5;padding:10px 12px;font-size:13px;width:190px}
+  #exMenu b{display:block;margin-bottom:8px;font-size:14px}
+  #exMenu .row{display:flex;gap:8px}
+  #exMenu button{flex:1;border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:9px 4px;cursor:pointer;font-size:14px;font-weight:650}
+  #exMenu small{display:block;margin-top:8px;color:#66788c;font-size:11px;line-height:1.35}
+  #exBar{display:none;left:50%;transform:translateX(-50%);padding:6px 8px;gap:6px;align-items:center;font-size:13px;z-index:4;white-space:nowrap}
+  #exBar .hint{color:#66788c;font-size:11px}
+  #exBar button{border:1px solid #d7dee8;background:#fff;border-radius:9px;padding:6px 10px;cursor:pointer;font-size:13px;font-weight:650}
+  #exBar button.on{background:#1a56db;border-color:#1a56db;color:#fff}
+  #exPad{display:none;position:absolute;left:12px;z-index:4;grid-template-columns:54px 54px 54px;grid-template-rows:54px 54px;gap:6px;
+    touch-action:none;user-select:none;-webkit-user-select:none}
+  #exPad button{border:1px solid rgba(20,30,45,.18);background:rgba(255,255,255,.88);border-radius:14px;font-size:21px;color:#17202b;
+    box-shadow:0 4px 14px rgba(20,30,45,.18);touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  #exPad button.down{background:#1a56db;color:#fff}
+  #exPad [data-k=up]{grid-column:2;grid-row:1}#exPad [data-k=left]{grid-column:1;grid-row:2}
+  #exPad [data-k=down]{grid-column:2;grid-row:2}#exPad [data-k=right]{grid-column:3;grid-row:2}
+  body.night #exMenu button, body.night #exBar button, body.night #exPad button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
+  body.night #exBar button.on{background:#1a56db}
+  @media (max-width:700px){ #exBar .hint{display:none} }
   body.night .panel{background:rgba(16,22,34,.92);color:#e8eef7;border-color:rgba(255,255,255,.14)}
   body.night #head .sub,body.night .mode span,body.night #date,body.night .ticks{color:#9fb0c3}
   body.night .mode,body.night button.ctl,body.night select{background:#1d2939;color:#e8eef7;border-color:#35465c}
@@ -203,6 +225,13 @@
   <button class="ctl" id="followBtn" style="margin-top:8px">Follow vehicle</button>
 </section>
 
+<div class="panel" id="exMenu"><b>Explore the city in 3D</b>
+  <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
+  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.</small></div>
+<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint">Arrows / WASD · Esc</span>
+  <button id="exRun">🏃 Run</button><button id="exSwap">🚗 Drive</button><button id="exExit">✕ Exit</button></div>
+<div id="exPad"><button data-k="up" aria-label="Forward">▲</button><button data-k="left" aria-label="Left">◀</button>
+  <button data-k="down" aria-label="Back">▼</button><button data-k="right" aria-label="Right">▶</button></div>
 <footer class="panel" id="controls">
   <div id="row">
     <button class="ctl" id="back" title="Back 5 minutes">−5m</button>
@@ -356,6 +385,7 @@ const geolocate = new maplibregl.GeolocateControl({
   positionOptions:{enableHighAccuracy:true}, trackUserLocation:true, showUserHeading:true,
   showAccuracyCircle:true, fitBoundsOptions:{maxZoom:16.5}});
 map.addControl(geolocate, "bottom-right");
+queueMicrotask(() => { map.addControl(exploreCtrl, "bottom-right"); updateExButton(); });
 
 /* ---------- 3D vehicle models (Three.js instanced boxes) ---------- */
 // Stylised low-poly models, dimensions in metres, forward = +X, up = +Z.
@@ -580,11 +610,21 @@ const vehicleLayer = {
     };
     // Each car hangs between two bogie points on the trip's path (across stop
     // boundaries too), so cars stay coupled, never stack up, and share the track's heading.
+    if (!this.bodyDims){                  // half length / half width of each car body (model x = forward)
+      this.bodyDims = {};
+      for (const name of SHADOW_MODELS){
+        const g = this.pools[name].geometry; g.computeBoundingBox(); const b = g.boundingBox;
+        this.bodyDims[name] = {hl:Math.max(-b.min.x, b.max.x), hw:Math.max(-b.min.y, b.max.y)};
+      }
+    }
+    CAR_RECTS.length = 0;                 // solid bodies for the walk/drive mode
     const placeCar = (model, veh, centre, half, flip) => {
       const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
       let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
       if (flip) brg = (brg + 180) % 360;
       put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg);
+      const d = this.bodyDims[model];
+      if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
     };
     const badgeItems = [];
@@ -617,6 +657,9 @@ const vehicleLayer = {
       sp.count = castShadows ? shadowCounts[name] : 0;
       sp.instanceMatrix.needsUpdate = true;
     }
+    // the walker or the car of the explore mode
+    if (!this.avatar) this.avatar = buildAvatars(this.scene);
+    placeAvatar(this.avatar, o, m0);
     // building shadows were built around their own origin; shift into this frame's
     const bs = this.bldgShadow, bo = bldgShadowData.origin;
     bs.visible = castShadows && !!bo && state.opts.buildings3d && this.map.getZoom() >= 14;
@@ -642,6 +685,307 @@ const vehicleLayer = {
     if (state.playing) this.map.triggerRepaint();
   },
 };
+
+/* ---------- Explore: walk or drive through the city like a game (3D view only) ----------
+   The walker/car moves in metres on the ground; building footprints (from the base map's
+   vector tiles) and the tram/bus/S-Bahn bodies of the last frame are solid. */
+const EX = {on:false, mode:"walk", lon:0, lat:0, heading:0, speed:0, phase:0, run:false, camBrg:0,
+            keys:{up:0, down:0, left:0, right:0}, saved:null};
+const EX_MIN_ZOOM = 15;
+const CAR_RECTS = [];
+const COL = {lon0:0, lat0:0, kx:1, ky:1, polys:[], grid:new Map(), cell:8, at:0, stale:true};
+map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) COL.stale = true; });
+const exK = lat => [111320*Math.cos(lat*Math.PI/180), 110574];      // metres per degree lon / lat
+function buildColliders(){
+  COL.lon0 = EX.lon; COL.lat0 = EX.lat; [COL.kx, COL.ky] = exK(EX.lat);
+  COL.polys = []; COL.grid = new Map(); COL.stale = false; COL.at = performance.now();
+  if (!vectorSrc || !map.getSource(vectorSrc)) return;
+  const R = 450, C = COL.cell;
+  for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"building"})){
+    const g = f.geometry;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys){
+      if (!poly[0] || poly[0].length < 4) continue;
+      const rings = poly.map(r => r.map(([lo, la]) => [(lo - COL.lon0)*COL.kx, (la - COL.lat0)*COL.ky]));
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of rings[0]){ x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      if (x1 < -R || x0 > R || y1 < -R || y0 > R) continue;
+      const id = COL.polys.push({rings, x0, y0, x1, y1}) - 1;
+      for (let cx = Math.floor(x0/C); cx <= Math.floor(x1/C); cx++)
+        for (let cy = Math.floor(y0/C); cy <= Math.floor(y1/C); cy++){
+          const k = cx + "," + cy; let a = COL.grid.get(k); if (!a) COL.grid.set(k, a = []); a.push(id);
+        }
+    }
+  }
+}
+function segDist(px, py, ax, ay, bx, by){
+  const dx = bx - ax, dy = by - ay, L = dx*dx + dy*dy;
+  const t = L ? Math.max(0, Math.min(1, ((px - ax)*dx + (py - ay)*dy)/L)) : 0;
+  return Math.hypot(px - ax - t*dx, py - ay - t*dy);
+}
+function hitBuilding(x, y, r){
+  const C = COL.cell, seen = new Set();
+  for (let cx = Math.floor((x - r)/C); cx <= Math.floor((x + r)/C); cx++)
+    for (let cy = Math.floor((y - r)/C); cy <= Math.floor((y + r)/C); cy++)
+      for (const id of COL.grid.get(cx + "," + cy) || []){
+        if (seen.has(id)) continue; seen.add(id);
+        const p = COL.polys[id];
+        if (x + r < p.x0 || x - r > p.x1 || y + r < p.y0 || y - r > p.y1) continue;
+        let inside = false;
+        for (const ring of p.rings)
+          for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){
+            const [xi, yi] = ring[i], [xj, yj] = ring[j];
+            if ((yi > y) !== (yj > y) && x < xi + (y - yi)*(xj - xi)/(yj - yi)) inside = !inside;
+            if (segDist(x, y, xi, yi, xj, yj) < r) return true;
+          }
+        if (inside) return true;
+      }
+  return false;
+}
+// a vehicle body overlapping a circle (metres around the avatar): {u, v, rect} in the body's frame
+function hitVehicle(lon, lat, r){
+  const [kx, ky] = exK(lat);
+  for (const c of CAR_RECTS){
+    const dx = (lon - c.lon)*kx, dy = (lat - c.lat)*ky;
+    if (Math.abs(dx) > 40 || Math.abs(dy) > 40) continue;
+    const b = c.brg*Math.PI/180, fx = Math.sin(b), fy = Math.cos(b);
+    const u = dx*fx + dy*fy, v = dx*fy - dy*fx;
+    if (Math.abs(u) < c.hl + r && Math.abs(v) < c.hw + r) return {u, v, c, fx, fy};
+  }
+  return null;
+}
+// the avatar as circles: one for the walker, two (front and back) for the car
+function exCircles(lon, lat, heading){
+  if (EX.mode === "walk") return [[lon, lat, 0.45]];
+  const [kx, ky] = exK(lat), h = heading*Math.PI/180, d = 1.45;
+  return [[lon + Math.sin(h)*d/kx, lat + Math.cos(h)*d/ky, 1.05], [lon - Math.sin(h)*d/kx, lat - Math.cos(h)*d/ky, 1.05]];
+}
+function exBlocked(lon, lat, heading){
+  for (const [lo, la, r] of exCircles(lon, lat, heading)){
+    if (!inCity(lo, la)) return true;
+    if (hitBuilding((lo - COL.lon0)*COL.kx, (la - COL.lat0)*COL.ky, r)) return true;
+    if (hitVehicle(lo, la, r)) return true;
+  }
+  return false;
+}
+function exStep(dt){
+  if (!EX.on) return;
+  if (map.getZoom() < EX_MIN_ZOOM - 0.3){ stopExplore(); return; }       // zoomed out of 3D: leave
+  const [kx, ky] = exK(EX.lat);
+  const far = Math.hypot((EX.lon - COL.lon0)*kx, (EX.lat - COL.lat0)*ky) > 160;
+  if (far || (COL.stale && performance.now() - COL.at > 900)) buildColliders();
+  const k = EX.keys, walk = EX.mode === "walk", fwd = k.up - k.down, turn = k.right - k.left;
+  const h0 = EX.heading;
+  if (walk){
+    const target = fwd > 0 ? (EX.run ? 4.3 : 1.7) : fwd < 0 ? -1.1 : 0;
+    EX.speed += clamp(target - EX.speed, -9*dt, 9*dt);
+    EX.heading += turn*150*dt;
+  } else {
+    if (fwd > 0) EX.speed += (EX.speed < 0 ? 10 : 4.5)*dt;
+    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 10 : 3)*dt;
+    else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
+    EX.speed = clamp(EX.speed, -5, 16.7);                              // up to 60 km/h
+    EX.heading += turn*Math.min(70, 26*Math.abs(EX.speed))*Math.sign(EX.speed)*dt;
+  }
+  EX.heading = (EX.heading + 360) % 360;
+  const stuck = exBlocked(EX.lon, EX.lat, h0);
+  if (!walk && !stuck && EX.heading !== h0 && exBlocked(EX.lon, EX.lat, EX.heading)) EX.heading = h0;   // nose into a wall
+  const d = EX.speed*dt, h = EX.heading*Math.PI/180, dx = Math.sin(h)*d, dy = Math.cos(h)*d;
+  const tryMove = (ex, ny) => {
+    const lo = EX.lon + ex/kx, la = EX.lat + ny/ky;
+    if (stuck || !exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return true; }
+    return false;
+  };
+  if (d && !tryMove(dx, dy)){
+    if (tryMove(dx, 0) || tryMove(0, dy)){ if (!walk) EX.speed *= 0.9; }   // slide along the wall
+    else EX.speed = walk ? 0 : -EX.speed*0.2;                            // bump
+  }
+  // a tram or bus moving into us pushes us aside (never through it)
+  for (const [lo, la, r] of exCircles(EX.lon, EX.lat, EX.heading)){
+    const hit = hitVehicle(lo, la, r);
+    if (!hit) continue;
+    const pu = hit.c.hl + r - Math.abs(hit.u), pv = hit.c.hw + r - Math.abs(hit.v);
+    let ex, ny;
+    if (pu < pv){ const s = Math.sign(hit.u) || 1; ex = hit.fx*s*(pu + 0.05); ny = hit.fy*s*(pu + 0.05); }
+    else { const s = Math.sign(hit.v) || 1; ex = hit.fy*s*(pv + 0.05); ny = -hit.fx*s*(pv + 0.05); }
+    EX.lon += ex/kx; EX.lat += ny/ky;
+    if (!walk) EX.speed *= 0.5;
+  }
+  EX.phase += EX.speed*dt*3.4;
+  // third-person camera behind the avatar, turning smoothly with it
+  const diff = ((EX.heading - EX.camBrg + 540) % 360) - 180;
+  EX.camBrg = (EX.camBrg + diff*Math.min(1, dt*(walk ? 5 : 3.2)) + 360) % 360;
+  const cb = EX.camBrg*Math.PI/180, lead = walk ? 5 : 14;
+  map.jumpTo({center:[EX.lon + Math.sin(cb)*lead/kx, EX.lat + Math.cos(cb)*lead/ky], bearing:EX.camBrg});
+  repaint();
+}
+function buildAvatars(scene){
+  const lam = (c, em) => new THREE.MeshLambertMaterial({color:c, emissive:em ?? 0x000000});
+  const box = (x, y, z, c, em) => new THREE.Mesh(new THREE.BoxGeometry(x, y, z), lam(c, em));
+  // walker: model x = forward, z = up, metres
+  const walker = new THREE.Group();
+  const skin = 0xf0c39a, jacket = 0x1f6feb, pants = 0x2b3440, shoe = 0x161616;
+  const torso = box(0.26, 0.42, 0.6, jacket); torso.position.z = 1.17;
+  const hips = box(0.24, 0.38, 0.16, pants); hips.position.z = 0.86;
+  const neck = box(0.1, 0.1, 0.08, skin); neck.position.z = 1.5;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), lam(skin)); head.position.z = 1.64;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.137, 16, 10, 0, Math.PI*2, 0, Math.PI*0.5), lam(0x3a2a1e));
+  hair.rotation.x = Math.PI/2; hair.position.set(-0.012, 0, 1.655);
+  const pack = box(0.13, 0.3, 0.36, 0xe0a030); pack.position.set(-0.19, 0, 1.2);
+  const limb = (side, z, len, w, col, endCol, endZ, endX) => {
+    const g = new THREE.Group(); g.position.set(0, side, z);
+    const l = box(w, w, len, col); l.position.z = -len/2;
+    const e = box(endX, w, endZ, endCol); e.position.set(endX/2 - w/2, 0, -len - endZ/2 + 0.02);
+    g.add(l, e); return g;
+  };
+  const legL = limb(0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26), legR = limb(-0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26);
+  const armL = limb(0.27, 1.44, 0.6, 0.1, jacket, skin, 0.1, 0.1), armR = limb(-0.27, 1.44, 0.6, 0.1, jacket, skin, 0.1, 0.1);
+  walker.add(torso, hips, neck, head, hair, pack, legL, legR, armL, armR);
+  // car: red hatchback
+  const car = new THREE.Group(), red = 0xd62d2d;
+  const body = box(4.3, 1.8, 0.66, red); body.position.z = 0.66;
+  const glass = box(2.3, 1.62, 0.42, 0x1c2733); glass.position.set(-0.3, 0, 1.2);
+  const roof = box(2.16, 1.58, 0.1, red); roof.position.set(-0.36, 0, 1.46);
+  const bumperF = box(0.12, 1.82, 0.22, 0x2a2f36); bumperF.position.set(2.16, 0, 0.42);
+  const bumperB = box(0.12, 1.82, 0.22, 0x2a2f36); bumperB.position.set(-2.16, 0, 0.42);
+  car.add(body, glass, roof, bumperF, bumperB);
+  for (const [x, y] of [[1.4, 0.86], [1.4, -0.86], [-1.35, 0.86], [-1.35, -0.86]]){
+    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 18), lam(0x141414));
+    w.position.set(x, y, 0.34); car.add(w);                   // cylinder axis = y (sideways)
+  }
+  const lights = [];
+  for (const y of [0.6, -0.6]){
+    const hl = box(0.05, 0.36, 0.16, 0xfff3c4, 0x000000); hl.position.set(2.16, y, 0.8); car.add(hl); lights.push(hl);
+    const tl = box(0.05, 0.36, 0.14, 0xb01818, 0x000000); tl.position.set(-2.16, y, 0.82); car.add(tl); lights.push(tl);
+  }
+  for (const g of [walker, car]){ g.visible = false; g.traverse(m => { m.frustumCulled = false; m.renderOrder = 10; }); scene.add(g); }
+  return {walker, car, legL, legR, armL, armR, lights};
+}
+function placeAvatar(av, o, m0){
+  const walk = EX.mode === "walk";
+  av.walker.visible = EX.on && walk; av.car.visible = EX.on && !walk;
+  if (!EX.on) return;
+  const g = walk ? av.walker : av.car;
+  const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
+  g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, 0.02*k);
+  g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
+  g.scale.setScalar(k*(walk ? 1.35 : 1.1));
+  if (walk){
+    const amp = 0.75*Math.min(1, Math.abs(EX.speed)/1.7), sw = Math.sin(EX.phase)*amp;
+    av.legL.rotation.y = sw; av.legR.rotation.y = -sw; av.armL.rotation.y = -sw*0.8; av.armR.rotation.y = sw*0.8;
+  } else {
+    const on = atm.lightsOn ? 1 : 0;
+    av.lights.forEach((m, i) => m.material.emissive.setHex(on ? (i % 2 ? 0x8a0a0a : 0xffd27a) : 0x000000));
+  }
+}
+function startExplore(mode){
+  if (map.getZoom() < EX_MIN_ZOOM) return;
+  $("exMenu").style.display = "none";
+  const first = !EX.on;
+  EX.mode = mode; EX.speed = 0;
+  if (first){
+    const c = map.getCenter();
+    EX.lon = c.lng; EX.lat = c.lat; EX.heading = EX.camBrg = map.getBearing();
+    EX.saved = {zoom:map.getZoom(), pitch:map.getPitch()};
+    if (state.selected || selectedStop) deselect();
+    state.follow = false;
+    EX.on = true;
+  }
+  buildColliders();
+  // start on free ground: search outwards from the map centre
+  if (exBlocked(EX.lon, EX.lat, EX.heading)){
+    const [kx, ky] = exK(EX.lat);
+    found: for (let r = 2; r <= 120; r += 2)
+      for (let a = 0; a < 360; a += 15){
+        const lo = EX.lon + Math.sin(a*Math.PI/180)*r/kx, la = EX.lat + Math.cos(a*Math.PI/180)*r/ky;
+        if (!exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; break found; }
+      }
+  }
+  if (first){
+    map.dragPan.disable(); map.dragRotate.disable(); map.keyboard.disable(); map.doubleClickZoom.disable();
+    map.touchZoomRotate.disableRotation(); map.touchPitch.disable();
+  }
+  map.jumpTo({zoom: mode === "walk" ? 20.1 : 19.1, pitch: mode === "walk" ? 70 : 66});
+  $("exLabel").textContent = mode === "walk" ? "🚶 Walking" : "🚗 Driving";
+  $("exRun").style.display = mode === "walk" ? "" : "none";
+  $("exSwap").textContent = mode === "walk" ? "🚗 Drive" : "🚶 Walk";
+  $("exBar").style.display = "flex";
+  const touch = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+  $("exPad").style.display = touch ? "grid" : "none";          // desktop: keyboard
+  placeExUI(); updateExButton();
+  repaint();
+}
+function stopExplore(){
+  if (!EX.on) return;
+  EX.on = false; EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
+  map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
+  map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
+  $("exBar").style.display = "none"; $("exPad").style.display = "none";
+  for (const b of document.querySelectorAll("#exPad button")) b.classList.remove("down");
+  if (map.getZoom() >= EX_MIN_ZOOM) map.easeTo({zoom:Math.min(EX.saved?.zoom ?? 17, 17.5), pitch:55, duration:700});
+  updateExButton(); repaint();
+}
+function placeExUI(){
+  const head = $("head").getBoundingClientRect(), ctr = $("controls").getBoundingClientRect();
+  const modes = innerWidth <= 700 ? $("modes").getBoundingClientRect() : null;
+  $("exBar").style.top = Math.round(head.bottom + 8) + "px";
+  $("exPad").style.bottom = Math.round(innerHeight - Math.min(ctr.top, modes ? modes.top : Infinity) + 10) + "px";
+}
+addEventListener("resize", () => { if (EX.on) placeExUI(); });
+class ExploreControl {
+  onAdd(map){
+    const box = document.createElement("div");
+    box.className = "maplibregl-ctrl maplibregl-ctrl-group ex-ctrl";
+    box.innerHTML = `<button type="button" title="Walk or drive through the city (3D)" aria-label="Walk or drive">🚶</button>`;
+    box.querySelector("button").onclick = e => {
+      e.stopPropagation();
+      if (EX.on){ stopExplore(); return; }
+      const m = $("exMenu"), r = box.getBoundingClientRect();
+      if (m.style.display === "block"){ m.style.display = "none"; return; }
+      m.style.display = "block";
+      m.style.top = Math.max(8, Math.round(r.top + r.height/2 - m.offsetHeight/2)) + "px";
+      m.style.left = Math.max(8, Math.round(r.left - m.offsetWidth - 8)) + "px";
+    };
+    return (this.box = box);
+  }
+  onRemove(){ this.box.remove(); }
+}
+const exploreCtrl = new ExploreControl();
+function updateExButton(){
+  const b = exploreCtrl.box; if (!b) return;
+  const show = EX.on || map.getZoom() >= EX_MIN_ZOOM;          // only in the close-up 3D view
+  b.style.display = show ? "" : "none";
+  b.querySelector("button").textContent = EX.on ? "✕" : "🚶";
+  if (!show) $("exMenu").style.display = "none";
+}
+map.on("zoom", updateExButton);
+for (const b of document.querySelectorAll("#exMenu [data-ex]")) b.onclick = () => startExplore(b.dataset.ex);
+document.addEventListener("pointerdown", e => {
+  if (!$("exMenu").contains(e.target) && !e.target.closest(".ex-ctrl")) $("exMenu").style.display = "none";
+});
+$("exExit").onclick = stopExplore;
+$("exSwap").onclick = () => startExplore(EX.mode === "walk" ? "car" : "walk");
+$("exRun").onclick = () => { EX.run = !EX.run; $("exRun").classList.toggle("on", EX.run); };
+const EX_KEYS = {ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right"};
+addEventListener("keydown", e => {
+  if (!EX.on || e.target.closest?.("input,select,textarea")) return;
+  if (e.key === "Escape"){ stopExplore(); return; }
+  if (e.key === "Shift"){ EX.run = true; $("exRun").classList.add("on"); }
+  const k = EX_KEYS[e.code]; if (k){ EX.keys[k] = 1; e.preventDefault(); }
+});
+addEventListener("keyup", e => {
+  if (e.key === "Shift"){ EX.run = false; $("exRun").classList.remove("on"); }
+  const k = EX_KEYS[e.code]; if (k) EX.keys[k] = 0;
+});
+addEventListener("blur", () => { for (const k in EX.keys) EX.keys[k] = 0; });
+for (const b of document.querySelectorAll("#exPad button")){
+  const k = b.dataset.k;
+  const down = e => { e.preventDefault(); EX.keys[k] = 1; b.classList.add("down"); try { b.setPointerCapture(e.pointerId); } catch(_){} };
+  const up = e => { EX.keys[k] = 0; b.classList.remove("down"); };
+  b.addEventListener("pointerdown", down); b.addEventListener("pointerup", up);
+  b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
+  b.addEventListener("contextmenu", e => e.preventDefault());
+}
 
 /* ---------- Leipzig city limits: everything outside the boundary polygon is cut away ---------- */
 const CITY = {grid:null};
@@ -1814,6 +2158,7 @@ function tick(ts){
     }
   }
   drawWeather(ts, dt);
+  exStep(dt);
   requestAnimationFrame(tick);
 }
 

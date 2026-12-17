@@ -30,6 +30,12 @@ Timetables: the page loads the same nightly day files as v1 (built by v1's
 (day/night coloured), vehicles and landmarks outside it are not shown, and the view is kept
 on the city. 3D buildings are OpenFreeMap's (MapTiler styles use their own).
 
+**Explore (walk or drive):** zoom into the 3D view (zoom 15+) and tap the 🚶 button on the
+right. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
+arrow pad on phones. Buildings (from the base map's vector tiles) and the trams, buses and
+S-Bahn trains are solid; a moving tram pushes you aside. Raster base maps have no building
+data, so walls are not solid there.
+
 The previous v2 (single custom Three.js scene, LoD2 building blocks) is kept on the
 `v2-original` branch.
 
