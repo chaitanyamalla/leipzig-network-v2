@@ -2,73 +2,144 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Leipzig · Network replay v2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leipzig · Network replay</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <style>
-  *{box-sizing:border-box} html,body{margin:0;height:100%;overflow:hidden;
-    font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b;background:#e9e7dc}
-  #gl{position:absolute;inset:0;touch-action:none}
-  .panel{position:absolute;background:rgba(255,255,255,.93);backdrop-filter:blur(10px);
-    border:1px solid rgba(20,30,45,.12);border-radius:14px;
-    box-shadow:0 10px 30px rgba(20,30,45,.16);padding:12px 14px}
-  #head{top:12px;left:12px}
-  #head h1{margin:0;font-size:22px;display:inline;letter-spacing:-.02em}
-  #head .sub{color:#5b6b7d;font-size:13px;margin-left:8px}
-  .badge{display:inline-block;margin-top:7px;font-size:10px;font-weight:700;letter-spacing:.06em;
-    text-transform:uppercase;background:#e8f0fe;color:#1a56db;border-radius:999px;padding:3px 8px}
+  *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border:1px solid rgba(20,30,45,.12);
+    border-radius:16px;box-shadow:0 10px 30px rgba(20,30,45,.16);padding:14px 16px}
+  #head{top:16px;left:16px;max-width:440px}
+  #head > div{flex-wrap:wrap}
+  #head h1{margin:0;font-size:26px;letter-spacing:-.02em}
+  #head .sub{color:#5b6b7d;font-size:14px;margin-top:2px}
+  .badge{display:inline-block;margin-top:9px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+    background:#e8f0fe;color:#1a56db;border-radius:999px;padding:4px 9px}
   .badge.warn{background:#fff4e0;color:#9a6200}
-  #modes{top:12px;right:12px;display:flex;gap:7px;padding:8px}
-  .mode{border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;text-align:left}
-  .mode b{display:block;font-size:14px}.mode span{font-size:11px;color:#66788c}
+  #modes{top:16px;right:16px;display:flex;gap:8px;padding:10px}
+  .mode{border:1px solid #d7dee8;background:#fff;border-radius:12px;padding:8px 12px;cursor:pointer;text-align:left;min-width:96px}
+  .mode b{display:block;font-size:15px}.mode span{font-size:12px;color:#66788c}
   .mode.off{opacity:.42}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
-  #controls{left:50%;transform:translateX(-50%);bottom:12px;width:min(920px,calc(100% - 20px));padding:10px 14px 8px}
-  #row{display:flex;align-items:center;gap:9px}
-  button.ctl{border:1px solid #d7dee8;background:#fff;border-radius:9px;padding:7px 11px;cursor:pointer;font-size:14px}
-  #play{width:44px;height:38px;font-size:16px;background:#17202b;color:#fff;border-color:#17202b}
-  #clock{font-variant-numeric:tabular-nums;font-weight:750;font-size:19px;min-width:88px}
-  #date{color:#66788c;font-size:12px}
-  select{border:1px solid #d7dee8;border-radius:9px;padding:7px;background:#fff}
-  #hist{width:100%;height:30px;display:block;margin-top:6px}
+  #controls{left:50%;transform:translateX(-50%);bottom:16px;width:min(920px,calc(100% - 24px));padding:12px 16px 10px}
+  #row{display:flex;align-items:center;gap:10px}
+  button.ctl{border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:8px 12px;cursor:pointer;font-size:14px}
+  button.ctl:hover{background:#f2f6fb}
+  #play{width:46px;height:40px;font-size:17px;background:#17202b;color:#fff;border-color:#17202b}
+  #nowBtn.live{background:#e11d48;border-color:#e11d48;color:#fff;font-weight:700}
+  #nowBtn.live::before{content:"● ";font-size:.8em}
+  #clock{font-variant-numeric:tabular-nums;font-weight:750;font-size:20px;min-width:92px}
+  #date{color:#66788c;font-size:13px}
+  select{border:1px solid #d7dee8;border-radius:10px;padding:8px;background:#fff}
+  #hist{width:100%;height:34px;display:block;margin-top:8px}
   #slider{width:100%;accent-color:#1a56db;margin:2px 0 0}
-  .ticks{display:flex;justify-content:space-between;color:#8494a7;font-size:10px}
-  #card{right:12px;bottom:150px;width:280px;display:none;font-size:13px}
-  #card h2{margin:0 0 4px;font-size:16px}#card p{margin:3px 0;color:#52657a;line-height:1.45}
-  #card .close,#layers .close{position:absolute;top:6px;right:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66788c}
-  .linechip{display:inline-block;color:#fff;font-weight:800;font-size:12px;border-radius:999px;padding:3px 9px;margin:2px 1px}
-  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#e9e7dc;z-index:5;font-size:17px}
-  #hint{left:12px;bottom:150px;font-size:12px;color:#52657a;padding:8px 11px}
+  .ticks{display:flex;justify-content:space-between;color:#8494a7;font-size:11px;font-variant-numeric:tabular-nums}
+  #card{left:0;top:0;width:260px;display:none;font-size:13px;padding:10px 12px;will-change:transform;z-index:2}
+  #card::after{content:"";position:absolute;left:var(--arrow-x,50%);bottom:-7px;width:12px;height:12px;margin-left:-6px;
+    background:inherit;border-right:1px solid rgba(20,30,45,.12);border-bottom:1px solid rgba(20,30,45,.12);transform:rotate(45deg)}
+  #card.below::after{bottom:auto;top:-7px;transform:rotate(225deg)}
+  #card h2{margin:0 0 4px;font-size:16px}#card p{margin:3px 0;color:#52657a;font-size:13px;line-height:1.45}
+  #card .close,#layers .close,#about .close{position:absolute;top:6px;right:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66788c;padding:4px 8px}
+  #about{left:16px;top:190px;width:min(380px,calc(100% - 32px));display:none;font-size:14px;line-height:1.45}
+  #about h2{margin:0 0 8px;font-size:17px}#about p{margin:7px 0;color:#3d4f63}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;background:#eef1ee;z-index:5;font-size:18px}
+  .veh{border:0;background:none;cursor:pointer;padding:0}
+  .veh .pill{display:inline-block;color:#fff;font-weight:800;font-size:11px;line-height:1;padding:5px 7px;border-radius:999px;
+    box-shadow:0 2px 7px rgba(0,0,0,.35);border:1.5px solid #fff;white-space:nowrap}
+  .veh.bus .pill{font-weight:700;padding:4px 6px}
+  .veh.sel .pill{background:#111!important}
+  body.zoomed-out .veh:not(.tunnel):not(.sel){display:none}
+  body.zoomed-out .landmark .name{font-size:10px}
+  .veh.tunnel .pill{background:rgba(0,122,51,.75)!important;border-style:dashed}
+  .veh .tunnel-tag{display:none;font-size:9px;font-weight:700;color:#fff;background:rgba(20,30,45,.78);
+    border-radius:999px;padding:2px 6px;margin-top:2px;white-space:nowrap}
+  .veh.tunnel .tunnel-tag{display:block}
+  .linechip{display:inline-block;color:#fff;font-weight:800;font-size:12px;
+    border-radius:999px;padding:3px 9px;margin:2px 1px}
+  .landmark{pointer-events:none;text-align:center;transform:translate(-50%,-100%)}
+  .landmark .pin{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7c3aed;
+    border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+  .landmark .name{display:block;font-size:11px;font-weight:700;color:#2b2140;
+    text-shadow:0 1px 0 #fff,0 -1px 0 #fff,1px 0 0 #fff,-1px 0 0 #fff;white-space:nowrap}
+  #layers{left:16px;top:190px;width:230px;display:none;font-size:14px}
+  #layers h2{margin:0 0 8px;font-size:16px}
+  #sky{left:16px;top:190px;display:none;font-size:13px;padding:10px 12px;z-index:3}
+  .skyrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}
+  .skyrow span{width:58px;color:#66788c;font-weight:600}
+  .skyrow button{border:1px solid #d7dee6;background:#fff;border-radius:999px;padding:5px 10px;font-size:13px;cursor:pointer;color:inherit}
+  .skyrow button.on{background:#17202b;color:#fff;border-color:#17202b}
+  .skynote{font-size:11px;color:#8794a3;margin-top:4px}
+  body.night .skyrow button{background:#1d2633;border-color:#33404f}
+  body.night .skyrow button.on{background:#f1f4f7;color:#17202b}
+  @media(max-width:700px){ #sky{left:6px;top:78px;right:6px} .skyrow button{padding:4px 8px;font-size:12px} }
+  #layers label{display:flex;align-items:center;gap:8px;margin:7px 0;cursor:pointer;color:#3d4f63}
+  #layers select{width:100%;margin:2px 0 8px}
+  #wx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .compass-ctrl{border-radius:50%!important;overflow:hidden}
+  .compass-ctrl button{width:38px!important;height:38px!important;display:flex;align-items:center;justify-content:center;border-radius:50%}
+  body.night .compass-ctrl button{background:#1d2633}
+  #badges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  body.night .panel{background:rgba(16,22,34,.92);color:#e8eef7;border-color:rgba(255,255,255,.14)}
+  body.night #head .sub,body.night .mode span,body.night #date,body.night .ticks{color:#9fb0c3}
+  body.night .mode,body.night button.ctl,body.night select{background:#1d2939;color:#e8eef7;border-color:#35465c}
+  body.night #about p,body.night #card p,body.night #layers label{color:#c3d0df}
+  .maplibregl-ctrl-attrib{font-size:10px}
   @media(max-width:700px){
-    #head{top:8px;left:8px;padding:8px 10px;max-width:calc(100% - 16px)}
-    #head h1{font-size:17px}#head .sub{display:none}
-    #head button.ctl,#head select{padding:5px 8px;font-size:13px}
-    #camera{max-width:112px}
-    #modes{top:auto;bottom:164px;right:8px;padding:5px;gap:5px}
-    .mode{padding:4px 8px}.mode b{font-size:12px}.mode>span{display:none}
-    #controls{bottom:8px;width:calc(100% - 16px);padding:8px 10px 6px}
-    #row{gap:6px}#controls button.ctl{padding:5px 8px;font-size:13px}
-    #play{width:38px;height:32px}#clock{font-size:15px;min-width:68px}
-    #date{display:none}#hist{height:20px}
-    #card{bottom:210px;left:8px;right:8px;width:auto;max-height:38vh;overflow:auto}
-    #hint{display:none}
+    #head{top:6px;left:6px;right:6px;max-width:none;padding:6px 8px;border-radius:10px}
+    #head > div{flex-wrap:nowrap}
+    #head #camera{flex:1;max-width:none;min-width:0}
+    #head h1{font-size:14px;display:inline}
+    #head .sub{display:none}
+    #head .badge{margin-top:2px;font-size:8px;padding:2px 5px;letter-spacing:.03em}
+    #head > div{margin-top:5px!important;gap:5px!important}
+    #head button.ctl,#head select{padding:3px 6px;font-size:11px;border-radius:7px}
+    #camera{max-width:none}
+    #modes{top:auto;bottom:96px;right:6px;flex-direction:row;padding:2px;gap:3px;border-radius:9px}
+    .mode{min-width:0;padding:2px 6px;border-radius:7px}.mode b{font-size:10px}.mode>span{display:none}
+    .mode .dot{width:6px;height:6px;margin-right:3px}
+    .lbl{display:none}
+    #about,#layers{top:148px;left:10px;width:calc(100% - 20px)}
+    #card{width:220px;max-height:38vh;padding:8px 10px}
+    #card h2{font-size:14px}#card p{font-size:12px}
+    #controls{bottom:6px;width:calc(100% - 12px);padding:5px 8px 3px;border-radius:10px}
+    #row{gap:4px}
+    #controls button.ctl{padding:3px 6px;font-size:11px;border-radius:7px}
+    #controls select{padding:2px 4px;font-size:11px;border-radius:7px}
+    #play{width:30px;height:24px;font-size:11px}
+    #hist{height:12px;margin-top:3px}
+    #slider{height:14px}
+    .ticks{font-size:8px}
+    #clock{font-size:13px;min-width:58px}
+    #date{display:none}
+    .veh .pill{font-size:10px;padding:4px 6px}
+    .landmark .name{font-size:10px}
+    .maplibregl-ctrl-group button{width:26px;height:26px}
   }
 </style>
 </head>
 <body>
-<canvas id="gl"></canvas>
-<div id="loading">Loading Leipzig v2…</div>
+<div id="map"></div>
+<canvas id="wx"></canvas>
+<canvas id="badges"></canvas>
+<div id="loading">Loading Leipzig…</div>
 
 <header class="panel" id="head">
-  <h1>Leipzig</h1><span class="sub">Network replay · v2 (WebGL)</span><br>
+  <h1>Leipzig <span style="font-size:.55em;color:#8a96a3;font-weight:600">v2 · base map lab</span></h1>
+  <div class="sub">Network replay · Whole city</div>
   <span class="badge" id="dateBadge">Scheduled</span>
   <span class="badge warn">Not GPS</span>
-  <div style="margin-top:8px;display:flex;gap:7px">
+  <div style="margin-top:10px;display:flex;gap:8px">
     <select id="camera" aria-label="Camera view">
       <option value="centre">City centre</option>
       <option value="hbf">Hauptbahnhof</option>
       <option value="augustus">Augustusplatz</option>
+      <option value="goerdeler">Goerdelerring</option>
       <option value="thomas">Thomaskirche</option>
+      <option value="bayer">Bayerischer Bahnhof</option>
+      <option value="citytunnel">City Tunnel</option>
       <option value="full">Whole city</option>
       <option value="gruenau">Grünau</option>
       <option value="plagwitz">Plagwitz</option>
@@ -79,9 +150,28 @@
     </select>
     <button class="ctl" id="aboutBtn">About</button>
     <button class="ctl" id="layersBtn">Layers</button>
-    <button class="ctl" id="rainBtn" title="Rain on/off">🌧</button>
+    <button class="ctl" id="rainBtn" title="Day / night and weather">🌗</button>
   </div>
 </header>
+
+<section class="panel" id="layers">
+  <button class="close" id="layersClose" aria-label="Close">×</button>
+  <h2>Map &amp; effects</h2>
+  <label style="display:block;margin-bottom:6px">Base map<br>
+    <select id="baseMap" style="width:100%;margin-top:3px"></select></label>
+  <label><input type="checkbox" id="opt3d" checked> 3D buildings</label>
+  <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
+  <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
+  <label><input type="checkbox" id="optShadows" checked> Shadows</label>
+</section>
+
+<section class="panel" id="sky">
+  <div class="skyrow"><span>Light</span>
+    <button data-light="day">☀️ Day</button><button data-light="night">🌙 Night</button><button data-light="auto">🌗 Auto</button></div>
+  <div class="skyrow"><span>Weather</span>
+    <button data-wx="sun">Clear</button><button data-wx="rain">🌧 Rain</button><button data-wx="storm">⛈ Storm</button></div>
+  <div class="skynote">Auto follows the clock: sunrise, sunset and night.</div>
+</section>
 
 <div class="panel" id="modes">
   <button class="mode" id="modeTram"><b><span class="dot" style="background:#f5c400"></span>Tram · <span id="countTram">0</span></b><span>LVB trams</span></button>
@@ -89,914 +179,1756 @@
   <button class="mode" id="modeTrain"><b><span class="dot" style="background:#009036"></span>S-Bahn · <span id="countTrain">0</span></b><span>MDV trains</span></button>
 </div>
 
-<section class="panel" id="layers" style="left:12px;top:150px;display:none;font-size:14px">
-  <button class="close" id="layersClose" aria-label="Close">×</button>
-  <h2 style="margin:0 0 8px;font-size:16px">Map &amp; effects</h2>
-  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="opt3d" checked> 3D buildings</label>
-  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
-  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
-  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optAerial" checked> OpenStreetMap ground</label>
-  <label style="display:flex;gap:8px;margin:7px 0;cursor:pointer"><input type="checkbox" id="optNight"> Night mode</label>
+<section class="panel" id="about">
+  <button class="close" id="aboutClose" aria-label="Close">×</button>
+  <h2>About the replay</h2>
+  <p id="aboutText">Loading data…</p>
+  <p><b>How to read it:</b> yellow LVB trams and buses and white S-Bahn
+     Mitteldeutschland trains move between their scheduled stop times,
+     following OpenStreetMap track and road geometry. Exact passing
+     points are interpolated, and S-Bahn trains in the City Tunnel are
+     shown only as a number pill with an “in City Tunnel” tag.</p>
+  <p><b>Data:</b> DELFI e.V. timetable via gtfs.de (CC BY 4.0) — LVB,
+     Regionalbus Leipzig and S-Bahn Mitteldeutschland. Geometry and map
+     © OpenStreetMap contributors, tiles by OpenFreeMap. Operator names
+     for identification only. Vehicle models are stylised.</p>
+  <p><b>Next:</b> recorded-delay replay from archived realtime data.</p>
 </section>
-<canvas id="rain" style="position:absolute;inset:0;pointer-events:none;display:none;z-index:3"></canvas>
-<div class="panel" id="hint">Drag to pan · scroll/pinch to zoom<br>Two fingers: pinch zoom · twist rotate · drag tilt</div>
 
 <section class="panel" id="card">
   <button class="close" id="cardClose" aria-label="Close">×</button>
-  <h2 id="cardTitle"></h2><p id="cardBody"></p><p id="cardNext"></p>
-  <button class="ctl" id="followBtn" style="margin-top:8px;display:none">Follow vehicle</button>
+  <h2 id="cardTitle"></h2>
+  <p id="cardBody"></p>
+  <p id="cardNext"></p>
+  <button class="ctl" id="followBtn" style="margin-top:8px">Follow vehicle</button>
 </section>
 
 <footer class="panel" id="controls">
   <div id="row">
-    <button class="ctl" id="back">−5m</button>
-    <button class="ctl" id="play">❚❚</button>
-    <button class="ctl" id="fwd">+5m</button>
-    <div><div id="clock">08:00:00</div><div id="date"></div></div>
+    <button class="ctl" id="back" title="Back 5 minutes">−5m</button>
+    <button class="ctl" id="play" title="Play / pause">❚❚</button>
+    <button class="ctl" id="fwd" title="Forward 5 minutes">+5m</button>
+    <button class="ctl" id="nowBtn" title="Jump to the current time in Leipzig">Now</button>
+    <div>
+      <div id="clock">08:00:00</div>
+      <div id="date"></div>
+    </div>
     <div style="flex:1"></div>
-    <label style="font-size:13px;color:#66788c">Speed
-      <select id="speed"><option>1</option><option>2</option><option selected>5</option>
-      <option>10</option><option>30</option><option>60</option><option>120</option></select>×
+    <label style="font-size:13px;color:#66788c"><span class="lbl">Speed</span>
+      <select id="speed">
+        <option>1</option><option>2</option><option selected>5</option>
+        <option>10</option><option>30</option><option>60</option><option>120</option>
+      </select>×
     </label>
   </div>
-  <canvas id="hist" width="880" height="30"></canvas>
+  <canvas id="hist" width="880" height="34"></canvas>
   <input id="slider" type="range" min="0" max="86399" step="1" value="28800" aria-label="Time of day">
   <div class="ticks"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span></div>
 </footer>
 
 <script>
-"use strict";
-const DATA_URL = "data.json";
-const LOD2_BASE = "blocks/";
-const $ = id => document.getElementById(id);
-const ORIGIN = [12.390, 51.3430];
-const MX = 111320 * Math.cos(ORIGIN[1]*Math.PI/180), MY = 110540;
-const toXY = (lon,lat) => [(lon-ORIGIN[0])*MX, (lat-ORIGIN[1])*MY];
+const CAMERAS = {
+  centre:   {center:[12.378,51.3405], zoom:14.6, pitch:55, bearing:-18},
+  hbf:      {center:[12.382,51.3455], zoom:15.4, pitch:58, bearing:12},
+  augustus: {center:[12.380,51.3395], zoom:15.6, pitch:58, bearing:-30},
+  goerdeler:{center:[12.369,51.3420], zoom:15.4, pitch:58, bearing:25},
+  thomas:   {center:[12.3725,51.3395],zoom:15.8, pitch:60, bearing:-45},
+  bayer:    {center:[12.381,51.3315], zoom:15.2, pitch:55, bearing:0},
+  citytunnel:{center:[12.379,51.3380],zoom:15.0, pitch:58, bearing:-8},
+  full:     {center:[12.390,51.3430], zoom:10.9, pitch:0, bearing:0},
+  gruenau:  {center:[12.285,51.3180], zoom:13.6, pitch:52, bearing:-10},
+  plagwitz: {center:[12.330,51.3300], zoom:14.2, pitch:55, bearing:15},
+  gohlis:   {center:[12.365,51.3650], zoom:14.2, pitch:55, bearing:-15},
+  connewitz:{center:[12.385,51.3050], zoom:14.0, pitch:55, bearing:10},
+  paunsdorf:{center:[12.460,51.3450], zoom:13.8, pitch:52, bearing:-20},
+  messe:    {center:[12.405,51.4000], zoom:13.8, pitch:52, bearing:0},
+};
 const TRAM_COLORS = {"1":"#e2001a","2":"#009036","3":"#f39200","4":"#951b81","7":"#009fe3",
   "8":"#e30613","9":"#6f2c91","10":"#00a19a","11":"#8a1538","12":"#f7a600","14":"#005ca9",
   "15":"#c8102e","16":"#007a33","N10":"#222f5b","N17":"#222f5b"};
-const TUNNEL_STOPS = new Set(["Leipzig Hbf (tief)","Leipzig Markt",
-  "Leipzig Wilhelm-Leuschner-Platz","Leipzig Bayerischer Bahnhof"]);
-const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
-  [12.37539,51.3354],[12.3785,51.3323],[12.38147,51.32947]];
-const CAMERAS = {
-  centre:[12.378,51.3405,2600], hbf:[12.382,51.3455,1500],
-  augustus:[12.380,51.3395,1300], thomas:[12.3725,51.3395,1100],
-  full:[12.390,51.3430,15000], gruenau:[12.285,51.3180,4200],
-  plagwitz:[12.330,51.3300,3000], gohlis:[12.365,51.3650,3000],
-  connewitz:[12.385,51.3050,3400], paunsdorf:[12.460,51.3450,4200],
-  messe:[12.405,51.4000,4200],
+const state = {t:28800, playing:true, speed:5, showTram:true, showBus:true, showTrain:true,
+               selected:null, follow:false, data:null, markers:new Map(),
+               bearings:new Map(), vehicles:[],
+               opts:{style:"colour", buildings3d:true, landmarks:true, water:true,
+                     rivers:true, stops:true, rain:false, night:false}};
+const $ = id => document.getElementById(id);
+const OFM = "https://tiles.openfreemap.org/styles/";
+const RASTER = (tiles, attribution, maxzoom = 19) => ({version:8,
+  glyphs:"https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  sources:{base:{type:"raster", tiles, tileSize:256, maxzoom, attribution},
+           // vector source kept for our 3D buildings and water colour on top of the raster map
+           openmaptiles:{type:"vector", url:"https://tiles.openfreemap.org/planet"}},
+  layers:[{id:"base-raster", type:"raster", source:"base"}]});
+// Base maps to compare (Layers > Base map, or ?map=<key> in the URL)
+const BASEMAPS = {
+  liberty:  {label:"OpenFreeMap Liberty", style:OFM + "liberty"},
+  bright:   {label:"OpenFreeMap Bright", style:OFM + "bright"},
+  positron: {label:"OpenFreeMap Positron (light grey)", style:OFM + "positron"},
+  fiord:    {label:"OpenFreeMap Fiord (blue-grey)", style:OFM + "fiord"},
+  dark:     {label:"OpenFreeMap Dark", style:OFM + "dark"},
+  osmde:    {label:"OpenStreetMap (German style, raster)", style:RASTER(["https://tile.openstreetmap.de/{z}/{x}/{y}.png"],
+              "© OpenStreetMap contributors")},
+  osm:      {label:"OpenStreetMap (standard, raster)", style:RASTER(["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+              "© OpenStreetMap contributors")},
 };
-const state = {t:28800, playing:true, speed:5, showTram:true, showBus:true,
-  showTrain:true, data:null, selected:null, selectedStop:null, vehicles:[],
-  follow:false, night:false, rain:false};
-const tripById = new Map(), stopIndex = new Map(), segCache = new Map();
-
-/* ---------- renderer / scene ---------- */
-const canvas = $("gl");
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.8));
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xdfe3d2);
-scene.fog = new THREE.Fog(0xdfe3d2, 9000, 26000);
-const camera = new THREE.PerspectiveCamera(50, 1, 10, 60000);
-scene.add(new THREE.AmbientLight(0xffffff, 0.82));
-const sun = new THREE.DirectionalLight(0xffffff, 0.65);
-sun.position.set(-0.6,-1,1.4); scene.add(sun);
-
-// ground
-{
-  const g = new THREE.Mesh(new THREE.PlaneGeometry(34000, 26000),
-    new THREE.MeshLambertMaterial({color:0xd7dcc4}));
-  g.rotation.x = 0; scene.add(g); // XY plane, z up via camera up
-}
-camera.up.set(0,0,1);
-
-// camera rig: target XY, distance, bearing, pitch (deg from horizontal)
-const rig = {tx:0, ty:0, dist:2600, bearing:-18, pitch:52,
-             gtx:0, gty:0, gdist:2600, gbearing:-18, gpitch:52,
-             vx:0, vy:0};
-function setCamera(name){
-  const [lon,lat,d] = CAMERAS[name];
-  const [x,y] = toXY(lon,lat);
-  rig.gtx=x; rig.gty=y; rig.gdist=d; rig.gpitch = name==="full"?42:52;
-}
-setCamera("centre");
-Object.assign(rig,{tx:rig.gtx,ty:rig.gty,dist:rig.gdist,pitch:rig.gpitch});
-function updateCamera(dt){
-  if (!pointers.size && (Math.abs(rig.vx)>2 || Math.abs(rig.vy)>2)){
-    rig.gtx += rig.vx*dt; rig.gty += rig.vy*dt;
-    const f = Math.pow(0.12, dt); rig.vx*=f; rig.vy*=f;
-  }
-  const k = 1 - Math.pow(0.0006, dt); // smooth damping
-  for (const [a,b] of [["tx","gtx"],["ty","gty"],["dist","gdist"],
-                       ["bearing","gbearing"],["pitch","gpitch"]])
-    rig[a] += (rig[b]-rig[a]) * k;
-  const br = rig.bearing*Math.PI/180, pr = rig.pitch*Math.PI/180;
-  camera.position.set(
-    rig.tx - Math.sin(br)*Math.cos(pr)*rig.dist,
-    rig.ty - Math.cos(br)*Math.cos(pr)*rig.dist,
-    Math.sin(pr)*rig.dist);
-  camera.lookAt(rig.tx, rig.ty, 0);
-}
-function resize(){
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth/innerHeight;
-  camera.updateProjectionMatrix();
-}
-addEventListener("resize", resize); resize();
-
-/* ---------- pointer controls ---------- */
-const pointers = new Map();
-let lastPinch = 0, lastAngle = null, downAt = null, moved = 0, grab = null;
-canvas.addEventListener("pointerdown", e => {
-  canvas.setPointerCapture(e.pointerId);
-  pointers.set(e.pointerId, {x:e.clientX, y:e.clientY, btn:e.button});
-  downAt = {x:e.clientX, y:e.clientY, t:performance.now()}; moved = 0;
-  rig.vx = 0; rig.vy = 0;
-  grab = (e.button===0 && pointers.size===1) ? groundAt(e.clientX,e.clientY) : null;
-});
-canvas.addEventListener("pointermove", e => {
-  const p = pointers.get(e.pointerId);
-  if (!p) return;
-  const dx = e.clientX-p.x, dy = e.clientY-p.y;
-  moved += Math.abs(dx)+Math.abs(dy);
-  p.x = e.clientX; p.y = e.clientY;
-  if (pointers.size === 2){
-    const [a,b] = [...pointers.values()];
-    const d = Math.hypot(a.x-b.x, a.y-b.y);
-    if (lastPinch) zoomAt((a.x+b.x)/2, (a.y+b.y)/2, lastPinch/d);
-    lastPinch = d;
-    const ang = Math.atan2(b.y-a.y, b.x-a.x)*180/Math.PI;
-    if (lastAngle !== null){
-      let da = ang-lastAngle;
-      if (da>180) da-=360; if (da<-180) da+=360;
-      rig.gbearing -= da; rig.bearing -= da;
-    }
-    lastAngle = ang;
-    rig.gpitch = clamp(rig.gpitch + dy*0.18, 18, 80);
-    return;
-  }
-  if (p.btn === 2 || e.shiftKey){
-    rig.gbearing -= dx*0.35;
-    rig.gpitch = clamp(rig.gpitch + dy*0.3, 18, 80);
-  } else if (grab){
-    const now = groundAt(e.clientX, e.clientY);
-    if (now){
-      const mx = grab[0]-now[0], my = grab[1]-now[1];
-      rig.gtx += mx; rig.gty += my;
-      rig.tx += mx; rig.ty += my;   // 1:1 finger tracking, no lag
-      rig.vx = rig.vx*0.55 + mx*26; rig.vy = rig.vy*0.55 + my*26;
-    }
-  }
-});
-const endPointer = e => {
-  pointers.delete(e.pointerId); lastPinch = 0; lastAngle = null;
-  if (downAt && moved < 6 && performance.now()-downAt.t < 400)
-    handleClick(e.clientX, e.clientY);
-  downAt = null;
-};
-canvas.addEventListener("pointerup", endPointer);
-canvas.addEventListener("pointercancel", e => pointers.delete(e.pointerId));
-canvas.addEventListener("contextmenu", e => e.preventDefault());
-canvas.addEventListener("dblclick", e => {
-  zoomAt(e.clientX, e.clientY, e.shiftKey ? 1.9 : 0.52);
-});
-canvas.addEventListener("wheel", e => {
-  e.preventDefault();
-  const f = Math.exp(e.deltaY*0.0011);
-  zoomAt(e.clientX, e.clientY, f);
-}, {passive:false});
-function groundAt(cx, cy){
-  const v = new THREE.Vector3((cx/innerWidth)*2-1, -(cy/innerHeight)*2+1, 0.5)
-    .unproject(camera);
-  const dir = v.sub(camera.position).normalize();
-  if (Math.abs(dir.z) < 1e-5) return null;
-  const t = -camera.position.z/dir.z;
-  return [camera.position.x+dir.x*t, camera.position.y+dir.y*t];
-}
-function zoomAt(cx, cy, f){
-  const before = groundAt(cx, cy);
-  rig.gdist = clamp(rig.gdist*f, 110, 24000);
-  if (before){
-    // keep the ground point under the cursor roughly fixed
-    rig.gtx += (before[0]-rig.gtx)*(1-f)*0.85;
-    rig.gty += (before[1]-rig.gty)*(1-f)*0.85;
-  }
-}
-const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
-
-/* ---------- data helpers (same model as v1) ---------- */
-function routeOf(trip){ return state.data.routes[trip.route]; }
-function modeName(t){ return t===0?"Tram":t===2?"S-Bahn":"Bus"; }
-function colorOf(trip){
-  const r = routeOf(trip);
-  if (r.type===0) return TRAM_COLORS[r.name] || "#d92323";
-  if (r.type===2) return "#007a33";
-  return "#38618c";
-}
-function distM(a,b){
-  return Math.hypot((b[0]-a[0])*MX, (b[1]-a[1])*MY);
-}
-function bearingOf(a,b){
-  return (Math.atan2((b[0]-a[0])*MX, (b[1]-a[1])*MY)*180/Math.PI + 360) % 360;
-}
-function segmentFor(cur, nxt){
-  const key = `${cur[2].toFixed(5)},${cur[3].toFixed(5)}>${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}`;
-  let seg = segCache.get(key);
-  if (seg) return seg;
-  let pts;
-  if (TUNNEL_STOPS.has(cur[4]) && TUNNEL_STOPS.has(nxt[4])){
-    const order = ["Leipzig Hbf (tief)","Leipzig Markt",
-      "Leipzig Wilhelm-Leuschner-Platz","Leipzig Bayerischer Bahnhof"];
-    const i = order.indexOf(cur[4]), j = order.indexOf(nxt[4]);
-    pts = TUNNEL_LINE.slice(Math.min(i,j), Math.max(i,j)+2);
-    if (i > j) pts = [...pts].reverse();
-  } else {
-    const revKey = `${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}>${cur[2].toFixed(5)},${cur[3].toFixed(5)}`;
-    const fwd = state.data.segments?.[key];
-    const rev = !fwd && state.data.segments?.[revKey];
-    pts = fwd || (rev ? [...rev].reverse() : [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
-  }
-  const cum = [0];
-  for (let i=1;i<pts.length;i++) cum.push(cum[i-1]+distM(pts[i-1],pts[i]));
-  seg = {pts, cum, total: cum[cum.length-1]||1};
-  segCache.set(key, seg);
-  return seg;
-}
-function rawPoint(seg, d){
-  d = clamp(d, 0, seg.total);
-  let i = 1;
-  while (i < seg.cum.length-1 && seg.cum[i] < d) i++;
-  const span = seg.cum[i]-seg.cum[i-1] || 1;
-  const f = clamp((d-seg.cum[i-1])/span, 0, 1);
-  const a = seg.pts[i-1], b = seg.pts[i];
-  return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
-}
-function pointAtDist(seg, d, lateral=0){
-  const p = rawPoint(seg,d);
-  const bearing = bearingOf(rawPoint(seg,d-14), rawPoint(seg,d+14));
-  if (!lateral) return {lon:p[0], lat:p[1], bearing};
-  const rad = (bearing+90)*Math.PI/180;
-  return {lon:p[0]+Math.sin(rad)*lateral/MX, lat:p[1]+Math.cos(rad)*lateral/MY, bearing};
-}
-const ease = x => x*x*(3-2*x);
-function positionAt(trip, t){
-  const st = trip.stops;
-  if (t < st[0][1] || t > st[st.length-1][0]) return null;
-  const type = routeOf(trip).type;
-  const lateral = type===3 ? 2.6 : 0;
-  let lo=0, hi=st.length-1;
-  while (lo < hi){ const mid=(lo+hi)>>1; if (st[mid][1]<=t) lo=mid+1; else hi=mid; }
-  const i = Math.max(0, lo-1), cur = st[i], nxt = st[i+1];
-  const tunnel = type===2 && TUNNEL_STOPS.has(cur[4]) && (!nxt || TUNNEL_STOPS.has(nxt[4]));
-  if (t <= cur[1] || i === st.length-1){
-    const seg = nxt ? segmentFor(cur,nxt) : segmentFor(st[i-1],cur);
-    const dist = nxt ? 0 : seg.total;
-    return {...pointAtDist(seg,dist,lateral), seg, dist, lateral, tunnel,
-            atStop:cur[4], next:nxt?.[4], nextArr:nxt?.[0]};
-  }
-  const seg = segmentFor(cur,nxt), span = nxt[0]-cur[1];
-  const dist = (span>0 ? ease(clamp((t-cur[1])/span,0,1)) : 1) * seg.total;
-  return {...pointAtDist(seg,dist,lateral), seg, dist, lateral, tunnel,
-          atStop:null, next:nxt[4], nextArr:nxt[0]};
-}
-function fmt(t){
-  t = ((t%86400)+86400)%86400;
-  return [t/3600, t%3600/60, t%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
-}
-
-/* ---------- baked city: lines, stops, boundary ---------- */
-function lineMesh(polylines, color, opacity=1, z=1.2){
-  const pos = [];
-  for (const pts of polylines)
-    for (let i=1;i<pts.length;i++){
-      const a = toXY(pts[i-1][0],pts[i-1][1]), b = toXY(pts[i][0],pts[i][1]);
-      pos.push(a[0],a[1],z, b[0],b[1],z);
-    }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
-  return new THREE.LineSegments(geo, new THREE.LineBasicMaterial(
-    {color, transparent:opacity<1, opacity}));
-}
-const layerGroups = {};
-async function buildStreets(){
-  try{
-    const d = await (await fetch("streets.json")).json();
-    const g = new THREE.Group();
-    g.add(lineMesh(d.minor, 0xffffff, 0.75, 0.7));
-    g.add(lineMesh(d.major, 0xf2c14e, 0.95, 0.9));
-    
-    // water polygons triangulated
-    const pos = [];
-    for (const poly of d.waterPolys){
-      const pts = poly.map(p=>{const [x,y]=toXY(p[0],p[1]);return new THREE.Vector2(x,y);});
-      if (pts.length>2 && pts[0].equals(pts[pts.length-1])) pts.pop();
-      let faces = [];
-      try{ faces = THREE.ShapeUtils.triangulateShape(pts, []); }catch(e){}
-      for (const f of faces) for (const i of f) pos.push(pts[i].x, pts[i].y, 0.6);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
-    
-    scene.add(g); layerGroups.streets = g;
-  }catch(e){ console.warn("streets", e); }
-}
-function buildNetwork(){
-  const tramSegs = [], seen = new Set();
-  for (const trip of state.data.trips){
-    const r = routeOf(trip);
-    for (const s of trip.stops){
-      let e = stopIndex.get(s[4]);
-      if (!e){ e = {name:s[4], lon:s[2], lat:s[3], lines:new Map(), deps:[]};
-               stopIndex.set(s[4], e); }
-      e.lines.set(r.type+":"+r.name, {type:r.type, name:r.name, color:colorOf(trip)});
-      e.deps.push({t:s[1], line:r.name, type:r.type, headsign:trip.headsign});
-    }
-    if (r.type !== 0) continue;
-    for (let i=0;i<trip.stops.length-1;i++){
-      const a=trip.stops[i], b=trip.stops[i+1];
-      const key=[a[4],b[4]].sort().join("|");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      tramSegs.push(segmentFor(a,b).pts);
-    }
-  }
-  for (const e of stopIndex.values()) e.deps.sort((a,b)=>a.t-b.t);
-  layerGroups.network = new THREE.Group();
-  layerGroups.network.add(lineMesh(tramSegs, 0xd96a76, 0.5, 1.4));
-  layerGroups.network.add(lineMesh([TUNNEL_LINE], 0x4d9a6a, 0.6, 1.6));
-  scene.add(layerGroups.network);
-  if (state.data.meta.boundary)
-    scene.add(lineMesh([state.data.meta.boundary], 0x7c3aed, 0.8, 1.0));
-  // stops as GPU points
-  const pos = [], col = [];
-  const cTram=new THREE.Color(0xc8102e), cBus=new THREE.Color(0x38618c),
-        cSb=new THREE.Color(0x007a33);
-  for (const e of stopIndex.values()){
-    const [x,y] = toXY(e.lon,e.lat);
-    pos.push(x,y,2);
-    const modes = new Set([...e.lines.values()].map(l=>l.type));
-    const c = modes.has(0)?cTram:modes.has(2)?cSb:cBus;
-    col.push(c.r,c.g,c.b);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos,3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(col,3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial(
-    {size:7, sizeAttenuation:false, vertexColors:true}));
-  layerGroups.network.add(pts);
-}
-
+const STYLES = Object.fromEntries(Object.entries(BASEMAPS).map(([k, v]) => [k, v.style]));
+const startMap = BASEMAPS[new URLSearchParams(location.search).get("map")] ? new URLSearchParams(location.search).get("map") : "liberty";
 const LANDMARKS = [
   ["Hauptbahnhof",12.3819,51.3454],["Augustusplatz",12.3805,51.3393],
   ["City-Hochhaus",12.3784,51.3386],["Oper Leipzig",12.3812,51.3403],
   ["Gewandhaus",12.3799,51.3379],["Thomaskirche",12.3726,51.3393],
   ["Nikolaikirche",12.3787,51.3404],["Altes Rathaus · Markt",12.3747,51.3406],
   ["Bayerischer Bahnhof",12.3813,51.3299],["Zoo Leipzig",12.3697,51.3492],
-  ["Völkerschlachtdenkmal",12.4133,51.3122],["Rosental",12.3630,51.3480],
-  ["Clara-Zetkin-Park",12.3550,51.3330],["Red Bull Arena",12.3483,51.3458],
-  ["Neue Messe",12.4050,51.3960],["Auensee",12.3150,51.3720],
-  ["Cospudener See",12.3300,51.2700],["Grünau",12.2850,51.3180],
-  ["Paunsdorf",12.4600,51.3450],
+  ["MDR / Media City",12.3864,51.3206],["Völkerschlachtdenkmal",12.4133,51.3122],
+  ["Rosental",12.3630,51.3480],["Clara-Zetkin-Park",12.3550,51.3330],
+  ["Red Bull Arena",12.3483,51.3458],["Palmengarten",12.3400,51.3370],
+  ["Panometer",12.3878,51.3189],["Neue Messe",12.4050,51.3960],
+  ["Auensee",12.3150,51.3720],["Cospudener See",12.3300,51.2700],
+  ["Grünau",12.2850,51.3180],["Paunsdorf",12.4600,51.3450],
+  ["Engelsdorf",12.4900,51.3350],["Wiederitzsch",12.3750,51.4050],
 ];
-function buildLandmarks(){
-  const g = new THREE.Group();
-  for (const [name,lon,lat] of LANDMARKS){
-    const c=document.createElement("canvas"); c.width=512; c.height=96;
-    const x=c.getContext("2d");
-    x.font="700 44px Inter,system-ui,sans-serif"; x.textAlign="center";
-    x.lineWidth=9; x.strokeStyle="rgba(255,255,255,0.9)";
-    x.strokeText(name,256,44); x.fillStyle="#2b2140"; x.fillText(name,256,44);
-    x.beginPath(); x.arc(256,76,11,0,7); x.fillStyle="#7c3aed"; x.fill();
-    x.lineWidth=4; x.strokeStyle="#fff"; x.stroke();
-    const s=new THREE.Sprite(new THREE.SpriteMaterial(
-      {map:new THREE.CanvasTexture(c), depthTest:false, transparent:true}));
-    const [px,py]=toXY(lon,lat);
-    s.position.set(px,py,60); s.scale.set(420,79,1); s.renderOrder=15; s.userData.landmark=true;
-    g.add(s);
-  }
-  scene.add(g); layerGroups.landmarks=g;
-}
-async function buildStreetLabels(){
-  try{
-    const labels = await (await fetch("labels.json")).json();
-    const g = new THREE.Group();
-    for (const l of labels){
-      const c=document.createElement("canvas"); c.width=640; c.height=80;
-      const x=c.getContext("2d");
-      x.font="600 46px Inter,system-ui,sans-serif"; x.textAlign="center";
-      x.lineWidth=10; x.strokeStyle="rgba(255,255,255,0.85)";
-      x.strokeText(l.name,320,54); x.fillStyle="#5a5348"; x.fillText(l.name,320,54);
-      const tex=new THREE.CanvasTexture(c);
-      tex.anisotropy=4;
-      const w=Math.max(220, l.name.length*26);
-      const m=new THREE.Mesh(new THREE.PlaneGeometry(w,w*0.125),
-        new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));
-      const [px,py]=toXY(l.lon,l.lat);
-      let ang=l.angle;
-      if (ang>90) ang-=180; if (ang<-90) ang+=180;
-      m.position.set(px,py,3); m.rotation.z=ang*Math.PI/180; m.renderOrder=4;
-      g.add(m);
-    }
-    scene.add(g); layerGroups.streetLabels=g;
-  }catch(e){ console.warn("labels",e); }
-}
-/* ---------- OpenStreetMap ground tiles ---------- */
-const aerial = {tiles:new Map(), on:true, lastCheck:0};
-const texLoader = new THREE.TextureLoader();
-texLoader.setCrossOrigin("anonymous");
-function lonLatToTile(lon,lat,z){
-  const n=2**z;
-  return [Math.floor((lon+180)/360*n),
-          Math.floor((1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n)];
-}
-function tileBoundsLonLat(x,y,z){
-  const n=2**z;
-  const lonW=x/n*360-180, lonE=(x+1)/n*360-180;
-  const latN=Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
-  const latS=Math.atan(Math.sinh(Math.PI*(1-2*(y+1)/n)))*180/Math.PI;
-  return [lonW,latS,lonE,latN];
-}
-function updateAerial(now){
-  if (!aerial.on || now-aerial.lastCheck<500) return;
-  aerial.lastCheck=now;
-  const z = rig.dist>9000?13 : rig.dist>4200?14 : rig.dist>1900?15 : rig.dist>800?16 : rig.dist>350?17 : 18;
-  const lon=ORIGIN[0]+rig.tx/MX, lat=ORIGIN[1]+rig.ty/MY;
-  const [cx,cy]=lonLatToTile(lon,lat,z);
-  const span = rig.dist>4200?2:2;
-  const wanted=new Set();
-  for (let x=cx-span;x<=cx+span;x++) for (let y=cy-span;y<=cy+span;y++){
-    const key=z+"/"+x+"/"+y; wanted.add(key);
-    if (aerial.tiles.has(key)) continue;
-    const [lonW,latS,lonE,latN]=tileBoundsLonLat(x,y,z);
-    const [x0,y0]=toXY(lonW,latS), [x1,y1]=toXY(lonE,latN);
-    const mat=new THREE.MeshBasicMaterial({color:0xd7dcc4,transparent:true,opacity:0.88});
-    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(x1-x0,y1-y0),mat);
-    mesh.position.set((x0+x1)/2,(y0+y1)/2,0.25);
-    scene.add(mesh); aerial.tiles.set(key,mesh);
-    texLoader.load(
-      `https://tile.openstreetmap.de/${z}/${x}/${y}.png`,
-      tex=>{ tex.anisotropy=4; mat.map=tex; mat.color.set(0xf2efe9); mat.needsUpdate=true; },
-      undefined, ()=>{});
-  }
-  for (const [key,mesh] of aerial.tiles)
-    if (!wanted.has(key)){
-      scene.remove(mesh); mesh.geometry.dispose();
-      mesh.material.map?.dispose(); mesh.material.dispose();
-      aerial.tiles.delete(key);
-    }
-}
-/* ---------- buildings: LoD2 tiles, single colour ---------- */
-const lod2 = {tiles:new Map(), loading:new Set(), decoder:null};
-const buildingMat = new THREE.ShaderMaterial({
-  uniforms:{uNight:{value:0}},
-  vertexShader:`attribute vec3 aNormal; attribute float aRoof;
-    varying vec3 vN; varying float vRoof; varying float vZ;
-    void main(){ vN=aNormal; vRoof=aRoof; vZ=position.z;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader:`precision highp float;
-    varying vec3 vN; varying float vRoof; varying float vZ; uniform float uNight;
-    void main(){ vec3 n=normalize(vN); if(n.z<0.0)n=-n;
-      float d=0.72+0.28*max(0.0,dot(n,normalize(vec3(-0.45,0.55,0.72))));
-      float ao=0.82+0.18*clamp(vZ/22.0,0.0,1.0);
-      vec3 roofC=vec3(0.93,0.89,0.82);
-      vec3 wallC=vec3(0.72,0.66,0.56)*(0.72+0.38*d);
-      vec3 col=mix(wallC,roofC,vRoof);
-      col=mix(col,col*vec3(0.30,0.36,0.55),uNight);
-      gl_FragColor=vec4(col,1.0); }`,
+const TUNNEL_STOPS = new Set(["Leipzig Hbf (tief)","Leipzig Markt",
+  "Leipzig Wilhelm-Leuschner-Platz","Leipzig Bayerischer Bahnhof"]);
+const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
+  [12.37539,51.3354],[12.3785,51.3323],[12.38147,51.32947]];
+
+const map = new maplibregl.Map({
+  container:"map",
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
+  style:STYLES[startMap],
+  ...CAMERAS.centre,
+  attributionControl:{compact:true}, fadeDuration:0,
 });
-function utm33ToLonLat(e,n){
-  const a=6378137,f=1/298.257222101,k0=0.9996,lon0=15*Math.PI/180;
-  const e2=f*(2-f),ep2=e2/(1-e2),x=(e-500000)/k0,m=n/k0;
-  const mu=m/(a*(1-e2/4-3*e2*e2/64-5*e2*e2*e2/256));
-  const e1=(1-Math.sqrt(1-e2))/(1+Math.sqrt(1-e2));
-  const fp=mu+(3*e1/2-27*e1**3/32)*Math.sin(2*mu)+(21*e1*e1/16-55*e1**4/32)*Math.sin(4*mu)
-          +(151*e1**3/96)*Math.sin(6*mu);
-  const sf=Math.sin(fp),cf=Math.cos(fp),tf=Math.tan(fp);
-  const nu=a/Math.sqrt(1-e2*sf*sf),rho=a*(1-e2)/Math.pow(1-e2*sf*sf,1.5);
-  const t2=tf*tf,c=ep2*cf*cf,d=x/nu;
-  const lat=fp-(nu*tf/rho)*(d*d/2-(5+3*t2+10*c-4*c*c-9*ep2)*d**4/24
-            +(61+90*t2+298*c+45*t2*t2-252*ep2-3*c*c)*d**6/720);
-  const lon=lon0+(d-(1+2*t2+c)*d**3/6+(5-2*c+28*t2-8*c*c+8*ep2+24*t2*t2)*d**5/120)/cf;
-  return [lon*180/Math.PI, lat*180/Math.PI];
-}
-function lonLatToUtm33(lon,lat){
-  const a=6378137,f=1/298.257222101,k0=0.9996,e2=f*(2-f),ep2=e2/(1-e2);
-  const phi=lat*Math.PI/180,lam=(lon-15)*Math.PI/180;
-  const sf=Math.sin(phi),cf=Math.cos(phi),tf=Math.tan(phi);
-  const nu=a/Math.sqrt(1-e2*sf*sf);
-  const m=a*((1-e2/4-3*e2*e2/64-5*e2**3/256)*phi
-        -(3*e2/8+3*e2*e2/32+45*e2**3/1024)*Math.sin(2*phi)
-        +(15*e2*e2/256+45*e2**3/1024)*Math.sin(4*phi)
-        -(35*e2**3/3072)*Math.sin(6*phi));
-  const t2=tf*tf,c=ep2*cf*cf,A=lam*cf;
-  return [500000+k0*nu*(A+(1-t2+c)*A**3/6+(5-18*t2+t2*t2+72*c-58*ep2)*A**5/120),
-          k0*(m+nu*tf*(A*A/2+(5-t2+9*c+4*c*c)*A**4/24
-            +(61-58*t2+t2*t2+600*c-330*ep2)*A**6/720))];
-}
-async function loadTile(tx,ty){
-  const key = tx+"_"+ty;
-  if (lod2.tiles.has(key) || lod2.loading.has(key)) return;
-  lod2.loading.add(key);
-  try{
-    if (!lod2.decoder){
-      const mod = await import("https://unpkg.com/meshoptimizer@1.3.0/meshopt_decoder.mjs");
-      lod2.decoder = mod.MeshoptDecoder; await lod2.decoder.ready;
-    }
-    const res = await fetch(LOD2_BASE+key+".b64");
-    if (!res.ok) return;
-    const bin = Uint8Array.from(atob(await res.text()), c=>c.charCodeAt(0));
-    const dv = new DataView(bin.buffer);
-    const nv=dv.getUint32(4,true), ni=dv.getUint32(8,true);
-    const oE=dv.getFloat64(12,true), oN=dv.getFloat64(20,true);
-    const eV=dv.getUint32(32,true), eI=dv.getUint32(36,true);
-    const verts=new Uint8Array(nv*12), idxB=new Uint8Array(ni*4);
-    lod2.decoder.decodeVertexBuffer(verts,nv,12,bin.subarray(40,40+eV));
-    lod2.decoder.decodeIndexBuffer(idxB,ni,4,bin.subarray(40+eV,40+eV+eI));
-    const vdv=new DataView(verts.buffer);
-    const pos=new Float32Array(nv*3), nor=new Float32Array(nv*3), roof=new Float32Array(nv);
-    for (let i=0;i<nv;i++){
-      const e=oE+vdv.getInt16(i*12,true)/10, n=oN+vdv.getInt16(i*12+2,true)/10;
-      const z=90+vdv.getInt16(i*12+4,true)/10;
-      const [lon,lat]=utm33ToLonLat(e,n), [x,y]=toXY(lon,lat);
-      pos[i*3]=x; pos[i*3+1]=y; pos[i*3+2]=Math.max(0,z-110);
-      nor[i*3]=vdv.getInt8(i*12+7)/127; nor[i*3+1]=vdv.getInt8(i*12+8)/127;
-      nor[i*3+2]=vdv.getInt8(i*12+9)/127;
-      roof[i]=verts[i*12+6]<5?1:0;
-    }
-    const geo=new THREE.BufferGeometry();
-    geo.setAttribute("position",new THREE.BufferAttribute(pos,3));
-    geo.setAttribute("aNormal",new THREE.BufferAttribute(nor,3));
-    geo.setAttribute("aRoof",new THREE.BufferAttribute(roof,1));
-    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idxB.buffer),1));
-    const mesh=new THREE.Mesh(geo,buildingMat);
-    mesh.frustumCulled=false;
-    scene.add(mesh); lod2.tiles.set(key,mesh);
-  }catch(err){ console.warn("tile",key,err); }
-  finally{ lod2.loading.delete(key); }
-}
-let lastTileCheck = 0;
-function updateTiles(now){
-  if (now-lastTileCheck < 700 || rig.dist > 9000 || layerGroups.buildingsOff) return;
-  lastTileCheck = now;
-  const lon = ORIGIN[0]+rig.tx/MX, lat = ORIGIN[1]+rig.ty/MY;
-  const [cE,cN] = lonLatToUtm33(lon,lat);
-  const r = rig.dist*1.5;
-  const wanted = new Set();
-  for (let tx=Math.floor((cE-r)/2000); tx<=Math.floor((cE+r)/2000); tx++)
-    for (let ty=Math.floor((cN-r)/2000); ty<=Math.floor((cN+r)/2000); ty++)
-      wanted.add(tx+"_"+ty);
-  // tiles stay cached once loaded (no pop-in/twitch when panning back)
-  let budget=16;
-  for (const key of wanted){
-    if (budget--<=0) break;
-    const [tx,ty]=key.split("_").map(Number);
-    loadTile(tx,ty);
+// Compass like Google Maps: the needle turns with the map; tap to face north again
+class CompassControl {
+  onAdd(map){
+    this.map = map;
+    const box = document.createElement("div");
+    box.className = "maplibregl-ctrl maplibregl-ctrl-group compass-ctrl";
+    box.innerHTML = `<button type="button" title="Point north" aria-label="Point north">
+      <svg viewBox="0 0 40 40" width="30" height="30"><g class="needle">
+        <polygon points="20,5 25.5,20 14.5,20" fill="#e53935"/>
+        <polygon points="20,35 25.5,20 14.5,20" fill="#b0b8c1"/>
+        <circle cx="20" cy="20" r="2.2" fill="#fff" stroke="#6b7682" stroke-width="1"/>
+        <text x="20" y="4.6" text-anchor="middle" font-size="6.5" font-weight="800" fill="#e53935" font-family="system-ui,sans-serif">N</text>
+      </g></svg></button>`;
+    this.needle = box.querySelector(".needle");
+    box.querySelector("button").onclick = () => map.easeTo({bearing:0, duration:500});
+    this.update = () => this.needle.setAttribute("transform", `rotate(${-map.getBearing()} 20 20)`);
+    map.on("rotate", this.update); this.update();
+    return (this.box = box);
   }
+  onRemove(){ this.map.off("rotate", this.update); this.box.remove(); }
 }
+map.addControl(new CompassControl(), "bottom-right");
+map.addControl(new maplibregl.NavigationControl({visualizePitch:true, showCompass:false}), "bottom-right");
+// your location: blue dot + button that brings you back to it, like Google Maps
+const geolocate = new maplibregl.GeolocateControl({
+  positionOptions:{enableHighAccuracy:true}, trackUserLocation:true, showUserHeading:true,
+  showAccuracyCircle:true, fitBoundsOptions:{maxZoom:16.5}});
+map.addControl(geolocate, "bottom-right");
 
-/* ---------- vehicles: instanced parts + sprite badges ---------- */
-const PARTS = {
-  tramBody:{size:[9.6,2.4,2.5],z:1.75,color:0xffd200,cap:420},
-  tramWin:{size:[9.0,2.46,0.95],z:2.35,color:0x1c2733,cap:420},
-  tramRoof:{size:[9.2,2.1,0.35],z:3.15,color:0xb9bec4,cap:420},
-  busBody:{size:[12,2.55,2.3],z:1.65,color:0xffd200,cap:220},
-  busWin:{size:[11.2,2.61,0.95],z:2.25,color:0x1c2733,cap:220},
-  busRoof:{size:[11.4,2.3,0.3],z:2.95,color:0xe8e8e8,cap:220},
-  sbBody:{size:[25,2.9,3.1],z:2.15,color:0xf4f6f7,cap:60},
-  sbWin:{size:[23.5,2.96,1.0],z:2.85,color:0x1c2733,cap:60},
-  sbStripe:{size:[25.02,2.94,0.55],z:1.55,color:0x009036,cap:60},
-  sbRoof:{size:[24,2.5,0.4],z:3.85,color:0x9aa1a8,cap:60},
-};
-const pools = {};
-for (const [name,p] of Object.entries(PARTS)){
-  const geo = new THREE.BoxGeometry(p.size[0],p.size[1],p.size[2]);
-  geo.translate(0,0,p.z);
-  const mesh = new THREE.InstancedMesh(geo,
-    new THREE.MeshLambertMaterial({color:p.color}), p.cap);
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.frustumCulled = false; mesh.count = 0;
-  scene.add(mesh); pools[name] = mesh;
+/* ---------- 3D vehicle models (Three.js instanced boxes) ---------- */
+// Stylised low-poly models, dimensions in metres, forward = +X, up = +Z.
+// Clean low-poly models: each car is ONE solid with rounded ends, painted bands
+// (skirt, body, window band, roof), individual windows with pillars, doors and a
+// chamfered roof edge. Metres, forward = +X, left = +Y, up = +Z.
+const C = {yellow:[1,0.80,0], glass:[0.10,0.14,0.19], skirt:[0.17,0.19,0.22], roof:[0.80,0.82,0.84],
+           white:[0.96,0.97,0.975], green:[0,0.56,0.21], sbRoof:[0.62,0.66,0.69], grey:[0.25,0.27,0.3],
+           door:[0.30,0.33,0.37], mask:[0.09,0.1,0.12], display:[0.95,0.62,0.1]};
+function outline(L, W, rF, rB, breaks = [], n = 7){
+  const hx = L/2, hy = W/2, pts = [];
+  rF = Math.min(rF, hy - 0.01); rB = Math.min(rB, hy - 0.01);
+  const xs = breaks.filter(x => x > -hx + rB + 0.02 && x < hx - rF - 0.02);
+  const arc = (cx, cy, r, a0, a1) => { for (let k = 0; k <= n; k++){ const a = a0 + (a1 - a0)*k/n; pts.push([cx + r*Math.cos(a), cy + r*Math.sin(a)]); } };
+  arc(hx - rF, -hy + rF, rF, -Math.PI/2, 0); arc(hx - rF, hy - rF, rF, 0, Math.PI/2);
+  for (const x of [...xs].sort((u, v) => v - u)) pts.push([x, hy]);          // left side, front -> back
+  arc(-hx + rB, hy - rB, rB, Math.PI/2, Math.PI); arc(-hx + rB, -hy + rB, rB, Math.PI, 1.5*Math.PI);
+  for (const x of [...xs].sort((u, v) => u - v)) pts.push([x, -hy]);         // right side, back -> front
+  return pts;
 }
-const badgeTex = new Map(), badgePool = [];
-function badgeTexture(name,color){
-  const key = name+color;
-  if (badgeTex.has(key)) return badgeTex.get(key);
-  const c = document.createElement("canvas"); c.width=128; c.height=128;
-  const x = c.getContext("2d");
-  x.beginPath(); x.arc(64,64,52,0,7); x.fillStyle=color; x.fill();
-  x.lineWidth=7; x.strokeStyle="#fff"; x.stroke();
-  x.fillStyle="#fff"; x.font="800 52px Inter,system-ui,sans-serif";
-  x.textAlign="center"; x.textBaseline="middle"; x.fillText(name,64,67);
-  const tex = new THREE.CanvasTexture(c);
-  badgeTex.set(key,tex); return tex;
-}
-function getBadge(i){
-  if (!badgePool[i]){
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({depthTest:false}));
-    s.renderOrder = 20; scene.add(s); badgePool[i] = s;
-  }
-  return badgePool[i];
-}
-const smoothBearing = new Map();
-const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(),
-      _e=new THREE.Euler(), _v=new THREE.Vector3(), _s=new THREE.Vector3();
-function renderVehicles(){
-  const counts = {}; for (const n in pools) counts[n]=0;
-  const scale = clamp(rig.dist/1100, 1.35, 3.4);
-  const put = (part, veh, off) => {
-    if (counts[part] >= PARTS[part].cap) return;
-    const p = pointAtDist(veh.seg, veh.dist+off*scale, veh.lateral);
-    const key = veh.id+":"+off;
-    let b = smoothBearing.get(key);
-    if (b===undefined) b=p.bearing;
-    else b=(b+(((p.bearing-b+540)%360)-180)*0.35+360)%360;
-    smoothBearing.set(key,b);
-    const [x,y]=toXY(p.lon,p.lat);
-    _e.set(0,0,(90-b)*Math.PI/180); _q.setFromEuler(_e);
-    _v.set(x,y,0.3); _s.set(scale,scale,scale);
-    _m4.compose(_v,_q,_s);
-    pools[part].setMatrixAt(counts[part]++, _m4);
-  };
-  let bi = 0;
-  const badgeScale = clamp(rig.dist*0.027, 32, 230);
-  for (const veh of state.vehicles){
-    if (veh.type===0){
-      for (const off of [-10.1,0,10.1]){ put("tramBody",veh,off); put("tramWin",veh,off); put("tramRoof",veh,off); }
-    } else if (veh.type===3){
-      put("busBody",veh,0); put("busWin",veh,0); put("busRoof",veh,0);
-    } else if (!veh.tunnel){
-      for (const off of [-13.2,13.2]){ put("sbBody",veh,off); put("sbWin",veh,off); put("sbStripe",veh,off); put("sbRoof",veh,off); }
-    }
-    if (rig.dist < 9000 || veh.tunnel){
-      const s = getBadge(bi++);
-      const [x,y]=toXY(veh.lon,veh.lat);
-      s.position.set(x,y,badgeScale*0.62);
-      s.scale.set(badgeScale,badgeScale,1);
-      const tex = badgeTexture(veh.name, veh.tunnel?"rgba(0,122,51,0.85)":veh.color);
-      if (s.material.map!==tex){ s.material.map=tex; s.material.needsUpdate=true; }
-      s.visible = true;
-    }
-  }
-  for (let i=bi;i<badgePool.length;i++) badgePool[i].visible=false;
-  for (const [name,pool] of Object.entries(pools)){
-    pool.count=counts[name]; pool.instanceMatrix.needsUpdate=true;
-  }
-}
-
-/* ---------- simulation tick ---------- */
-let lastTs=null, lastVeh=0, frames=0, fpsT=performance.now();
-function tick(ts){
-  requestAnimationFrame(tick);
-  if (lastTs===null) lastTs=ts;
-  const dt=Math.min(0.1,(ts-lastTs)/1000); lastTs=ts;
-  if (state.playing){
-    state.t+=dt*state.speed;
-    if (state.t>=86400) state.t-=86400;
-    $("slider").value=Math.floor(state.t);
-  }
-  $("clock").textContent=fmt(state.t);
-  if (state.data && ts-lastVeh>33){
-    lastVeh=ts;
-    const vehicles=[]; let nT=0,nB=0,nS=0;
-    const viewR = rig.dist*1.5;
-    for (const trip of state.data.trips){
-      const r=routeOf(trip);
-      if (r.type===0&&!state.showTram) continue;
-      if (r.type===3&&!state.showBus) continue;
-      if (r.type===2&&!state.showTrain) continue;
-      const pos=positionAt(trip,state.t);
-      if (!pos) continue;
-      if (r.type===0)nT++; else if(r.type===2)nS++; else nB++;
-      const [x,y]=toXY(pos.lon,pos.lat);
-      if (Math.hypot(x-rig.tx,y-rig.ty)>viewR && state.selected?.id!==trip.id) continue;
-      vehicles.push({id:trip.id,type:r.type,name:r.name,color:colorOf(trip),
-        lon:pos.lon,lat:pos.lat,seg:pos.seg,dist:pos.dist,
-        lateral:pos.lateral,tunnel:pos.tunnel});
-      if (state.selected?.id===trip.id){
-        updateCard(trip,pos);
-        if (state.follow){ const [fx,fy]=toXY(pos.lon,pos.lat); rig.gtx=fx; rig.gty=fy; }
-      }
-    }
-    state.vehicles=vehicles;
-    $("countTram").textContent=nT; $("countBus").textContent=nB;
-    $("countTrain").textContent=nS;
-    renderVehicles();
-  }
-  if (state.rain) drawRain();
-  if (layerGroups.streetLabels)
-    layerGroups.streetLabels.visible = rig.dist < 7500;
-  if (layerGroups.landmarks){
-    const w=clamp(rig.dist*0.17,170,520);
-    for (const s of layerGroups.landmarks.children) s.scale.set(w,w*0.1875,1);
-  }
-  updateCamera(dt);
-  updateTiles(ts);
-  updateAerial(ts);
-  renderer.render(scene,camera);
-  frames++;
-  if (ts-fpsT>2000){ window.__fps=Math.round(frames*1000/(ts-fpsT)); frames=0; fpsT=ts; }
-}
-
-/* ---------- selection ---------- */
-function project(lon,lat,z=0){
-  const [x,y]=toXY(lon,lat);
-  const v=new THREE.Vector3(x,y,z).project(camera);
-  return [(v.x*0.5+0.5)*innerWidth, (-v.y*0.5+0.5)*innerHeight];
-}
-function handleClick(cx,cy){
-  if (state.selected || state.selectedStop){ deselect(); return; }
-  let best=null,bd=42;
-  for (const veh of state.vehicles){
-    const [x,y]=project(veh.lon,veh.lat,30);
-    const d=Math.hypot(x-cx,y-cy);
-    if (d<bd){bd=d;best=veh;}
-  }
-  if (best){ select(tripById.get(best.id)); return; }
-  best=null; bd=38;
-  for (const s of stopIndex.values()){
-    const [x,y]=project(s.lon,s.lat,2);
-    const d=Math.hypot(x-cx,y-cy);
-    if (d<bd){bd=d;best=s;}
-  }
-  if (best) showStop(best.name);
-}
-let routeLine=null;
-function ribbonMesh(coords, widthM, color, z){
-  const pos=[], idx=[];
-  const pts=coords.map(p=>toXY(p[0],p[1]));
-  for (let i=0;i<pts.length;i++){
-    const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)];
-    let dx=b[0]-a[0], dy=b[1]-a[1];
-    const L=Math.hypot(dx,dy)||1; dx/=L; dy/=L;
-    const w=widthM/2;
-    pos.push(pts[i][0]-dy*w, pts[i][1]+dx*w, z, pts[i][0]+dy*w, pts[i][1]-dx*w, z);
-    if (i>0){ const k=(i-1)*2; idx.push(k,k+1,k+2, k+1,k+3,k+2); }
-  }
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-  geo.setIndex(idx);
-  return new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
-}
-function select(trip){
-  if (!trip) return;
-  state.selected=trip; state.selectedStop=null;
-  const coords=[];
-  for (let i=0;i<trip.stops.length-1;i++){
-    const seg=segmentFor(trip.stops[i],trip.stops[i+1]);
-    for (const p of seg.pts){
-      const last=coords[coords.length-1];
-      if (!last||last[0]!==p[0]||last[1]!==p[1]) coords.push(p);
-    }
-  }
-  if (routeLine){ scene.remove(routeLine); }
-  routeLine = new THREE.Group();
-  routeLine.add(ribbonMesh(coords, 11, 0xffffff, 1.6));
-  routeLine.add(ribbonMesh(coords, 6.5, new THREE.Color(colorOf(trip)).getHex(), 2.1));
-  scene.add(routeLine);
-  $("card").style.display="block";
-  $("followBtn").style.display=""; $("followBtn").textContent="Follow vehicle";
-  state.follow=false;
-  const pos=positionAt(trip,state.t);
-  if (pos) updateCard(trip,pos);
-}
-function updateCard(trip,pos){
-  const r=routeOf(trip);
-  $("cardTitle").textContent=`${modeName(r.type)} ${r.name} → ${trip.headsign}`;
-  $("cardBody").textContent=`Scheduled · ${r.agency}`+(pos.tunnel?" · inside City Tunnel":"");
-  $("cardNext").textContent=pos.atStop
-    ?`At ${pos.atStop}`+(pos.next?` · next ${pos.next} ${fmt(pos.nextArr).slice(0,5)}`:"")
-    :`Next stop ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
-}
-function showStop(name){
-  const e=stopIndex.get(name); if(!e) return;
-  state.selectedStop=e; state.selected=null; state.follow=false;
-  $("followBtn").style.display="none";
-  if (routeLine){ scene.remove(routeLine); routeLine=null; }
-  $("card").style.display="block";
-  $("cardTitle").textContent="🚏 "+e.name;
-  $("cardBody").innerHTML=[...e.lines.values()]
-    .sort((a,b)=>a.type-b.type||a.name.localeCompare(b.name,undefined,{numeric:true}))
-    .map(l=>`<span class="linechip" style="background:${l.color}">${l.name}</span>`).join(" ");
-  const next=e.deps.filter(d=>d.t>=state.t).slice(0,5);
-  $("cardNext").innerHTML=next.length
-    ?"<b>Next departures</b> (scheduled)<br>"+next.map(d=>
-      `${fmt(d.t).slice(0,5)} · ${modeName(d.type)} ${d.line} → ${d.headsign}`).join("<br>")
-    :"No more departures today.";
-}
-function deselect(){
-  state.selected=null; state.selectedStop=null;
-  $("card").style.display="none";
-  if (routeLine){ scene.remove(routeLine); routeLine=null; }
-}
-
-/* ---------- UI ---------- */
-function drawHistogram(){
-  if (!state.data) return;
-  const bins=new Array(96).fill(0);
-  for (const trip of state.data.trips){
-    const a=trip.stops[0][1],b=trip.stops[trip.stops.length-1][0];
-    for (let i=Math.max(0,Math.floor(a/900));i<=Math.min(95,Math.floor(b/900));i++) bins[i]++;
-  }
-  const c=$("hist"),ctx=c.getContext("2d"),max=Math.max(...bins),w=c.width/96;
-  ctx.clearRect(0,0,c.width,c.height);
-  bins.forEach((v,i)=>{
-    const h=v/max*(c.height-3);
-    ctx.fillStyle=(i*900<=state.t)?"#1a56db":"#c9d6e8";
-    ctx.fillRect(i*w+0.5,c.height-h,w-1,h);
+function insetOutline(pts, d){
+  if (!d) return pts;
+  return pts.map((p, i) => {
+    const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+    let nx = b[1] - a[1], ny = -(b[0] - a[0]); const l = Math.hypot(nx, ny) || 1;   // outward normal (CCW)
+    return [p[0] - nx/l*d, p[1] - ny/l*d];
   });
 }
-$("play").onclick=()=>{state.playing=!state.playing;$("play").textContent=state.playing?"❚❚":"▶";};
-$("back").onclick=()=>{state.t=Math.max(0,state.t-300);$("slider").value=state.t;drawHistogram();};
-$("fwd").onclick=()=>{state.t=Math.min(86399,state.t+300);$("slider").value=state.t;drawHistogram();};
-$("speed").onchange=e=>state.speed=+e.target.value;
-$("slider").oninput=e=>{state.t=+e.target.value;drawHistogram();};
-$("camera").onchange=e=>setCamera(e.target.value);
-$("cardClose").onclick=deselect;
-$("followBtn").onclick=()=>{
-  state.follow=!state.follow;
-  $("followBtn").textContent=state.follow?"Stop following":"Follow vehicle";
-  if (state.follow) rig.gdist=Math.min(rig.gdist,1400);
-};
-$("layersBtn").onclick=()=>{
-  const a=$("layers"); a.style.display=a.style.display==="block"?"none":"block";
-};
-$("layersClose").onclick=()=>$("layers").style.display="none";
-document.addEventListener("click",e=>{
-  if (!$("layers").contains(e.target) && e.target.id!=="layersBtn")
-    $("layers").style.display="none";
-});
-$("opt3d").onchange=e=>{
-  layerGroups.buildingsOff=!e.target.checked;
-  for (const [key,mesh] of lod2.tiles) mesh.visible=e.target.checked;
-};
-$("optStops").onchange=e=>{ if(layerGroups.network) layerGroups.network.visible=e.target.checked; };
-$("optLandmarks").onchange=e=>{ if(layerGroups.landmarks) layerGroups.landmarks.visible=e.target.checked; };
-$("optAerial").onchange=e=>{
-  aerial.on=e.target.checked;
-  for (const mesh of aerial.tiles.values()) mesh.visible=e.target.checked;
-};
-$("optNight").onchange=e=>{
-  state.night=e.target.checked;
-  buildingMat.uniforms.uNight.value=e.target.checked?1:0;
-  scene.background.set(e.target.checked?0x141c2b:0xdfe3d2);
-  scene.fog.color.set(e.target.checked?0x141c2b:0xdfe3d2);
-};
-$("rainBtn").onclick=()=>{
-  state.rain=!state.rain;
-  $("rain").style.display=state.rain?"block":"none";
-  $("rainBtn").style.background=state.rain?"#dbeafe":"";
-};
-const rainDrops=Array.from({length:320},()=>({x:Math.random(),y:Math.random(),
-  v:0.55+Math.random()*0.5,l:10+Math.random()*14}));
-function drawRain(){
-  const c=$("rain");
-  if (c.width!==innerWidth||c.height!==innerHeight){c.width=innerWidth;c.height=innerHeight;}
-  const ctx=c.getContext("2d");
-  ctx.clearRect(0,0,c.width,c.height);
-  ctx.strokeStyle="rgba(140,185,240,0.8)"; ctx.lineWidth=1.6; ctx.beginPath();
-  for (const d of rainDrops){
-    d.y+=d.v/60; d.x+=0.0009;
-    if (d.y>1){d.y=-0.02;d.x=Math.random();}
-    const x=d.x*c.width,y=d.y*c.height;
-    ctx.moveTo(x,y); ctx.lineTo(x-2.5,y+d.l);
+// bands: [z0, z1, colour, inset0, inset1, noseColour?, rearColour?]
+// paint(x, y, zMid) may override the colour of side faces (windows, pillars, doors)
+function buildCar({L, W, rF, rB, bands, top, noseDepth = 0, rearDepth = 0, breaks = [], paint = null}){
+  const base = outline(L, W, rF, rB, breaks), pos = [], col = [], glass = [];
+  const tri = (P, cc) => { const g = cc === C.glass; for (const q of P){ pos.push(q[0], q[1], q[2]); col.push(...cc); glass.push(g ? 1 : 0); } };
+  for (const [z0, z1, cc, i0, i1, nose, rear] of bands){
+    const A = insetOutline(base, i0), B = insetOutline(base, i1);
+    for (let k = 0; k < base.length; k++){
+      const j = (k + 1) % base.length;
+      const xa = base[k][0], xb = base[j][0], xm = (xa + xb)/2, ym = (base[k][1] + base[j][1])/2;
+      let c2 = cc;
+      if (nose && xa > L/2 - noseDepth && xb > L/2 - noseDepth) c2 = nose;
+      else if (rear && xa < -L/2 + rearDepth && xb < -L/2 + rearDepth) c2 = rear;
+      else if (paint && Math.abs(ym) > W/2 - 0.05) c2 = paint(xm, ym, (z0 + z1)/2) || cc;
+      tri([[A[k][0], A[k][1], z0], [A[j][0], A[j][1], z0], [B[j][0], B[j][1], z1]], c2);
+      tri([[A[k][0], A[k][1], z0], [B[j][0], B[j][1], z1], [B[k][0], B[k][1], z1]], c2);
+    }
   }
-  ctx.stroke();
+  const last = bands[bands.length - 1], T = insetOutline(base, last[4]), zt = last[1];
+  const faces = THREE.ShapeUtils.triangulateShape(T.map(p => new THREE.Vector2(p[0], p[1])), []);
+  for (let [i, j, k] of faces){
+    const cz = (T[j][0]-T[i][0])*(T[k][1]-T[i][1]) - (T[j][1]-T[i][1])*(T[k][0]-T[i][0]);
+    if (cz < 0) [j, k] = [k, j];                       // counter-clockwise from above = normal up
+    tri([[T[i][0], T[i][1], zt], [T[j][0], T[j][1], zt], [T[k][0], T[k][1], zt]], top);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  g.userData.glass = glass;
+  return g;
 }
-$("aboutBtn").onclick=()=>{
-  state.selectedStop=null; state.selected=null;
-  $("card").style.display="block";
-  $("cardTitle").textContent="About v2";
-  $("cardBody").textContent="Single WebGL scene (Amblo-style): baked LoD2 building model, "+
-    "no live basemap tiles, no DOM markers. Same scheduled data as v1.";
-  $("cardNext").textContent="DELFI timetable via gtfs.de (CC BY 4.0), geometry © OpenStreetMap, "+
-    "buildings Stadt Leipzig LoD2 (dl-de/by-2-0). Ground: © OpenStreetMap contributors. Scheduled, not GPS.";
-};
-for (const [id,key] of [["modeTram","showTram"],["modeBus","showBus"],["modeTrain","showTrain"]])
-  $(id).onclick=()=>{state[key]=!state[key];$(id).classList.toggle("off",!state[key]);};
-setInterval(drawHistogram,4000);
-
-(async()=>{
-  const res=await fetch(DATA_URL);
-  state.data=await res.json();
-  if (state.data.stopIndex){
-    const idx=state.data.stopIndex;
-    for (const trip of state.data.trips)
-      trip.stops=trip.stops.map(([arr,dep,i])=>[arr,dep,idx[i][0],idx[i][1],idx[i][2]]);
-    delete state.data.stopIndex;
+// Window layout: panes of ~`win` m with `pillar` gaps filling [from, to], skipping doors.
+function windowSpans(from, to, doors, win = 1.4, pillar = 0.22){
+  const free = []; let x = from;
+  for (const [a, b] of [...doors].sort((u, v) => u[0] - v[0])){
+    if (a - pillar > x) free.push([x, a - pillar]); x = Math.max(x, b + pillar);
   }
-  for (const t of state.data.trips) tripById.set(t.id,t);
-  $("dateBadge").textContent="Scheduled · "+state.data.meta.date_label;
-  $("date").textContent=state.data.meta.date_label;
-  buildNetwork();
-  buildStreets();
-  buildStreetLabels();
-  buildLandmarks();
+  if (to > x) free.push([x, to]);
+  const out = [];
+  for (const [a, b] of free){
+    const n = Math.max(1, Math.round((b - a + pillar)/(win + pillar))), w = (b - a - (n - 1)*pillar)/n;
+    for (let k = 0; k < n; k++) out.push([a + k*(w + pillar), a + k*(w + pillar) + w]);
+  }
+  return out;
+}
+// doors: [x0, x1, side] side = -1 right (kerb), +1 left, 0 both
+function sidePainter({winsL, winsR, doors, body, doorCol, winZ, doorZ}){
+  return (x, y, z) => {
+    for (const [a, b, side] of doors)
+      if (x > a && x < b && (side === 0 || Math.sign(y) === side) && z > doorZ[0] && z < doorZ[1])
+        return z > winZ[0] ? C.glass : doorCol;
+    if (z > winZ[0] && z < winZ[1]) return (y > 0 ? winsL : winsR).some(([a, b]) => x > a && x < b) ? C.glass : body;
+    return null;
+  };
+}
+function vehicle({L, W, rF, rB, bands, top, noseDepth, rearDepth, doors, winFrom, winTo, win, body, doorCol, winZ, doorZ}){
+  // each side gets its own window layout (bus doors are on the kerb side only)
+  const onSide = sgn => doors.filter(d => d[2] === 0 || d[2] === sgn).map(d => [d[0], d[1]]);
+  const winsL = windowSpans(winFrom, winTo, onSide(1), win), winsR = windowSpans(winFrom, winTo, onSide(-1), win);
+  const breaks = [...winsL.flat(), ...winsR.flat(), ...doors.flatMap(d => [d[0], d[1]])];
+  return buildCar({L, W, rF, rB, bands, top, noseDepth, rearDepth, breaks,
+                   paint: sidePainter({winsL, winsR, doors, body, doorCol, winZ, doorZ})});
+}
+// LVB tram: yellow, large windows, double doors on both sides
+const TRAM_BANDS = [[0.28,0.5,C.skirt,0.06,0.06],[0.5,1.0,C.yellow,0,0],[1.0,2.35,C.yellow,0,0,C.glass],
+                    [2.35,2.5,C.yellow,0,0,C.mask],[2.5,2.95,C.yellow,0,0],[2.95,3.2,C.yellow,0,0.28]];
+const tramCar = (front) => vehicle({L:9.4, W:2.3, rF:front ? 1.0 : 0.25, rB:0.25, bands:TRAM_BANDS, top:C.roof,
+  noseDepth:front ? 0.75 : 0, doors: front ? [[1.0,2.3,0],[-3.3,-2.0,0]] : [[-0.65,0.65,0]],
+  winFrom:-4.45, winTo: front ? 3.75 : 4.45, win:1.45, body:C.yellow, doorCol:C.door, winZ:[1.0,2.35], doorZ:[0.5,2.35]});
+// LVB bus: kerb-side doors, big windscreen with destination display, rear window
+const BUS_BANDS  = [[0.25,0.48,C.skirt,0.05,0.05],[0.48,0.95,C.yellow,0,0,C.glass],[0.95,2.3,C.yellow,0,0,C.glass,C.glass],
+                    [2.3,2.62,C.yellow,0,0,C.display],[2.62,2.9,C.yellow,0,0.22]];
+const busBody = () => vehicle({L:12, W:2.55, rF:0.45, rB:0.4, bands:BUS_BANDS, top:C.roof, noseDepth:0.4, rearDepth:0.3,
+  doors:[[4.25,5.4,-1],[-0.55,0.75,-1],[-4.6,-3.4,-1]], winFrom:-5.4, winTo:5.45, win:1.25,
+  body:C.yellow, doorCol:C.door, winZ:[0.95,2.3], doorZ:[0.48,2.3]});
+// S-Bahn Mitteldeutschland (MDV): white body, green lower band and doors, dark front mask
+const SB_BANDS   = [[0.3,0.62,C.skirt,0.06,0.06],[0.62,1.05,C.green,0,0,C.green],[1.05,1.6,C.white,0,0,C.mask],
+                    [1.6,2.6,C.white,0,0,C.glass],[2.6,3.3,C.white,0,0,C.mask],[3.3,3.75,C.white,0,0.38]];
+const sbCar = () => vehicle({L:24.6, W:2.85, rF:1.5, rB:0.3, bands:SB_BANDS, top:C.sbRoof, noseDepth:1.7,
+  doors:[[6.4,7.7,0],[-8.4,-7.1,0]], winFrom:-11.9, winTo:10.4, win:1.7,
+  body:C.white, doorCol:C.green, winZ:[1.6,2.6], doorZ:[0.62,2.6]});
+const MODELS = {   // geo builders + instance capacity
+  tramEnd: {cap:520, geo:() => tramCar(true)},
+  tramMid: {cap:300, geo:() => tramCar(false)},
+  bus:     {cap:520, geo:busBody},
+  sbEnd:   {cap:120, geo:sbCar},
+  joint:   {cap:900, geo:() => buildCar({L:0.9, W:2.0, rF:0.2, rB:0.2, bands:[[0.4,2.9,C.grey,0,0],[2.9,3.0,C.grey,0,0.1]], top:C.grey})},
+  pant:    {cap:300, geo:() => { const g = new THREE.BoxGeometry(2.2, 0.12, 0.12); g.translate(0, 0, 3.55); return g; }, color:0x333a42},
+  headlight:{cap:700, geo:() => { const g = new THREE.BoxGeometry(0.15, 1.6, 0.3); g.translate(0, 0, 0.85); return g; }, color:0xffe9a8, emissive:0xffca55},
+};
+const SHADOW_MODELS = ["tramEnd", "tramMid", "bus", "sbEnd"];
+// Car layouts: [model, centre offset (m), flipped?] - flipped cars face backwards
+const LAYOUT = {
+  0: {cars:[["tramEnd", 10, false], ["tramMid", 0, false], ["tramEnd", -10, true]], joints:[5, -5], half:4.0, nose:14.8, pant:0},
+  3: {cars:[["bus", 0, false]], joints:[], half:3.0, nose:6.05},
+  2: {cars:[["sbEnd", 12.6, false], ["sbEnd", -12.6, true]], joints:[0], half:9.0, nose:24.95},
+};
+const vehicleLayer = {
+  id:"vehicles-3d", type:"custom", renderingMode:"3d",
+  onAdd(map, gl){
+    this.camera = new THREE.Camera();
+    this.scene = new THREE.Scene();
+    this.amb = new THREE.AmbientLight(0xffffff, 0.85);
+    this.scene.add(this.amb);
+    this.sun = new THREE.DirectionalLight(0xffffff, 0.75);
+    this.sun.position.set(-0.6, 1, 1.4);    // local metres: x east, y north, z up
+    this.scene.add(this.sun);
+    // Shadows: geometry flattened onto the ground along the sun direction. The
+    // stencil lets each pixel be darkened once, so overlapping shadows don't stack.
+    this.shadowMat = new THREE.MeshBasicMaterial({color:0x141b2b, transparent:true, opacity:0.3, side:THREE.DoubleSide,
+      depthTest:true, depthWrite:false, stencilWrite:true, stencilRef:0,
+      stencilFunc:THREE.EqualStencilFunc, stencilZPass:THREE.IncrementStencilOp});
+    this.bldgShadow = new THREE.Mesh(new THREE.BufferGeometry(), this.shadowMat);
+    this.bldgShadow.frustumCulled = false; this.bldgShadow.renderOrder = 1; this.bldgShadow.visible = false;
+    this.scene.add(this.bldgShadow);
+    this.pools = {}; this.glow = {};
+    this.glowMat = new THREE.MeshBasicMaterial({color:0xffd27a, transparent:true, opacity:0, depthWrite:false});
+    for (const [name, m] of Object.entries(MODELS)){
+      const geo = m.geo();
+      const mat = m.color !== undefined
+        ? new THREE.MeshLambertMaterial({color:m.color, emissive:m.emissive ?? 0x000000})
+        : new THREE.MeshLambertMaterial({vertexColors:true});
+      const mesh = new THREE.InstancedMesh(geo, mat, m.cap);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.count = 0;
+      this.scene.add(mesh); this.pools[name] = mesh;
+      if (geo.userData.glass && geo.userData.glass.some(Boolean)){
+        // lit windows at night: the glass faces again, unlit and warm, sharing the instance matrices
+        const gp = geo.attributes.position.array, keep = [];
+        geo.userData.glass.forEach((on, i) => { if (on) keep.push(gp[3*i], gp[3*i+1], gp[3*i+2]); });
+        const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3));
+        const gm = new THREE.InstancedMesh(gg, this.glowMat, m.cap);
+        gm.instanceMatrix = mesh.instanceMatrix; gm.frustumCulled = false; gm.renderOrder = 11; gm.count = 0;
+        this.scene.add(gm); this.glow[name] = gm;
+      }
+    }
+    this.shadowPools = {};
+    for (const name of SHADOW_MODELS){
+      const sm = new THREE.InstancedMesh(this.pools[name].geometry, this.shadowMat, MODELS[name].cap);
+      sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      sm.frustumCulled = false; sm.renderOrder = 2; sm.count = 0;
+      this.scene.add(sm); this.shadowPools[name] = sm;
+    }
+    this.P = new THREE.Matrix4(); this.sm4 = new THREE.Matrix4();
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: map.getCanvas(), context: gl, antialias:true});
+    this.renderer.autoClear = false;
+    this.map = map;
+  },
+  render(gl, matrix){
+    const now = performance.now();
+    const dtR = this.lastNow ? Math.min(0.25, (now - this.lastNow)/1000) : 0;
+    this.lastNow = now;
+    // Relative-to-centre rendering (like v2): instance positions are small
+    // numbers in metres around the current map centre, and that origin is folded
+    // into the camera matrix in double precision. Absolute mercator coordinates
+    // in the GPU's 32-bit floats snap to ~1.5 m steps at Leipzig, which made
+    // vehicles stand still for several frames and then hop.
+    const o = maplibregl.MercatorCoordinate.fromLngLat(this.map.getCenter(), 0);
+    const m0 = o.meterInMercatorCoordinateUnits();
+    const counts = {};
+    for (const name in this.pools) counts[name] = 0;
+    const shadowCounts = Object.fromEntries(SHADOW_MODELS.map(n => [n, 0]));
+    applyAtmosphereToScene(this);
+    const castShadows = atm.shadow > 0.02;
+    if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
+    // exaggerate a little when zoomed out so models stay readable
+    const zoomScale = vehicleScale();
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
+          e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const put = (part, lon, lat, bearingDeg, altM=0, scaleXYZ=null) => {
+      const pool = this.pools[part];
+      if (!pool || counts[part] >= MODELS[part].cap) return;
+      const rad = bearingDeg * Math.PI/180;
+      const mx = (lon + 180) / 360;
+      const sinLat = Math.sin(lat * Math.PI/180);
+      const my = 0.5 - 0.25 * Math.log((1+sinLat)/(1-sinLat)) / Math.PI;
+      const meter = 1 / (2*Math.PI*6378137*Math.cos(lat*Math.PI/180));
+      const k = meter / m0;                  // ~1: local metre scale vs. the origin's
+      const s = k * zoomScale;
+      e.set(0, 0, Math.PI/2 - rad);
+      q.setFromEuler(e);
+      v.set((mx - o.x) / m0, -(my - o.y) / m0, (altM + 0.02) * k);
+      if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
+      else sc.set(s, s, s);
+      m4.compose(v, q, sc);
+      pool.setMatrixAt(counts[part]++, m4);
+      const sp = castShadows && this.shadowPools[part];
+      if (sp && shadowCounts[part] < MODELS[part].cap){
+        this.sm4.copy(m4).premultiply(this.P);
+        sp.setMatrixAt(shadowCounts[part]++, this.sm4);
+      }
+    };
+    // Each car hangs between two bogie points on the trip's path (across stop
+    // boundaries too), so cars stay coupled, never stack up, and share the track's heading.
+    const placeCar = (model, veh, centre, half, flip) => {
+      const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
+      let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
+      if (flip) brg = (brg + 180) % 360;
+      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg);
+      return brg;
+    };
+    const badgeItems = [];
+    for (const veh of state.vehicles){
+      // v2-style smoothness: recompute exact position every rendered frame
+      const live = positionNow(veh.trip);
+      if (live){ veh.seg = live.seg; veh.dist = live.dist;
+                 veh.lateral = live.lateral; veh.tunnel = live.tunnel;
+                 veh.si = live.si; updateBack(veh, dtR);
+                 const c = veh.back > 0.05 ? pointOnTrip(veh, 0) : live;
+                 badgeItems.push({veh, lon:c.lon, lat:c.lat}); }
+      if (!live || veh.tunnel) continue;          // underground S-Bahn: number pill only
+      veh.si = live.si;
+      const lay = LAYOUT[veh.type] || LAYOUT[3];
+      let frontBrg = 0;
+      lay.cars.forEach(([model, centre, flip], n) => {
+        const b = placeCar(model, veh, centre, lay.half, flip);
+        if (n === 0) frontBrg = b;
+      });
+      for (const j of lay.joints) placeCar("joint", veh, j, 0.6, false);
+      if (lay.pant !== undefined) placeCar("pant", veh, lay.pant, 1.0, false);
+      if (atm.lightsOn) placeCar("headlight", veh, lay.nose, 0.3, false);
+    }
+    for (const [name, pool] of Object.entries(this.pools)){
+      pool.count = counts[name];
+      pool.instanceMatrix.needsUpdate = true;
+    }
+    for (const [name, gm] of Object.entries(this.glow)) gm.count = atm.windows > 0.02 ? counts[name] : 0;
+    for (const [name, sp] of Object.entries(this.shadowPools)){
+      sp.count = castShadows ? shadowCounts[name] : 0;
+      sp.instanceMatrix.needsUpdate = true;
+    }
+    // building shadows were built around their own origin; shift into this frame's
+    const bs = this.bldgShadow, bo = bldgShadowData.origin;
+    bs.visible = castShadows && !!bo && state.opts.buildings3d && this.map.getZoom() >= 14;
+    if (bs.visible){
+      if (bldgShadowData.dirty){
+        bs.geometry.dispose(); bs.geometry = new THREE.BufferGeometry();
+        bs.geometry.setAttribute("position", new THREE.BufferAttribute(bldgShadowData.pos, 3));
+        bldgShadowData.dirty = false;
+      }
+      bs.position.set((bo.x - o.x)/m0, -(bo.y - o.y)/m0, 0);
+      const ks = bo.m / m0; bs.scale.set(ks, ks, 1);
+      bs.updateMatrix();
+    }
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix)
+      .multiply(new THREE.Matrix4().makeTranslation(o.x, o.y, 0))
+      .multiply(new THREE.Matrix4().makeScale(m0, -m0, m0));      // local y = north (right-handed)
+    this.renderer.resetState();
+    if (castShadows) this.renderer.clearStencil();
+    this.renderer.render(this.scene, this.camera);
+    // Badges are drawn in the same frame as the models, so they move together.
+    drawBadges(badgeItems);
+    lastPaintT = state.t;
+    if (state.playing) this.map.triggerRepaint();
+  },
+};
+
+/* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
+const WEATHERS = ["sun", "rain", "storm"], WEATHER_ICON = {sun:"☀️", rain:"🌧", storm:"⛈"};
+state.weather = "sun"; state.light = "auto"; state.opts.shadows = true; state.opts.dark = false;
+const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
+let atmLast = {};
+const smoothstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
+const rgbOf = h => { const n = parseInt(h.slice(1), 16); return [n>>16 & 255, n>>8 & 255, n & 255]; };
+const mixRGB = (a, b, t) => a.map((v, i) => v + (b[i] - v)*t);
+const css = c => `rgb(${c.map(Math.round).join(",")})`;
+// Solar position (simplified astronomical formulas; within a few minutes for Leipzig)
+function sunPosition(t){
+  const rad = Math.PI/180;
+  const ms = Date.parse(state.data.meta.date + "T00:00:00Z") + (t - 3600)*1000;   // CET = UTC+1
+  const d = ms/86400000 - 10957.5;
+  const M = rad*(357.5291 + 0.98560028*d);
+  const C = rad*(1.9148*Math.sin(M) + 0.02*Math.sin(2*M) + 0.0003*Math.sin(3*M));
+  const L = M + C + rad*102.9372 + Math.PI, e = rad*23.4397;
+  const dec = Math.asin(Math.sin(e)*Math.sin(L));
+  const ra = Math.atan2(Math.sin(L)*Math.cos(e), Math.cos(L));
+  const th = rad*(280.16 + 360.9856235*d) + rad*12.38 - ra, phi = rad*51.34;
+  const alt = Math.asin(Math.sin(phi)*Math.sin(dec) + Math.cos(phi)*Math.cos(dec)*Math.cos(th));
+  const az = Math.atan2(Math.sin(th), Math.cos(th)*Math.sin(phi) - Math.tan(dec)*Math.cos(phi));
+  return {alt: alt/rad, az: (az/rad + 180 + 360) % 360};        // az from north, clockwise
+}
+function setPaint(layer, prop, val){
+  const key = layer + "|" + prop;
+  if (atmLast[key] === val) return;
+  if (!map.getLayer(layer)) return;
+  atmLast[key] = val;
+  map.setPaintProperty(layer, prop, val);
+}
+function updateAtmosphere(){
+  const sp = state.light === "day" ? {alt:35, az:195} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
+  const wet = {sun:0, rain:0.65, storm:1}[state.weather];
+  const alt = sp.alt, rad = Math.PI/180;
+  const day = smoothstep(-7, 4, alt), night = 1 - day;
+  const golden = smoothstep(-3, 2, alt) * (1 - smoothstep(6, 14, alt));
+  const k = Math.min(6, 1/Math.tan(Math.max(alt, 3)*rad));
+  Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, k,
+    shadow: state.opts.shadows && wet === 0 ? smoothstep(1, 7, alt) : 0,
+    sx: -Math.sin(sp.az*rad)*k, sy: Math.cos(sp.az*rad)*k,
+    lightsOn: night > 0.45 || wet > 0.9 || state.opts.dark, windows: Math.max(smoothstep(0.3, 0.8, night), state.opts.dark ? 0.6 : 0)});
+  const r3 = v => Math.round(v*1000)/1000;
+  const dark = state.opts.dark;          // dark map: no time-of-day tint on top of it
+  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.6*night));
+  setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.08*golden*(1 - wet)));
+  setPaint("tint-weather", "fill-opacity", r3((wet > 0.9 ? 0.18 : 0.10)*(0.45 + 0.55*day)));
+  let b = mixRGB(rgbOf("#ddd3c2"), rgbOf("#f1d6b4"), golden*0.5);
+  b = mixRGB(b, rgbOf("#3b4258"), night*0.9);
+  b = mixRGB(b, rgbOf("#9a9894"), wet*0.3);
+  if (dark) b = mixRGB(rgbOf("#333a4a"), rgbOf("#262c38"), night);
+  setPaint("3d-buildings", "fill-extrusion-color", css(b));
+  let w = mixRGB(rgbOf("#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
+  w = mixRGB(w, rgbOf("#123a5c"), night);
+  if (dark) w = rgbOf("#14304a");
+  setPaint("water-colour", "fill-color", css(w));
+  let lc = mixRGB([255,255,255], rgbOf("#ffd9b0"), golden*0.6);
+  lc = mixRGB(lc, rgbOf("#9fb3e0"), night);
+  const light = {anchor:"map", color:css(lc),
+    intensity: Math.round(100*0.5*(0.4 + 0.6*day)*(1 - 0.2*wet))/100,
+    position:[1.2, Math.round(sp.az), Math.round(clamp(90 - alt, 20, 60))]};
+  const lk = JSON.stringify(light);
+  if (atmLast.light !== lk){ atmLast.light = lk; map.setLight(light); }
+  if (typeof map.setSky === "function"){
+    let sky = mixRGB(rgbOf("#7fbff5"), rgbOf("#f4a066"), golden), hor = mixRGB(rgbOf("#dceeff"), rgbOf("#ffd2a1"), golden);
+    sky = mixRGB(sky, rgbOf("#0a1433"), night); hor = mixRGB(hor, rgbOf("#1d2b57"), night);
+    sky = mixRGB(sky, rgbOf("#6f7b88"), wet*0.8); hor = mixRGB(hor, rgbOf("#a7b0b9"), wet*0.8);
+    const sk = css(sky) + css(hor);
+    if (atmLast.sky !== sk){ atmLast.sky = sk;
+      try { map.setSky({"sky-color":css(sky), "horizon-color":css(hor), "fog-color":css(hor),
+                        "sky-horizon-blend":0.6, "horizon-fog-blend":0.6, "fog-ground-blend":0.85}); } catch(e){} }
+  }
+  document.body.classList.toggle("night", dark || night > 0.55);
+  maybeRebuildShadows();
+  repaint();
+}
+function applyAtmosphereToScene(L){
+  const night = atm.night, sunUp = smoothstep(-2, 4, atm.alt), rad = Math.PI/180;
+  L.amb.intensity = 0.3 + 0.55*atm.day*(1 - 0.35*atm.wet);
+  L.amb.color.setRGB(...mixRGB([1,1,1], [0.66,0.72,0.88], night));
+  L.sun.intensity = 0.8*sunUp*(1 - 0.75*atm.wet);
+  L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
+  const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
+  L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
+  L.shadowMat.opacity = 0.34*atm.shadow;
+  const w = atm.windows*0.85;
+  L.glowMat.opacity = w;
+}
+// Building shadows: each extruded footprint swept along the sun direction (convex hull),
+// rebuilt when the sun has moved, the map has moved, or new tiles arrived.
+const bldgShadowData = {origin:null, pos:null, dirty:false, az:null, k:null, at:0, stale:true};
+map.on("moveend", () => bldgShadowData.stale = true);
+map.on("sourcedata", e => { if (e.sourceId === "openmaptiles" && e.tile) bldgShadowData.stale = true; });
+function convexHull(P){
+  P.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0]-o[0])*(b[1]-o[1]) - (a[1]-o[1])*(b[0]-o[0]);
+  const lo = [], hi = [];
+  for (const p of P){ while (lo.length >= 2 && cross(lo[lo.length-2], lo[lo.length-1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = P.length-1; i >= 0; i--){ const p = P[i];
+    while (hi.length >= 2 && cross(hi[hi.length-2], hi[hi.length-1], p) <= 0) hi.pop(); hi.push(p); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+function maybeRebuildShadows(){
+  const d = bldgShadowData;
+  if (atm.shadow <= 0.02 || !state.opts.buildings3d || map.getZoom() < 14 || !map.getSource("openmaptiles")) return;
+  const now = performance.now();
+  if (now - d.at < 1200) return;
+  const sunMoved = d.az === null || Math.abs(atm.az - d.az) > 1.5 || Math.abs(atm.k/d.k - 1) > 0.08;
+  if (!d.stale && !sunMoved) return;
+  d.at = now; d.stale = false; d.az = atm.az; d.k = atm.k;
+  const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
+  const feats = map.querySourceFeatures("openmaptiles", {sourceLayer:"building"});
+  const tris = [], seen = new Set(), R = 2600, Z = 0.04;
+  let n = 0;
+  for (const f of feats){
+    if (f.properties.hide_3d) continue;
+    const h = +(f.properties.render_height ?? 8);
+    if (!(h > 0)) continue;
+    const g = f.geometry;
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys){
+      const ring = poly[0];
+      if (!ring || ring.length < 4) continue;
+      const key = ring[0][0].toFixed(6) + "," + ring[0][1].toFixed(6) + "," + ring.length;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const pts = []; let far = false;
+      for (const q of ring){
+        const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:q[0], lat:q[1]}, 0);
+        const x = (mc.x - o.x)/m0, y = -(mc.y - o.y)/m0;
+        if (Math.abs(x) > R || Math.abs(y) > R){ far = true; break; }
+        pts.push([x, y], [x + atm.sx*h, y - atm.sy*h]);
+      }
+      if (far) continue;
+      const hull = convexHull(pts);
+      for (let i = 1; i < hull.length - 1; i++)
+        tris.push(hull[0][0], hull[0][1], Z, hull[i][0], hull[i][1], Z, hull[i+1][0], hull[i+1][1], Z);
+      n++;
+    }
+    if (n > 8000) break;
+  }
+  d.origin = {x:o.x, y:o.y, m:m0}; d.pos = new Float32Array(tris); d.dirty = true;
+  repaint();
+}
+// Weather overlay: drifting cloud shade (anchored to the map) and lightning from above.
+const wx = {clouds: Array.from({length:16}, () => ({lon:12.2 + Math.random()*0.42, lat:51.24 + Math.random()*0.21,
+            r:500 + Math.random()*1400})), flash:0, bolt:null, drops:[]};
+let nextBolt = 0;
+function makeBolt(W, H){
+  const x0 = W*(0.15 + Math.random()*0.7), y1 = H*(0.42 + Math.random()*0.35);
+  const main = [[x0, -10]]; let x = x0, y = -10;
+  while (y < y1){ y += 14 + Math.random()*26; x += (Math.random() - 0.5)*38; main.push([x, y]); }
+  const branches = [];
+  for (let b = 0; b < 2 + Math.random()*2; b++){
+    const i = 2 + Math.floor(Math.random()*(main.length - 3)); if (!main[i]) continue;
+    let [bx, by] = main[i]; const br = [[bx, by]], dir = Math.random() < 0.5 ? -1 : 1;
+    for (let k = 0; k < 3 + Math.random()*4; k++){ bx += dir*(8 + Math.random()*22); by += 10 + Math.random()*20; br.push([bx, by]); }
+    branches.push(br);
+  }
+  return {main, branches};
+}
+function drawWeather(ts, dt){
+  const c = $("wx");
+  const active = state.weather !== "sun" || wx.bolt;
+  if (!active){ if (c._on){ c.getContext("2d").clearRect(0, 0, c.width, c.height); c._on = false; } return; }
+  c._on = true;
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W || c.height !== H){ c.width = W; c.height = H; }
+  const ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
+  // cloud shade drifting east with the wind (8 m/s of replay time)
+  if (state.weather !== "sun"){
+    const drift = (state.playing ? dt*state.speed : 0) * 8 / (111320*0.625);
+    const ctr = map.getCenter(), p0 = map.project(ctr), p1 = map.project([ctr.lng + 1000/(111320*0.625), ctr.lat]);
+    const pxPerM = Math.hypot(p1.x - p0.x, p1.y - p0.y)/1000, squash = Math.max(0.35, Math.cos(map.getPitch()*Math.PI/180));
+    // cloud shade belongs to the big picture: it fades out as you zoom in
+    const a = (state.weather === "storm" ? 0.16 : 0.10) * clamp((15.5 - map.getZoom())/2.5, 0, 1);
+    if (a > 0.005) for (const cl of wx.clouds){
+      cl.lon += drift; if (cl.lon > 12.64) cl.lon = 12.18;
+      const p = map.project([cl.lon, cl.lat]), r = cl.r*pxPerM;
+      if (p.x < -r || p.x > W + r || p.y < -r || p.y > H + r) continue;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.scale(1, squash);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, `rgba(18,26,40,${a})`); g.addColorStop(1, "rgba(18,26,40,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fill(); ctx.restore();
+    }
+  }
+  // falling rain: thin slanted streaks, smaller and fainter toward the horizon when tilted
+  if (state.weather !== "sun"){
+    const heavy = state.weather === "storm", n = Math.round((heavy ? 0.00045 : 0.00025)*W*H);
+    while (wx.drops.length < n) wx.drops.push({x:Math.random()*W, y:Math.random()*H, v:0.75 + Math.random()*0.5});
+    wx.drops.length = n;
+    const tilt = Math.sin(map.getPitch()*Math.PI/180), fall = (heavy ? 1250 : 950)*Math.min(dt, 0.05), slant = heavy ? 0.28 : 0.16;
+    // blue-grey streaks over the light day map, pale ones over the night map
+    ctx.strokeStyle = atm.night > 0.5 ? (heavy ? "rgba(205,218,235,0.45)" : "rgba(205,218,235,0.36)")
+                                      : (heavy ? "rgba(58,78,108,0.42)" : "rgba(58,78,108,0.32)");
+    ctx.lineWidth = heavy ? 1.2 : 1; ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const d of wx.drops){
+      const depth = 1 - tilt*0.6*(1 - d.y/H);             // far (top) drops smaller when tilted
+      d.y += fall*d.v*depth; d.x += fall*d.v*depth*slant;
+      if (d.y > H){ d.y = -20; d.x = Math.random()*(W + 60) - 60; }
+      if (d.x > W) d.x -= W + 60;
+      const len = (heavy ? 22 : 16)*d.v*depth;
+      ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - len*slant, d.y - len);
+    }
+    ctx.stroke();
+  }
+  // thunderstorm: occasional lightning strike with a double flicker
+  if (state.weather === "storm" && ts > nextBolt){
+    wx.bolt = {...makeBolt(W, H), t0:ts};
+    nextBolt = ts + 3500 + Math.random()*9000;
+  }
+  if (wx.bolt){
+    const age = ts - wx.bolt.t0;
+    const f = age < 80 ? 1 : age < 150 ? 0.2 : age < 260 ? 0.85 : Math.exp(-(age - 260)/180);
+    if (age > 1100){ wx.bolt = null; }
+    else {
+      ctx.fillStyle = `rgba(222,230,255,${0.38*f})`; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.globalAlpha = Math.min(1, f*1.2);
+      ctx.shadowColor = "#bcd0ff"; ctx.shadowBlur = 16; ctx.strokeStyle = "#ffffff"; ctx.lineJoin = "round";
+      const line = (pts, w) => { ctx.lineWidth = w; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); };
+      line(wx.bolt.main, 2.6); for (const br of wx.bolt.branches) line(br, 1.2);
+      ctx.restore();
+    }
+  }
+}
+// Phone layout: line counters sit directly on top of the timeline, zoom buttons above them.
+function layoutChrome(){
+  const narrow = innerWidth <= 700, ch = $("controls").offsetHeight;
+  const nav = document.querySelector(".maplibregl-ctrl-bottom-right");
+  if (narrow){
+    $("modes").style.bottom = (6 + ch + 4) + "px";
+    if (nav) nav.style.bottom = (6 + ch + 4 + $("modes").offsetHeight + 4) + "px";
+  } else { $("modes").style.bottom = ""; if (nav) nav.style.bottom = ""; }
+}
+addEventListener("resize", layoutChrome);
+setTimeout(layoutChrome, 0);
+
+/* ---------- line badges + zoomed-out dots (2D overlay, redrawn every frame) ---------- */
+const BADGE_MINZOOM = 12.6;
+let badgeHits = [], modelHits = [], lastPaintT = null;
+// Models are true size once 3D buildings appear (z>=14); only exaggerated when zoomed far out.
+function vehicleScale(){ return Math.min(1.9, Math.max(1.0, Math.pow(2, 14 - map.getZoom()))); }
+const HALF_LEN = {0:14.8, 2:25, 3:6.1};   // metres, nose to centre
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// Keep the info card attached to its vehicle/stop (like a map popup).
+function positionCard(){
+  const card = $("card");
+  if (card.style.display !== "block") return;
+  let ll = null;
+  if (state.selected){ const p = positionNow(state.selected); ll = p ? [p.lon, p.lat] : card._ll; }
+  else if (selectedStop) ll = [selectedStop.lon, selectedStop.lat];
+  if (!ll) return;
+  card._ll = ll;
+  const box = map.getContainer(), W = box.clientWidth, H = box.clientHeight;
+  const p = map.project(ll), cw = card.offsetWidth, ch = card.offsetHeight;
+  const gap = state.selected ? 46 : 16;
+  let x = p.x - cw/2, y = p.y - gap - ch, below = false;
+  if (y < 8){ y = p.y + 22; below = true; }
+  const top0 = box.getBoundingClientRect().top;
+  const floor = Math.min(H, ...[$("controls"), innerWidth <= 700 ? $("modes") : null]
+    .filter(Boolean).map(el => el.getBoundingClientRect().top - top0)) - 6;
+  x = clamp(x, 8, W - cw - 8); y = clamp(y, 8, Math.max(8, floor - ch));
+  card.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  card.style.setProperty("--arrow-x", clamp(p.x - x, 16, cw - 16) + "px");
+  card.classList.toggle("below", below);
+}
+function repaint(){ map.triggerRepaint(); }
+function pillPath(ctx, x, y, w, h){
+  const r = h/2;
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y);
+  ctx.arc(x+w-r, y+r, r, -Math.PI/2, Math.PI/2);
+  ctx.lineTo(x+r, y+h);
+  ctx.arc(x+r, y+r, r, Math.PI/2, Math.PI*1.5);
+  ctx.closePath();
+}
+function drawBadges(items){
+  const c = $("badges");
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== Math.round(W*dpr) || c.height !== Math.round(H*dpr)){
+    c.width = Math.round(W*dpr); c.height = Math.round(H*dpr);
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  badgeHits = []; modelHits = [];
+  const zoom = map.getZoom(), close = zoom >= BADGE_MINZOOM;
+  const small = W < 700;
+  const selId = state.selected?.id;
+  // project, cull, and draw far-to-near so nearer badges sit on top; selected last
+  const pts = [];
+  for (const it of items){
+    const p = map.project([it.lon, it.lat]);
+    if (p.x < -40 || p.x > W+40 || p.y < -40 || p.y > H+40) continue;
+    pts.push({it, x:p.x, y:p.y, sel: it.veh.id === selId});
+  }
+  pts.sort((a, b) => (a.sel - b.sel) || (a.y - b.y));
+  // tap targets for the 3D bodies themselves (close-up, where badges are far from the model)
+  if (zoom >= 14){
+    const zs = vehicleScale(), lift = Math.sin(map.getPitch() * Math.PI/180);
+    for (const p of pts){
+      const v = p.it.veh;
+      if (v.tunnel || !v.seg) continue;
+      const half = HALF_LEN[v.type] * zs;
+      const f = pointOnTrip(v, half), r = pointOnTrip(v, -half);
+      const F = map.project([f.lon, f.lat]), Rr = map.project([r.lon, r.lat]);
+      const pxPerM = Math.max(0.2, Math.hypot(F.x - Rr.x, F.y - Rr.y) / (2*half));
+      modelHits.push({id:v.id, ax:F.x, ay:F.y, bx:Rr.x, by:Rr.y,
+                      tol:Math.max(14, 2.2*pxPerM), up:3.2*pxPerM*lift});
+    }
+  }
+  // zoomed out: one coloured dot per vehicle
+  if (!close){
+    const r = Math.max(2.2, Math.min(4, 2.2 + (zoom - 10) * 0.6));
+    for (const p of pts){
+      const v = p.it.veh;
+      if (v.tunnel) continue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.sel ? r + 2 : r, 0, Math.PI*2);
+      ctx.fillStyle = p.sel ? "#111111" : colorOf(v.trip);
+      ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+      badgeHits.push({id:v.id, x:p.x, y:p.y, r:12});
+    }
+  }
+  // line-number pills (always shown for S-Bahn inside the City Tunnel)
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const font = `700 ${small ? 10 : 11}px Inter, system-ui, -apple-system, "Segoe UI", sans-serif`;
+  const placed = [];
+  const overlaps = r => placed.some(q => {
+    const ix = Math.min(r.x + r.w, q.x + q.w) - Math.max(r.x, q.x), iy = Math.min(r.y + r.h, q.y + q.h) - Math.max(r.y, q.y);
+    return ix > 0 && iy > 0 && ix*iy > 0.3*Math.min(r.w*r.h, q.w*q.h); });
+  for (const p of pts){
+    const v = p.it.veh;
+    if (!close && !v.tunnel) continue;
+    const name = routeOf(v.trip).name;
+    ctx.font = font;
+    const h = small ? 16 : 18;
+    const w = Math.max(h, ctx.measureText(name).width + (small ? 10 : 12));
+    const bx = p.x - w/2, totalH = h + (v.tunnel ? 15 : 0);
+    let by = p.y - 20 - h/2;
+    for (let tries = 0; tries < 4 && overlaps({x:bx, y:by, w, h:totalH}); tries++) by -= totalH + 2;
+    placed.push({x:bx, y:by, w, h:totalH});
+    if (by < p.y - 20 - h/2 - 1){            // nudged up: short leader line to the vehicle
+      ctx.strokeStyle = "rgba(20,30,45,0.55)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(p.x, by + totalH); ctx.lineTo(p.x, p.y - 8); ctx.stroke();
+    }
+    pillPath(ctx, bx, by, w, h);
+    ctx.fillStyle = p.sel ? "#111111" : v.tunnel ? "rgba(0,122,51,0.82)" : colorOf(v.trip);
+    ctx.fill();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = "#ffffff";
+    ctx.setLineDash(v.tunnel ? [3, 2] : []);
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(name, p.x, by + h/2 + 0.5);
+    if (v.tunnel){
+      ctx.font = `700 9px Inter, system-ui, sans-serif`;
+      const tw = ctx.measureText("in City Tunnel").width + 10;
+      pillPath(ctx, p.x - tw/2, by + h + 2, tw, 13);
+      ctx.fillStyle = "rgba(20,30,45,0.8)"; ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText("in City Tunnel", p.x, by + h + 8.5);
+    }
+    badgeHits.push({id:v.id, x:p.x, y:by + h/2, w:w + 8, h:h + 10});
+  }
+  positionCard();
+}
+function distToSeg(px, py, ax, ay, bx, by){
+  const dx = bx-ax, dy = by-ay, L2 = dx*dx + dy*dy;
+  const f = L2 ? clamp(((px-ax)*dx + (py-ay)*dy)/L2, 0, 1) : 0;
+  return Math.hypot(px - (ax + f*dx), py - (ay + f*dy));
+}
+function badgeAt(pt){
+  let best = null, bd = Infinity;
+  for (const h of badgeHits){
+    const inside = h.r !== undefined
+      ? Math.hypot(pt.x - h.x, pt.y - h.y) <= h.r
+      : Math.abs(pt.x - h.x) <= h.w/2 && Math.abs(pt.y - h.y) <= h.h/2;
+    if (!inside) continue;
+    const d = Math.hypot(pt.x - h.x, pt.y - h.y);
+    if (d < bd){ bd = d; best = h; }
+  }
+  if (best) return best;
+  // otherwise: the vehicle body (ground footprint or its roof line)
+  for (const m of modelHits){
+    const d = Math.min(distToSeg(pt.x, pt.y, m.ax, m.ay, m.bx, m.by),
+                       distToSeg(pt.x, pt.y, m.ax, m.ay - m.up, m.bx, m.by - m.up));
+    if (d <= m.tol && d < bd){ bd = d; best = m; }
+  }
+  return best;
+}
+
+// Tram and S-Bahn lines drawn from the exact paths vehicles follow: every direction,
+// joined through stations (stitched sections), each stop pair once, and a single line
+// where both directions really share one track.
+function networkGeoJSON(){
+  const feats = [], drawn = new Map();
+  const sameTrack = (p, q) => {           // p lies on q (within ~3 m) at 25/50/75 %
+    const s = withCum(p), kx = 111320*Math.cos(p[0][1]*Math.PI/180), ky = 110540;
+    return [0.25, 0.5, 0.75].every(f => {
+      const x = rawPointAtDist(s, f*s.total);
+      let best = Infinity;
+      for (let i = 0; i < q.length - 1; i++){
+        const A = q[i], B = q[i+1], vx = (B[0]-A[0])*kx, vy = (B[1]-A[1])*ky, L2 = vx*vx + vy*vy;
+        const t = L2 ? Math.max(0, Math.min(1, (((x[0]-A[0])*kx)*vx + ((x[1]-A[1])*ky)*vy)/L2)) : 0;
+        best = Math.min(best, Math.hypot((x[0]-A[0])*kx - t*vx, (x[1]-A[1])*ky - t*vy));
+      }
+      return best < 3;
+    });
+  };
+  for (const trip of state.data.trips){
+    const r = routeOf(trip);
+    if (r.type === 3) continue;
+    for (let i=0;i<trip.stops.length-1;i++){
+      const a=trip.stops[i], b=trip.stops[i+1];
+      if (r.type === 2 && TUNNEL_STOPS.has(a[4]) && TUNNEL_STOPS.has(b[4])) continue;   // tunnel: dashed line
+      const k = `${r.type}|${a[2]},${a[3]}>${b[2]},${b[3]}`;
+      if (drawn.has(k)) continue;
+      const pts = tripSeg(trip, i).pts;
+      drawn.set(k, pts);
+      const other = drawn.get(`${r.type}|${b[2]},${b[3]}>${a[2]},${a[3]}`);
+      if (other && sameTrack(pts, other)) continue;      // single track: one line is enough
+      feats.push({type:"Feature", properties:{kind: r.type === 0 ? "tramline" : "sbahnline"},
+        geometry:{type:"LineString", coordinates:pts}});
+    }
+  }
+  for (const e of stopIndex.values())          // every platform gets its own dot
+    feats.push({type:"Feature", properties:{kind:"stop", key:e.key, name:e.name,
+      mode: e.type === 0 ? "tram" : e.type === 2 ? "sbahn" : "bus"},
+      geometry:{type:"Point", coordinates:[e.lon, e.lat]}});
+  return {type:"FeatureCollection",features:feats};
+}
+let landmarkMarkers = [];
+function addMapLayers(){
+  if (!map.getStyle()) return;
+  const layers = map.getStyle().layers || [];
+  // Insert our layers right after the style's last ground layer (fills/lines): in this
+  // style some labels come before its building footprints, and those footprints were
+  // painting white roofs over our 3D buildings and night tint.
+  const base = layers.filter(l => !OUR_LAYERS.has(l.id));
+  let lastGround = -1;
+  base.forEach((l, i) => { if (l.type !== "symbol") lastGround = i; });
+  const labelLayer = base[lastGround + 1]?.id;
+  for (const l of layers)
+    if (l.id.includes("poi") && map.getLayer(l.id))
+      map.setLayoutProperty(l.id, "visibility", "none");
+  // hide the style's own 3D buildings; ours are styled consistently
+  if (map.getLayer("building-3d"))
+    map.setLayoutProperty("building-3d", "visibility", "none");
+  const hasVector = !!map.getSource("openmaptiles");
+  if (hasVector && state.opts.water && !map.getLayer("water-colour")){
+    map.addLayer({id:"water-colour", type:"fill", source:"openmaptiles",
+      "source-layer":"water",
+      paint:{"fill-color": state.opts.night ? "#144a73" : "#35a7e8",
+             "fill-opacity":0.78}}, labelLayer);
+  }
+  if (hasVector && state.opts.rivers && !map.getLayer("river-flow")){
+    map.addLayer({id:"river-flow", type:"line", source:"openmaptiles",
+      "source-layer":"waterway",
+      paint:{"line-color":"#8fdcff",
+             "line-width":["interpolate",["linear"],["zoom"],13,1.2,16,3.2],
+             "line-opacity":0.9, "line-dasharray":[1.6,1.6]},
+      layout:{"line-cap":"round"}}, labelLayer);
+  }
+  if (hasVector && state.opts.buildings3d && !map.getLayer("3d-buildings")){
+    map.addLayer({
+      id:"3d-buildings", type:"fill-extrusion", source:"openmaptiles",
+      "source-layer":"building", minzoom:14,
+      filter:["!=",["get","hide_3d"],true],
+      paint:{
+        "fill-extrusion-color": state.opts.night ? "#3d4a61" : "#ddd3c2",
+        "fill-extrusion-height":["coalesce",["get","render_height"],8],
+        "fill-extrusion-base":["coalesce",["get","render_min_height"],0],
+        "fill-extrusion-opacity":1,
+        "fill-extrusion-vertical-gradient":true,
+      },
+    }, labelLayer);
+  }
+  // time-of-day / weather tints: drawn over the base map, under 3D buildings and labels
+  if (!map.getSource("tint")){
+    map.addSource("tint",{type:"geojson",data:{type:"Feature",properties:{},
+      geometry:{type:"Polygon",coordinates:[[[0,40],[30,40],[30,62],[0,62],[0,40]]]}}});
+    const before = map.getLayer("3d-buildings") ? "3d-buildings" : labelLayer;
+    for (const [id, col] of [["tint-warm","#ff7b2c"],["tint-weather","#3f4a58"],["tint-night","#0a1534"]])
+      map.addLayer({id, type:"fill", source:"tint", paint:{"fill-color":col, "fill-opacity":0}}, before);
+  }
+  if (state.data?.meta?.boundary && !map.getSource("city-boundary")){
+    map.addSource("city-boundary",{type:"geojson",data:{type:"Feature",
+      geometry:{type:"LineString",coordinates:state.data.meta.boundary},properties:{}}});
+    map.addLayer({id:"city-boundary",type:"line",source:"city-boundary",
+      paint:{"line-color":"#7c3aed","line-width":2.4,"line-opacity":0.85,
+             "line-dasharray":[3,2]},
+      layout:{"line-cap":"round","line-join":"round"}});
+  }
+  if (!map.getSource("tunnel-line")){
+    map.addSource("tunnel-line",{type:"geojson",data:{type:"Feature",
+      geometry:{type:"LineString",coordinates:TUNNEL_LINE},properties:{}}});
+    map.addLayer({id:"tunnel-line",type:"line",source:"tunnel-line",
+      paint:{"line-color":"#007a33","line-width":3,"line-opacity":0.75,
+             "line-dasharray":[2,1.6]},
+      layout:{"line-cap":"round","line-join":"round"}});
+  }
+  if (!map.getSource("route-line")){
+    map.addSource("route-line",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
+    map.addLayer({id:"route-casing",type:"line",source:"route-line",
+      filter:["==",["geometry-type"],"LineString"],
+      paint:{"line-color":"#ffffff","line-width":["interpolate",["linear"],["zoom"],11,3,15,5,18,7],"line-opacity":0.9},
+      layout:{"line-cap":"round","line-join":"round"}});
+    map.addLayer({id:"route-line",type:"line",source:"route-line",
+      filter:["==",["geometry-type"],"LineString"],
+      paint:{"line-color":["get","color"],"line-width":["interpolate",["linear"],["zoom"],11,1.6,15,3,18,4.5],"line-opacity":0.95},
+      layout:{"line-cap":"round","line-join":"round"}});
+    map.addLayer({id:"route-stops",type:"circle",source:"route-line",
+      filter:["==",["geometry-type"],"Point"],
+      paint:{"circle-radius":4.5,"circle-color":"#fff",
+             "circle-stroke-color":["get","color"],"circle-stroke-width":2.5}});
+    if (state.selected) select(state.selected);
+  }
+  if (state.data && state.opts.stops && !map.getSource("network")){
+    map.addSource("network",{type:"geojson",data:networkGeoJSON()});
+    // thin, opaque lines (no casing): overlapping sections don't darken each other
+    map.addLayer({id:"sbahn-lines",type:"line",source:"network",
+      filter:["==",["get","kind"],"sbahnline"], minzoom:11,
+      paint:{"line-color":"#5fae7f","line-width":["interpolate",["linear"],["zoom"],11,0.6,14,0.9,17,1.4]},
+      layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
+    map.addLayer({id:"tram-lines",type:"line",source:"network",
+      filter:["==",["get","kind"],"tramline"], minzoom:11,
+      paint:{"line-color":"#e0707f","line-width":["interpolate",["linear"],["zoom"],11,0.4,14,0.7,17,1.1]},
+      layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
+    if (map.getStyle().glyphs)
+      map.addLayer({id:"stop-names",type:"symbol",source:"network",
+        filter:["all",["==",["get","kind"],"stop"],["!=",["get","mode"],"bus"]], minzoom:16.3,
+        layout:{"text-field":["get","name"],"text-size":10,"text-font":["Noto Sans Regular"],
+                "text-offset":[0,0.9],"text-anchor":"top","text-optional":true},
+        paint:{"text-color":"#5a2a32","text-halo-color":"#ffffff","text-halo-width":1.4}}, labelLayer);
+    map.addLayer({id:"stops-hit",type:"circle",source:"network",
+      filter:["==",["get","kind"],"stop"], minzoom:12.8,
+      paint:{"circle-radius":14,"circle-color":"#000","circle-opacity":0}});
+    map.addLayer({id:"stops",type:"circle",source:"network",
+      filter:["==",["get","kind"],"stop"], minzoom:12.8,
+      paint:{"circle-radius":["interpolate",["linear"],["zoom"],12.8,2,15,3.6,17,5],
+             "circle-color":["match",["get","mode"],"tram","#c8102e","sbahn","#007a33","#38618c"],
+             "circle-stroke-color":"#fff","circle-stroke-width":1.2}});
+  }
+  if (!map.getLayer("vehicles-3d")) map.addLayer(vehicleLayer);
+  else map.moveLayer("vehicles-3d");     // keep vehicles above every line layer
+  sinkUnderBuildings();
+  atmLast = {}; atmDirty = true;
+  updateLandmarks();
+}
+// Everything drawn on the ground goes below the 3D buildings, so a building in front
+// hides the tram lines and stop dots behind it (as in reality).
+const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-lines","tram-lines","stops-hit","stops",
+                       "route-casing","route-line","route-stops"];
+function sinkUnderBuildings(){
+  const under = map.getLayer("3d-buildings") ? "3d-buildings" : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
+  for (const id of GROUND_LAYERS) if (map.getLayer(id)) map.moveLayer(id, under);
+}
+const OUR_LAYERS = new Set(["water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
+  "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","tram-lines",
+  "stops-hit","stops","stop-names","vehicles-3d"]);
+function updateLandmarks(){
+  for (const m of landmarkMarkers) m.remove();
+  landmarkMarkers = [];
+  if (!state.opts.landmarks) return;
+  for (const [name, lon, lat] of LANDMARKS){
+    const el = document.createElement("div");
+    el.className = "landmark";
+    el.innerHTML = `<span class="name">${name}</span><span class="pin"></span>`;
+    landmarkMarkers.push(new maplibregl.Marker({element:el}).setLngLat([lon,lat]).addTo(map));
+  }
+}
+function setBaseStyle(name){
+  state.opts.style = name;
+  map.once("style.load", addMapLayers);
+  map.setStyle(STYLES[name], {diff:false});   // full reload, so our own layers get re-added
+}
+
+map.on("zoom", () => document.body.classList.toggle("zoomed-out", map.getZoom() < 12.6));
+// 3D tilt only when zoomed in: flat below z12, full tilt from z14.
+const maxPitchAt = z => z <= 12 ? 0 : z >= 14 ? 72 : (z - 12)/2*72;
+let autoTilted = false;
+map.on("moveend", () => {                 // after every camera move (gesture or animation)
+  if (map.isMoving()) return;
+  const z = map.getZoom(), allowed = maxPitchAt(z), p = map.getPitch();
+  if (p > allowed + 0.5){ map.easeTo({pitch:allowed, duration:450}); return; }   // zoomed out: lie flat
+  map.setMaxPitch(allowed);                // no tilting beyond what this zoom allows
+  if (z >= 15.2 && p < 8 && !autoTilted){ autoTilted = true; map.easeTo({pitch:50, duration:600}); }   // step into 3D
+  if (z < 13) autoTilted = false;
+});
+// ---------- one timetable file per day; the page follows the real clock ----------
+const DAYS_BASE = "https://raw.githubusercontent.com/chaitanyamalla/leipzig-network-opnv/daily-data/days/";
+function berlinNow(){
+  const f = new Intl.DateTimeFormat("en-CA", {timeZone:"Europe/Berlin", year:"numeric", month:"2-digit",
+    day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
+  const p = Object.fromEntries(f.formatToParts(new Date()).map(x => [x.type, x.value]));
+  const t = +p.hour*3600 + +p.minute*60 + +p.second + (Date.now() % 1000)/1000;
+  return {date:`${p.year}-${p.month}-${p.day}`, t, midnightMs: Date.now() - t*1000};
+}
+function addDays(iso, n){ const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+async function fetchDay(date){
+  try {
+    const r = await fetch(DAYS_BASE + date + ".json", {cache:"no-cache"});
+    if (r.ok) return await r.json();
+  } catch (e) {}
+  return null;
+}
+// live = the replay is locked to the wall clock (1x, today's file)
+const live = {on:false, midnightMs:0};
+function goLive(){
+  const now = berlinNow();
+  live.on = true; live.midnightMs = now.midnightMs;
+  state.t = now.t; state.speed = 1; $("speed").value = "1";
+  state.playing = true; $("play").textContent = "❚❚";
+  $("slider").value = Math.floor(state.t); drawHistogram(); repaint();
+}
+function stopLive(){ live.on = false; }
+async function loadDay(date, allowSample){
+  let data = await fetchDay(date), sample = false;
+  if (!data){
+    if (!allowSample) return false;
+    data = await (await fetch("data.json", {cache:"no-cache"})).json();
+    sample = true;
+  }
+  installData(data, sample);
+  return true;
+}
+function installData(data, sample){
+  deselect();
+  if (data.stopIndex){           // expand interned stops
+    const idx = data.stopIndex;
+    for (const trip of data.trips)
+      trip.stops = trip.stops.map(([arr,dep,i]) => [arr,dep,idx[i][0],idx[i][1],idx[i][2]]);
+    delete data.stopIndex;
+  }
+  state.data = data; state.sample = sample;
+  tripById.clear(); stopIndex.clear(); segCache.clear(); state.vehicles = [];
+  $("dateBadge").textContent = (sample ? "Sample day · " : "Scheduled · ") + data.meta.date_label;
+  $("date").textContent = data.meta.date_label;
+  const g = data.meta.geometry || {};
+  const routed = Object.values(g).reduce((a,v)=>a+v.routed,0);
+  const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
+  $("aboutText").textContent =
+    `${data.trips.length.toLocaleString()} tram, bus and S-Bahn trips through ` +
+    `the whole city of Leipzig, border to border, on ${data.meta.date_label}. ${data.meta.note}` +
+    (total ? ` ${routed} of ${total} stop-to-stop sections follow real track/road geometry.` : "") +
+    (data.meta.carryover
+      ? ` Timetable rebuilt every night from the latest DELFI data; after midnight you see the previous evening's trips still running. At 24:00 the next day starts.`
+      : ` Today's timetable isn't available yet, so this is a sample day. Between midnight and about 01:45 it shows the late-evening trips that run past midnight.`);
+  for (const t of data.trips) tripById.set(t.id, t);
+  buildStopIndex();          // departures boards use the published times...
+  let retimed = 0;
+  for (const t of data.trips) retimed += retimeTrip(t);   // ...motion uses smoothed ones
+  console.log(`[replay] ${data.meta.date}: smoothed ${retimed} same-minute stop runs`);
+  map.getSource("network")?.setData(networkGeoJSON());
+  addMapLayers();
   drawHistogram();
+  lastVehRender = 0; atmDirty = true; repaint();
+}
+let rolling = false;
+async function rollOver(){            // 24:00 reached: next day starts
+  if (rolling) return;
+  rolling = true;
+  const wasPlaying = state.playing, over = state.t - 86400;
+  state.playing = false; state.t = 86399.9;
+  const ok = !state.sample && await loadDay(addDays(state.data.meta.date, 1), false);
+  state.t = ok ? Math.max(0, Math.min(over, 60)) : 0;
+  if (live.on) live.midnightMs = berlinNow().midnightMs;
+  state.playing = wasPlaying; rolling = false;
+  $("slider").value = Math.floor(state.t); drawHistogram(); repaint();
+}
+map.on("load", async () => {
+  addMapLayers();
+  await loadDay(berlinNow().date, true);
   $("loading").remove();
+  goLive();
   requestAnimationFrame(tick);
-})();
+});
+
+function fmt(t){
+  t = ((t % 86400) + 86400) % 86400;
+  const h=String(Math.floor(t/3600)).padStart(2,"0"),
+        m=String(Math.floor(t%3600/60)).padStart(2,"0"),
+        s=String(Math.floor(t%60)).padStart(2,"0");
+  return `${h}:${m}:${s}`;
+}
+// smoothstep easing: gentle pull-away and braking into the next stop
+function ease(x){ return x*x*(3-2*x); }
+function bearingOf(a, b){
+  const y = Math.sin((b[0]-a[0])*Math.PI/180) * Math.cos(b[1]*Math.PI/180);
+  const x = Math.cos(a[1]*Math.PI/180)*Math.sin(b[1]*Math.PI/180) -
+            Math.sin(a[1]*Math.PI/180)*Math.cos(b[1]*Math.PI/180)*
+            Math.cos((b[0]-a[0])*Math.PI/180);
+  return (Math.atan2(y, x)*180/Math.PI + 360) % 360;
+}
+function distM(a, b){
+  const dx = (b[0]-a[0])*111320*Math.cos(a[1]*Math.PI/180);
+  const dy = (b[1]-a[1])*110540;
+  return Math.hypot(dx, dy);
+}
+
+// Routed stop-to-stop polylines from data.json, with cumulative lengths.
+const segCache = new Map();
+function segmentFor(cur, nxt){
+  const key = `${cur[2].toFixed(5)},${cur[3].toFixed(5)}>${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}`;
+  if (TUNNEL_STOPS.has(cur[4]) && TUNNEL_STOPS.has(nxt[4]) && !segCache.has(key)){
+    // Follow the tunnel alignment between the vertices nearest each station,
+    // starting and ending exactly at the stations (no jump when leaving the tunnel).
+    const near = q => { let bi = 0, bd = Infinity;
+      TUNNEL_LINE.forEach((v, k) => { const d = distM(q, v); if (d < bd){ bd = d; bi = k; } });
+      return bi; };
+    const A = [cur[2],cur[3]], B = [nxt[2],nxt[3]];
+    const i = near(A), j = near(B);
+    let mid = TUNNEL_LINE.slice(Math.min(i,j), Math.max(i,j)+1);
+    if (i > j) mid = [...mid].reverse();
+    const use = roundCorners([A, ...mid.slice(1, -1), B], 120);
+    const cum=[0]; for (let k=1;k<use.length;k++) cum.push(cum[k-1]+distM(use[k-1],use[k]));
+    segCache.set(key,{pts:use,cum,total:cum[cum.length-1]||1});
+  }
+  let seg = segCache.get(key);
+  if (!seg){
+    const revKey = `${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}>${cur[2].toFixed(5)},${cur[3].toFixed(5)}`;
+    const fwd = state.data.segments?.[key];
+    const rev = !fwd && state.data.segments?.[revKey];
+    let pts = fwd || (rev ? [...rev].reverse() : [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
+    // Older routes start/end with a leg out to the platform point beside the track;
+    // vehicles stop on the track instead (no spike at every stop).
+    const A = [cur[2],cur[3]], B = [nxt[2],nxt[3]];
+    pts = trimStopEnd(trimStopEnd(pts, A, true), B, false);
+    pts = roundCorners(pts, 18);
+    const cum = [0];
+    for (let i=1;i<pts.length;i++) cum.push(cum[i-1] + distM(pts[i-1], pts[i]));
+    seg = {pts, cum, total: cum[cum.length-1] || 1};
+    segCache.set(key, seg);
+  }
+  return seg;
+}
+// A section that ends exactly at the platform point: if that last leg juts sideways
+// off the track (a spike), drop it; if it just carries on along the track, keep it,
+// lined up with the track. (Never cut real track: on straight lines the platform
+// point is often the only vertex there.)
+function trimStopEnd(pts, P, atStart){
+  if (pts.length < 3) return pts;
+  const a = atStart ? [...pts].reverse() : pts, n = a.length;
+  const last = a[n-1], s1 = a[n-2], s2 = a[n-3];
+  if (distM(last, P) > 0.5 || distM(last, s1) < 0.5) return pts;
+  const kx = 111320*Math.cos(s1[1]*Math.PI/180), ky = 110540;
+  let ux = (s1[0]-s2[0])*kx, uy = (s1[1]-s2[1])*ky; const ul = Math.hypot(ux, uy);
+  if (ul < 0.5) return pts;
+  ux /= ul; uy /= ul;
+  const vx = (last[0]-s1[0])*kx, vy = (last[1]-s1[1])*ky, vl = Math.hypot(vx, vy);
+  const cos = (vx*ux + vy*uy)/(vl || 1);
+  if (vl > 30 || cos > 0.5) return pts;          // a real piece of track: keep it exactly as routed
+  const out = a.slice(0, -1);                     // short leg jutting sideways to the platform: drop it
+  return atStart ? out.reverse() : out;
+}
+// Replace sharp polyline corners with short curves (radius up to R metres), so
+// vehicles turn smoothly instead of snapping at every vertex.
+function roundCorners(pts, R = 18){
+  if (pts.length < 3) return pts;
+  const kx = 111320*Math.cos(pts[0][1]*Math.PI/180), ky = 110540;
+  const out = [pts[0]];
+  for (let k = 1; k < pts.length - 1; k++){
+    const A = pts[k-1], B = pts[k], Cc = pts[k+1];
+    const v1x = (B[0]-A[0])*kx, v1y = (B[1]-A[1])*ky, v2x = (Cc[0]-B[0])*kx, v2y = (Cc[1]-B[1])*ky;
+    const L1 = Math.hypot(v1x, v1y), L2 = Math.hypot(v2x, v2y);
+    if (L1 < 0.3 || L2 < 0.3){ out.push(B); continue; }
+    const th = Math.acos(Math.max(-1, Math.min(1, (v1x*v2x + v1y*v2y)/(L1*L2))));
+    if (th < 0.04 || th > 1.6){ out.push(B); continue; }      // sharp kinks (joins) stay put
+    const c = Math.min(R*Math.tan(th/2), 8, 0.45*L1, 0.45*L2);   // never cut more than 8 m
+    const P1 = [B[0] - (B[0]-A[0])*c/L1, B[1] - (B[1]-A[1])*c/L1];
+    const P2 = [B[0] + (Cc[0]-B[0])*c/L2, B[1] + (Cc[1]-B[1])*c/L2];
+    const n = Math.max(2, Math.min(8, Math.ceil(th/0.2)));
+    for (let m = 0; m <= n; m++){
+      const t = m/n, u = 1 - t;
+      out.push([u*u*P1[0] + 2*u*t*B[0] + t*t*P2[0], u*u*P1[1] + 2*u*t*B[1] + t*t*P2[1]]);
+    }
+  }
+  out.push(pts[pts.length-1]);
+  return out;
+}
+function withCum(pts){
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i-1] + distM(pts[i-1], pts[i]));
+  return {pts, cum, total: cum[cum.length-1] || 1};
+}
+// Where a trip halts at stop i: the end of the arriving section or the start of the
+// departing one, whichever lies closer to the platform; both sections meet there.
+function haltPoint(trip, i){
+  const st = trip.stops, P = [st[i][2], st[i][3]];
+  if (i === 0) return segmentFor(st[0], st[1]).pts[0];
+  const inEnd = segmentFor(st[i-1], st[i]).pts.at(-1);
+  if (i === st.length - 1) return inEnd;
+  const outStart = segmentFor(st[i], st[i+1]).pts[0];
+  if (distM(inEnd, P) <= distM(outStart, P) + 2) return inEnd;
+  // halt at the departing section's start only if it is on the arriving track, or
+  // straight ahead of where the arriving section stops short (no kink either way)
+  const inPts = segmentFor(st[i-1], st[i]).pts;
+  if (distToPath(outStart, inPts) < 6) return outStart;
+  const back = inPts.length > 1 ? inPts.at(-2) : [st[i-1][2], st[i-1][3]];
+  const kx = 111320*Math.cos(P[1]*Math.PI/180), ky = 110540;
+  const ax = (inEnd[0]-back[0])*kx, ay = (inEnd[1]-back[1])*ky, bx = (outStart[0]-inEnd[0])*kx, by = (outStart[1]-inEnd[1])*ky;
+  const cos = (ax*bx + ay*by)/((Math.hypot(ax, ay)*Math.hypot(bx, by)) || 1);
+  return cos > 0.92 && distM(inEnd, outStart) < 40 ? outStart : inEnd;
+}
+function distToPath(J, pts){
+  const kx = 111320*Math.cos(J[1]*Math.PI/180), ky = 110540;
+  let best = Infinity;
+  for (let k = 0; k < pts.length - 1; k++){
+    const A = pts[k], B = pts[k+1], vx = (B[0]-A[0])*kx, vy = (B[1]-A[1])*ky, L2 = vx*vx + vy*vy;
+    const f = L2 ? Math.max(0, Math.min(1, (((J[0]-A[0])*kx)*vx + ((J[1]-A[1])*ky)*vy)/L2)) : 0;
+    best = Math.min(best, Math.hypot((J[0]-A[0])*kx - f*vx, (J[1]-A[1])*ky - f*vy));
+  }
+  return best;
+}
+// Make a path start at J: join at J's closest point within the first 250 m (dropping
+// anything behind it) so the path never runs back on itself.
+function startAt(pts, J){
+  if (distM(J, pts[0]) <= 0.5) return pts;
+  const cum = withCum(pts).cum, kx = 111320*Math.cos(J[1]*Math.PI/180), ky = 110540;
+  let best = {d:Infinity, k:0, q:pts[0]};
+  for (let k = 0; k < pts.length - 1 && cum[k] < 250; k++){
+    const A = pts[k], B = pts[k+1], vx = (B[0]-A[0])*kx, vy = (B[1]-A[1])*ky, L2 = vx*vx + vy*vy;
+    const f = L2 ? Math.max(0, Math.min(1, (((J[0]-A[0])*kx)*vx + ((J[1]-A[1])*ky)*vy)/L2)) : 0;
+    const q = [A[0] + (B[0]-A[0])*f, A[1] + (B[1]-A[1])*f], d = distM(J, q);
+    if (d < best.d) best = {d, k, q};
+  }
+  let out;
+  if (best.d >= 25) out = [J, ...pts];
+  else if (best.d <= 1.5) out = [J, best.q, ...pts.slice(best.k + 1)];
+  else {
+    // join a few track-offsets further on, like a crossover, instead of jumping across
+    const s = withCum(pts), dq = s.cum[best.k] + distM(pts[best.k], best.q);
+    const target = Math.min(s.total, dq + Math.max(10, 4*best.d));
+    let k = best.k; while (k < pts.length - 1 && s.cum[k+1] <= target) k++;
+    out = [J, rawPointAtDist(s, target), ...pts.slice(k + 1)];
+  }
+  return out.filter((p, n, a) => n === 0 || distM(p, a[n-1]) > 0.3);
+}
+// Section i of a trip, running from its halt point at stop i to the one at stop i+1.
+function tripSeg(trip, i){
+  const cache = trip._segs || (trip._segs = []);
+  if (cache[i]) return cache[i];
+  const st = trip.stops, base = segmentFor(st[i], st[i+1]);
+  const J0 = haltPoint(trip, i), J1 = haltPoint(trip, i + 1);
+  let pts = base.pts, changed = false;
+  if (distM(J0, pts[0]) > 0.5){ pts = startAt(pts, J0); changed = true; }
+  if (distM(J1, pts.at(-1)) > 0.5){ pts = startAt([...pts].reverse(), J1).reverse(); changed = true; }
+  return (cache[i] = changed ? withCum(roundCorners(pts, 18)) : base);
+}
+// A point at `off` metres from the vehicle centre along its trip, crossing stops;
+// beyond the trip's first/last stop it continues straight on.
+// The timetable sometimes puts two vehicles of the same kind on the same spot of the
+// same track (e.g. lines 3 and 4 at a shared stop). Like real trams, the one leaving
+// later waits behind: it is moved back along its own path by `back` metres.
+const QUEUE_LEN = {0:31.5, 2:51, 3:13.5};
+const backTarget = new Map(), backNow = new Map();
+function queueVehicles(list){
+  backTarget.clear();
+  const kx = 111320*Math.cos(51.34*Math.PI/180), ky = 110540, cell = 0.0008, grid = new Map();
+  for (const v of list){
+    if (v.tunnel || v.lon === undefined) continue;
+    const k = Math.floor(v.lon/cell) + "," + Math.floor(v.lat/cell);
+    if (!grid.has(k)) grid.set(k, []); grid.get(k).push(v);
+  }
+  const leaves = v => v.trip.stops[Math.min(v.si ?? 0, v.trip.stops.length - 1)][1];
+  for (const a of list){
+    if (a.tunnel || a.lon === undefined) continue;
+    const cx = Math.floor(a.lon/cell), cy = Math.floor(a.lat/cell), L = QUEUE_LEN[a.type];
+    const ux = Math.sin(a.bearing*Math.PI/180), uy = Math.cos(a.bearing*Math.PI/180);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const b of grid.get((cx+dx) + "," + (cy+dy)) || []){
+      if (b === a || b.type !== a.type) continue;
+      const hd = Math.abs(((a.bearing - b.bearing + 540) % 360) - 180);
+      if (hd > 35) continue;                                       // other direction or crossing
+      const rx = (b.lon - a.lon)*kx, ry = (b.lat - a.lat)*ky;
+      const along = rx*ux + ry*uy, perp = Math.abs(rx*uy - ry*ux);
+      if (perp > 3 || Math.abs(along) >= L) continue;              // parallel track, or not overlapping
+      const aBehind = along > 0.5 || (Math.abs(along) <= 0.5 && (leaves(a) > leaves(b) || (leaves(a) === leaves(b) && a.id > b.id)));
+      if (aBehind) backTarget.set(a.id, Math.max(backTarget.get(a.id) || 0, L - along));
+    }
+  }
+}
+// per-frame: glide toward the queue offset instead of jumping
+function updateBack(veh, dt){
+  const target = backTarget.get(veh.id) || 0;
+  let cur = backNow.has(veh.id) ? backNow.get(veh.id) : target;
+  const step = 8*dt;                                               // metres per second
+  cur += Math.max(-step, Math.min(step, target - cur));
+  if (cur < 0.05 && target === 0) backNow.delete(veh.id); else backNow.set(veh.id, cur);
+  veh.back = cur;
+}
+function pointOnTrip(veh, off){
+  const trip = veh.trip, last = trip.stops.length - 2;
+  let i = veh.si ?? 0, d = veh.dist + off - (veh.back || 0), seg = tripSeg(trip, i);
+  while (d < 0 && i > 0){ i--; seg = tripSeg(trip, i); d += seg.total; }
+  while (d > seg.total && i < last){ d -= seg.total; i++; seg = tripSeg(trip, i); }
+  if (d < 0 || d > seg.total){
+    const atEnd = d > 0, e0 = atEnd ? seg.total : 0, over = atEnd ? d - seg.total : -d;
+    const p = rawPointAtDist(seg, e0), q = rawPointAtDist(seg, atEnd ? e0 - 8 : e0 + 8);
+    const L = distM(p, q) || 1;
+    return {lon: p[0] + (p[0]-q[0])/L*over, lat: p[1] + (p[1]-q[1])/L*over};
+  }
+  if (!veh.lateral){ const p = rawPointAtDist(seg, d); return {lon:p[0], lat:p[1]}; }
+  return pointAtDist(seg, d, veh.lateral);
+}
+function rawPointAtDist(seg, d){
+  d = Math.min(seg.total, Math.max(0, d));
+  let i = 1;
+  while (i < seg.cum.length-1 && seg.cum[i] < d) i++;
+  const span = seg.cum[i]-seg.cum[i-1] || 1;
+  const f = Math.min(1, Math.max(0, (d-seg.cum[i-1])/span));
+  const a = seg.pts[i-1], b = seg.pts[i];
+  return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f];
+}
+// Point at arc distance d, heading averaged over a +/-14 m window so it
+// turns gradually through junctions instead of snapping at polyline joints.
+// lateralM shifts right of travel (buses keep to their side of the road).
+function pointAtDist(seg, d, lateralM=0){
+  const p = rawPointAtDist(seg, d);
+  const behind = rawPointAtDist(seg, d-32), ahead = rawPointAtDist(seg, d+32);
+  const bearing = bearingOf(behind, ahead);
+  if (!lateralM) return {lon:p[0], lat:p[1], bearing};
+  const rad = (bearing+90)*Math.PI/180;
+  return {lon:p[0] + Math.sin(rad)*lateralM/(111320*Math.cos(p[1]*Math.PI/180)),
+          lat:p[1] + Math.cos(rad)*lateralM/110540, bearing};
+}
+
+// GTFS times are whole minutes, so consecutive stops often share a minute
+// (arrival at the next stop == departure from this one). Interpolating over a
+// 0 s hop makes the vehicle jump the whole section. For each run of same-minute
+// stops, take the surrounding window (previous stop's departure → next stop
+// with a real gap's arrival) and spread the travel time across it by distance,
+// keeping any dwell. Published times are kept in s[5], s[6] for display.
+function retimeTrip(trip){
+  const st = trip.stops, n = st.length;
+  let any = false;
+  for (let k = 0; k < n-1; k++) if (st[k+1][0] - st[k][1] <= 0){ any = true; break; }
+  if (!any) return 0;
+  const D = [0];
+  for (let k = 1; k < n; k++) D.push(D[k-1] + segmentFor(st[k-1], st[k]).total);
+  for (const s of st) if (s.length < 7) s.push(s[0], s[1]);
+  let runs = 0, i = 0;
+  while (i < n-1){
+    if (st[i+1][0] - st[i][1] > 0){ i++; continue; }
+    let j = i + 1;
+    while (j < n-1 && st[j+1][0] - st[j][1] <= 0) j++;
+    const a = Math.max(0, i-1), b = Math.min(n-1, j+1);
+    let dwell = 0;
+    for (let k = a+1; k < b; k++) dwell += st[k][1] - st[k][0];
+    const travel = st[b][0] - st[a][1] - dwell, span = D[b] - D[a];
+    if (travel > 0 && span > 0){
+      let acc = 0;
+      for (let k = a+1; k < b; k++){
+        const dw = st[k][1] - st[k][0];
+        st[k][0] = st[a][1] + travel * (D[k] - D[a]) / span + acc;
+        st[k][1] = st[k][0] + dw;
+        acc += dw;
+      }
+      runs++;
+    }
+    i = Math.max(b, i + 1);
+  }
+  return runs;
+}
+
+// Trips that run past midnight have GTFS times above 24:00. The replay clock
+// wraps at 24:00, so in the early hours look those trips up at t + 24 h.
+function positionNow(trip){
+  if (state.data.meta.carryover) return positionAt(trip, state.t);
+  return positionAt(trip, state.t) ||
+    (trip.stops[trip.stops.length-1][0] > 86400 ? positionAt(trip, state.t + 86400) : null);
+}
+
+// Position + heading of a trip at time t, or null. Stops: [arr,dep,lon,lat,name]
+function positionAt(trip, t){
+  const st = trip.stops;
+  if (t < st[0][1] || t > st[st.length-1][0]) return null;
+  const type = routeOf(trip).type;
+  const lateral = type===3 ? 2.6 : 0;
+  let lo=0, hi=st.length-1;
+  while (lo < hi){
+    const mid=(lo+hi)>>1;
+    if (st[mid][1] <= t) lo=mid+1; else hi=mid;
+  }
+  const i = Math.max(0, lo-1);
+  const cur = st[i], nxt = st[i+1];
+  const tunnel = type===2 && TUNNEL_STOPS.has(cur[4]) &&
+                 (!nxt || TUNNEL_STOPS.has(nxt[4]));
+  if (t <= cur[1] || i === st.length-1){
+    const si = nxt ? i : i-1, seg = tripSeg(trip, si);
+    const dist = nxt ? 0 : seg.total;
+    const p = pointAtDist(seg, dist, lateral);
+    return {...p, seg, si, dist, lateral, tunnel, atStop:cur[4],
+            next:nxt?.[4], nextArr:nxt?.[5] ?? nxt?.[0]};
+  }
+  const seg = tripSeg(trip, i);
+  const span = nxt[0]-cur[1];
+  const x = span>0 ? ease(Math.min(1,(t-cur[1])/span)) : 1;
+  const dist = x * seg.total;
+  const p = pointAtDist(seg, dist, lateral);
+  return {...p, seg, si:i, dist, lateral, tunnel, atStop:null,
+          next:nxt[4], nextArr:nxt[5] ?? nxt[0]};
+}
+
+const stopIndex = new Map();
+const tripById = new Map();
+function buildStopIndex(){
+  for (const trip of state.data.trips){
+    const r = routeOf(trip);
+    for (const s of trip.stops){
+      const key = `${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}`;     // one entry per platform
+      let e = stopIndex.get(key);
+      if (!e){ e = {key, name:s[4], lon:s[2], lat:s[3], lines:new Map(), deps:[], towards:new Map(), type:r.type};
+               stopIndex.set(key, e); }
+      if (r.type === 0 || (r.type === 2 && e.type === 3)) e.type = r.type;   // tram > S-Bahn > bus
+      e.lines.set(r.type + ":" + r.name, {type:r.type, name:r.name, color:colorOf(trip)});
+      if (s === trip.stops[trip.stops.length-1]) continue;   // terminus: arrivals only
+      e.towards.set(trip.headsign, (e.towards.get(trip.headsign) || 0) + 1);
+      const dep = {t:s[1], line:r.name, type:r.type, headsign:trip.headsign,
+                   color:colorOf(trip)};
+      e.deps.push(dep);
+      if (s[1] >= 86400 && !state.data.meta.carryover) e.deps.push({...dep, t:s[1] - 86400});   // after the 24:00 wrap
+    }
+  }
+  for (const e of stopIndex.values()) e.deps.sort((a,b)=>a.t-b.t);
+  // Tram/S-Bahn platforms: draw the dot where vehicles actually halt on the track when
+  // the timetable's platform point lies off the track (some are 15-90 m away).
+  for (const trip of state.data.trips){
+    if (routeOf(trip).type === 3) continue;
+    trip.stops.forEach((s, i) => {
+      const e = stopIndex.get(`${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}`);
+      if (!e || e.snapped) return;
+      e.snapped = true;
+      const h = haltPoint(trip, i), d = distM(h, [s[2], s[3]]);
+      if (d > 8 && d < 250){ e.lon = h[0]; e.lat = h[1]; }
+    });
+  }
+}
+let selectedStop = null;
+function showStop(key){
+  const e = stopIndex.get(key);
+  if (!e) return;
+  selectedStop = e; state.selected = null; state.follow = false;
+  map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
+  $("card").style.display = "block";
+  $("followBtn").style.display = "none";
+  $("cardTitle").textContent = "🚏 " + e.name;
+  setTimeout(() => { positionCard(); repaint(); });
+  const lines = [...e.lines.values()]
+    .sort((a,b)=>a.type-b.type || a.name.localeCompare(b.name,undefined,{numeric:true}))
+    .map(l=>`<span class="linechip" style="background:${l.color}">${l.name}</span>`).join(" ");
+  // which direction this platform serves (most frequent destinations)
+  const dirs = [...e.towards.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(d => d[0]);
+  const esc = t => t.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  $("cardBody").innerHTML = lines + (dirs.length ? `<br><span style="font-size:12px">This platform → ${dirs.map(esc).join(" · ")}</span>` : "");
+  const next = e.deps.filter(d=>d.t >= state.t).slice(0,5);
+  $("cardNext").innerHTML = next.length
+    ? "<b>Next departures</b> (scheduled)<br>" + next.map(d=>
+        `${fmt(d.t).slice(0,5)} · ${modeName(d.type)} ${d.line} → ${d.headsign}`).join("<br>")
+    : "No more departures today.";
+}
+function routeOf(trip){ return state.data.routes[trip.route]; }
+function modeName(type){ return type===0 ? "Tram" : type===2 ? "S-Bahn" : "Bus"; }
+function colorOf(trip){
+  const r = routeOf(trip);
+  if (r.type===0) return TRAM_COLORS[r.name] || "#d92323";
+  if (r.type===2) return "#007a33";
+  return "#38618c";
+}
+
+let followFrom = 0, lastAtm = 0, atmDirty = true;
+let lastTs = null, lastFollow = 0, lastRiver = 0, lastVehRender = 0;
+function tick(ts){
+  if (lastTs === null) lastTs = ts;
+  const dt = Math.min(0.1, (ts-lastTs)/1000); lastTs = ts;
+  if (state.playing){
+    state.t += dt * state.speed;
+    if (live.on) state.t = (Date.now() - live.midnightMs)/1000;   // locked to the wall clock
+    if (state.t >= 86400) rollOver();
+    $("slider").value = Math.floor(state.t);
+  }
+  $("clock").textContent = fmt(Math.min(state.t, 86399));
+  $("nowBtn").classList.toggle("live", live.on);
+  if (ts - lastVehRender > 33){ lastVehRender = ts; renderVehicles(ts, dt); }
+  // Follow cam: keep the vehicle centred every frame (after the initial fly-in),
+  // but let the user pinch/rotate without fighting them.
+  if (state.follow && state.selected && ts > followFrom && !map.isMoving()){
+    const pos = positionNow(state.selected);
+    if (pos) map.jumpTo({center:[pos.lon, pos.lat]});
+  }
+  // while paused, the map only repaints on camera moves; repaint after scrubs too
+  if (!state.playing && state.data && state.t !== lastPaintT) repaint();
+  if (state.opts.rivers && map.getLayer("river-flow") && ts - lastRiver > 140){
+    lastRiver = ts;
+    const phase = (ts/140|0) % 4;
+    map.setPaintProperty("river-flow", "line-dasharray",
+      [[1.6,1.6],[1.2,0.4,0.4,1.2],[0.8,0.8,0.8,0.8],[0.4,1.2,1.2,0.4]][phase]);
+  }
+  if (state.data && (ts - lastAtm > 200 || atmDirty)){
+    lastAtm = ts;
+    if (map.isStyleLoaded()){              // not while a new map style is still loading
+      atmDirty = false;
+      try { updateAtmosphere(); } catch (e) { atmDirty = true; console.warn(e); }
+    }
+  }
+  drawWeather(ts, dt);
+  requestAnimationFrame(tick);
+}
+
+function renderVehicles(ts, dt){
+  if (!state.data) return;
+  const b = map.getBounds();
+  const padX = (b.getEast()-b.getWest())*0.25, padY = (b.getNorth()-b.getSouth())*0.25;
+  const view = {w:b.getWest()-padX, e:b.getEast()+padX, s:b.getSouth()-padY, n:b.getNorth()+padY};
+  const vehicles = [];
+  let nTram=0, nBus=0, nTrain=0;
+  for (const trip of state.data.trips){
+    const r = routeOf(trip);
+    if (r.type===0 && !state.showTram) continue;
+    if (r.type===3 && !state.showBus) continue;
+    if (r.type===2 && !state.showTrain) continue;
+    const pos = positionNow(trip);
+    if (!pos) continue;
+    if (pos.lon<12.23||pos.lon>12.55||pos.lat<51.23||pos.lat>51.455) continue;
+    if (r.type===0) nTram++; else if (r.type===2) nTrain++; else nBus++;
+    const inView = pos.lon>view.w && pos.lon<view.e && pos.lat>view.s && pos.lat<view.n;
+    if (!inView) continue;
+    vehicles.push({id:trip.id, trip, type:r.type, seg:pos.seg, si:pos.si, dist:pos.dist,
+                   lateral:pos.lateral, tunnel:pos.tunnel, lon:pos.lon, lat:pos.lat, bearing:pos.bearing});
+    if (state.selected?.id === trip.id) updateCard(trip, pos);
+  }
+  state.vehicles = vehicles;
+  queueVehicles(vehicles);
+  $("countTram").textContent = nTram;
+  $("countBus").textContent = nBus;
+  $("countTrain").textContent = nTrain;
+}
+
+function select(trip){
+  state.selected = trip; state.follow = false; selectedStop = null;
+  $("followBtn").style.display = "";
+  $("followBtn").textContent = "Follow vehicle";
+  const coords = [];
+  for (let i=0;i<trip.stops.length-1;i++){
+    const seg = tripSeg(trip, i);
+    for (const p of seg.pts){
+      const last = coords[coords.length-1];
+      if (!last || last[0]!==p[0] || last[1]!==p[1]) coords.push(p);
+    }
+  }
+  const color = colorOf(trip);
+  const feats = [{type:"Feature",geometry:{type:"LineString",coordinates:coords},properties:{color}}];
+  for (const s of trip.stops)
+    feats.push({type:"Feature",geometry:{type:"Point",coordinates:[s[2],s[3]]},properties:{color}});
+  const src = map.getSource("route-line");
+  if (src) src.setData({type:"FeatureCollection",features:feats});
+  sinkUnderBuildings();
+  $("card").style.display = "block";
+  const pos = positionNow(trip);
+  if (pos) updateCard(trip, pos);
+  positionCard();
+  repaint();
+}
+function updateCard(trip, pos){
+  const r = routeOf(trip);
+  $("cardTitle").textContent = `${modeName(r.type)} ${r.name} → ${trip.headsign}`;
+  $("cardBody").textContent = `Scheduled · ${r.agency}` +
+    (pos.tunnel ? " · inside City Tunnel" : "");
+  $("cardNext").textContent = pos.atStop
+    ? `At ${pos.atStop}` + (pos.next ? ` · next ${pos.next} ${fmt(pos.nextArr).slice(0,5)}` : "")
+    : `Next stop ${pos.next} · ${fmt(pos.nextArr).slice(0,5)}`;
+}
+function deselect(){
+  state.selected = null; state.follow = false; selectedStop = null;
+  $("card").style.display = "none";
+  map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
+  repaint();
+}
+
+function drawHistogram(){
+  if (!state.data) return;
+  const bins = new Array(96).fill(0);
+  for (const trip of state.data.trips){
+    const a = trip.stops[0][1], b = trip.stops[trip.stops.length-1][0];
+    const wrap = !state.data.meta.carryover;
+    for (let i=Math.max(0,Math.floor(a/900)); i<=Math.min(wrap ? 1e9 : 95, Math.floor(b/900)); i++) bins[i % 96]++;
+  }
+  const c = $("hist"), ctx = c.getContext("2d");
+  const max = Math.max(...bins), w = c.width/96;
+  ctx.clearRect(0,0,c.width,c.height);
+  bins.forEach((v,i)=>{
+    const h = v/max*(c.height-3);
+    ctx.fillStyle = (i*900 <= state.t) ? "#1a56db" : "#c9d6e8";
+    ctx.fillRect(i*w+0.5, c.height-h, w-1, h);
+  });
+}
+
+$("play").onclick = () => { stopLive(); state.playing=!state.playing; $("play").textContent = state.playing?"❚❚":"▶"; };
+$("back").onclick = () => { stopLive(); state.t = Math.max(0, state.t-300); $("slider").value=state.t; drawHistogram(); };
+$("fwd").onclick  = () => { stopLive(); state.t = Math.min(86399, state.t+300); $("slider").value=state.t; drawHistogram(); };
+$("speed").onchange = e => { state.speed = +e.target.value; if (state.speed !== 1) stopLive(); };
+$("nowBtn").onclick = async () => {
+  const today = berlinNow().date;
+  if (!state.sample && state.data.meta.date !== today) await loadDay(today, false);
+  goLive();
+};
+$("slider").oninput = e => { stopLive(); state.t = +e.target.value; drawHistogram(); };
+$("camera").onchange = e => map.flyTo({...CAMERAS[e.target.value], duration:1600});
+$("aboutBtn").onclick = () => {
+  const a=$("about"); a.style.display = a.style.display==="block" ? "none" : "block";
+  $("layers").style.display = "none";
+};
+$("layersClose").onclick = () => $("layers").style.display = "none";
+$("aboutClose").onclick = () => $("about").style.display = "none";
+document.addEventListener("click", e => {
+  if (!$("layers").contains(e.target) && e.target.id !== "layersBtn")
+    $("layers").style.display = "none";
+  if (!$("about").contains(e.target) && e.target.id !== "aboutBtn")
+    $("about").style.display = "none";
+});
+$("layersBtn").onclick = () => {
+  const a=$("layers"); a.style.display = a.style.display==="block" ? "none" : "block";
+  $("about").style.display = "none";
+};
+$("opt3d").onchange = e => {
+  state.opts.buildings3d = e.target.checked;
+  if (!e.target.checked && map.getLayer("3d-buildings")) map.removeLayer("3d-buildings");
+  else addMapLayers();
+};
+$("optStops").onchange = e => {
+  state.opts.stops = e.target.checked;
+  for (const id of ["tram-lines","sbahn-lines","stops","stops-hit","stop-names"])
+    if (map.getLayer(id)) map.setLayoutProperty(id,"visibility",e.target.checked?"visible":"none");
+  if (e.target.checked) addMapLayers();
+};
+$("optLandmarks").onchange = e => { state.opts.landmarks = e.target.checked; updateLandmarks(); };
+// Sky menu: light (day / night / auto = follow the clock) and weather
+function updateSkyUI(){
+  for (const b of document.querySelectorAll("#sky [data-light]")) b.classList.toggle("on", b.dataset.light === state.light);
+  for (const b of document.querySelectorAll("#sky [data-wx]")) b.classList.toggle("on", b.dataset.wx === state.weather);
+  const light = {day:"☀️", night:"🌙", auto:"🌗"}[state.light];
+  $("rainBtn").textContent = light + (state.weather === "sun" ? "" : WEATHER_ICON[state.weather]);
+}
+$("rainBtn").onclick = () => {
+  const p = $("sky"); p.style.display = p.style.display === "block" ? "none" : "block";
+  $("layers").style.display = "none"; $("about").style.display = "none";
+  updateSkyUI();
+};
+for (const b of document.querySelectorAll("#sky [data-light]"))
+  b.onclick = () => { state.light = b.dataset.light; updateSkyUI(); atmDirty = true; repaint(); };
+for (const b of document.querySelectorAll("#sky [data-wx]"))
+  b.onclick = () => { state.weather = b.dataset.wx; nextBolt = performance.now() + 1500; updateSkyUI(); atmDirty = true; repaint(); };
+document.addEventListener("pointerdown", e => {
+  if (!$("sky").contains(e.target) && e.target.id !== "rainBtn") $("sky").style.display = "none";
+});
+updateSkyUI();
+for (const [k, v] of Object.entries(BASEMAPS)) $("baseMap").add(new Option(v.label, k, false, k === startMap));
+$("baseMap").onchange = e => {
+  setBaseStyle(e.target.value);
+  const u = new URL(location.href); u.searchParams.set("map", e.target.value); history.replaceState(null, "", u);
+  atmLast = {}; atmDirty = true;
+};
+$("optShadows").onchange = e => { state.opts.shadows = e.target.checked; atmDirty = true; repaint(); };
+$("modeTram").onclick = () => { state.showTram=!state.showTram; $("modeTram").classList.toggle("off",!state.showTram); lastVehRender = 0; repaint(); };
+$("modeBus").onclick  = () => { state.showBus=!state.showBus;  $("modeBus").classList.toggle("off",!state.showBus); lastVehRender = 0; repaint(); };
+$("modeTrain").onclick= () => { state.showTrain=!state.showTrain;$("modeTrain").classList.toggle("off",!state.showTrain); lastVehRender = 0; repaint(); };
+$("cardClose").onclick = deselect;
+$("followBtn").onclick = () => {
+  state.follow = !state.follow;
+  $("followBtn").textContent = state.follow ? "Stop following" : "Follow vehicle";
+  if (state.follow && state.selected){
+    const pos = positionNow(state.selected);
+    if (pos) map.flyTo({center:[pos.lon,pos.lat], zoom:16.2, pitch:60, duration:1200});
+    followFrom = performance.now() + 1250;
+  }
+};
+map.on("click", e => {
+  const hit = badgeAt(e.point);
+  if (hit){
+    const trip = tripById.get(hit.id);
+    if (trip){ select(trip); return; }
+  }
+  // nearest stop within 38 px wins (reliable on touch + pitched map)
+  let best=null, bd=38;
+  for (const s of stopIndex.values()){
+    const p = map.project([s.lon,s.lat]);
+    const d = Math.hypot(p.x-e.point.x, p.y-e.point.y);
+    if (d<bd){ bd=d; best=s; }
+  }
+  if (selectedStop || state.selected){ deselect(); return; }
+  if (best && map.getZoom()>=12.8 && state.opts.stops) showStop(best.key);
+  else deselect();
+});
+for (const layerId of ["stops-hit","route-stops"]){
+  map.on("click", layerId, e => {
+    const f = e.features?.[0];
+    if (!f) return;
+    if (f.properties.key) showStop(f.properties.key);
+    else {
+      const [lon,lat] = f.geometry.coordinates;
+      let best=null, bd=1e9;
+      for (const s of stopIndex.values()){
+        const d = distM([lon,lat],[s.lon,s.lat]);
+        if (d<bd){ bd=d; best=s; }
+      }
+      if (best && bd<60) showStop(best.key);
+    }
+  });
+  map.on("mouseenter", layerId, () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", layerId, () => map.getCanvas().style.cursor = "");
+}
+setInterval(drawHistogram, 4000);
 </script>
 </body>
 </html>
