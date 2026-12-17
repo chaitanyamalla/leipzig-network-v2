@@ -1176,6 +1176,9 @@ function startExplore(mode){
   if (first){
     map.dragPan.disable(); map.dragRotate.disable(); map.keyboard.disable(); map.doubleClickZoom.disable();
     map.touchZoomRotate.disableRotation(); map.touchPitch.disable();
+    // without drag-pan the map lets the browser take one-finger swipes (it then cancels our
+    // drag half-way); keep every touch gesture on the map while exploring
+    map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "none";
   }
   map.jumpTo({zoom: mode === "walk" ? 20.1 : VEH[EX.vtype].zoom, pitch: mode === "walk" ? 70 : 66});
   updateExHUD();
@@ -1200,6 +1203,7 @@ function stopExplore(){
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
   map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
   map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
+  map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "";
   for (const id of ["exBar", "exPad", "exGarage"]) $(id).style.display = "none";
   for (const b of document.querySelectorAll("#exPad button")) b.classList.remove("down");
   if (map.getZoom() >= EX_MIN_ZOOM) map.easeTo({zoom:Math.min(EX.saved?.zoom ?? 17, 17.5), pitch:55, duration:700});
@@ -2271,6 +2275,7 @@ function queueVehicles(list){
     if (!grid.has(k)) grid.set(k, []); grid.get(k).push(v);
   }
   const leaves = v => v.trip.stops[Math.min(v.si ?? 0, v.trip.stops.length - 1)][1];
+  const follow = [];                       // [a, b, along]: a queues behind b on the same track
   for (const a of list){
     if (a.tunnel || a.lon === undefined) continue;
     const cx = Math.floor(a.lon/cell), cy = Math.floor(a.lat/cell), L = QUEUE_LEN[a.type];
@@ -2281,18 +2286,84 @@ function queueVehicles(list){
       if (hd > 35) continue;                                       // other direction or crossing
       const rx = (b.lon - a.lon)*kx, ry = (b.lat - a.lat)*ky;
       const along = rx*ux + ry*uy, perp = Math.abs(rx*uy - ry*ux);
-      if (perp > 3 || Math.abs(along) >= L) continue;              // parallel track, or not overlapping
+      if (perp > 3 || Math.abs(along) >= L + 120) continue;       // parallel track, or far apart
       const aBehind = along > 0.5 || (Math.abs(along) <= 0.5 && (leaves(a) > leaves(b) || (leaves(a) === leaves(b) && a.id > b.id)));
-      if (aBehind) backTarget.set(a.id, Math.max(backTarget.get(a.id) || 0, L - along));
+      if (aBehind) follow.push([a, b, along]);
     }
+  }
+  // queues: each one keeps its length behind where the one ahead actually is (which may
+  // itself be waiting), so a third or fourth tram in a queue doesn't drive into the second
+  for (let it = 0; it < 5; it++){
+    let changed = false;
+    for (const [a, b, along] of follow){
+      const need = QUEUE_LEN[a.type] - (along - (backTarget.get(b.id) || 0));
+      if (need > (backTarget.get(a.id) || 0) + 0.01){ backTarget.set(a.id, Math.min(150, need)); changed = true; }
+    }
+    if (!changed) break;
+  }
+  yieldAtCrossings(list, grid, cell, kx, ky);
+}
+// Junctions: paths that cross (or a bus behind a tram on a shared lane). A vehicle never
+// drives into another one's body: of each conflicting pair, the one that reaches the
+// crossing later waits before it until the other has cleared. The order is kept per pair.
+const pairYield = new Map();               // "idA|idB" -> id of the one that waits
+const CROSS_W = 2.7, CROSS_CLEAR = 2.5, CROSS_MAXWAIT = 90;
+function yieldAtCrossings(list, grid, cell, kx, ky){
+  const byId = new Map(list.map(v => [v.id, v]));
+  const pts = (v, back, from, to, step) => {        // path points (metres) at offsets from..to
+    const saved = v.back; v.back = back; const out = [];
+    for (let o = to; o >= from - 0.01; o -= step){ const q = pointOnTrip(v, o); out.push([q.lon*kx, q.lat*ky, o]); }
+    v.back = saved; return out;
+  };
+  const body = (v, back) => pts(v, back, -HALF_LEN[v.type], HALF_LEN[v.type], 1.5);
+  const hits = (P, Q) => P.filter(p => Q.some(q => Math.abs(p[0] - q[0]) < CROSS_W && Math.abs(p[1] - q[1]) < CROSS_W &&
+                                              Math.hypot(p[0] - q[0], p[1] - q[1]) < CROSS_W));
+  const ok = v => v && !v.tunnel && v.lon !== undefined && v.type !== 2 && v.seg;
+  // 1) new conflicts between scheduled positions decide who waits
+  for (const a of list){
+    if (!ok(a)) continue;
+    const cx = Math.floor(a.lon/cell), cy = Math.floor(a.lat/cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const b of grid.get((cx+dx) + "," + (cy+dy)) || []){
+      if (!ok(b) || !(a.id < b.id)) continue;
+      const key = a.id + "|" + b.id;
+      if (pairYield.has(key)) continue;
+      const hd = Math.abs(((a.bearing - b.bearing + 540) % 360) - 180);
+      if (hd <= 35 && a.type === b.type){                         // same track: the queue handles it
+        const ux = Math.sin(a.bearing*Math.PI/180), uy = Math.cos(a.bearing*Math.PI/180);
+        const rx = (b.lon - a.lon)*kx, ry = (b.lat - a.lat)*ky;
+        if (Math.abs(rx*uy - ry*ux) <= 3) continue;               // (merging/diverging tracks are not)
+      }
+      if (hd >= 150) continue;                                     // opposite directions: own tracks/lanes
+      const d = Math.hypot((b.lon - a.lon)*kx, (b.lat - a.lat)*ky);
+      if (d > HALF_LEN[a.type] + HALF_LEN[b.type] + CROSS_W) continue;
+      const SA = body(a, 0), SB = body(b, 0), ia = hits(SA, SB);
+      if (!ia.length) continue;
+      const ib = hits(SB, SA);
+      // the one whose conflict is nearer its nose arrived later
+      const fa = HALF_LEN[a.type] - Math.max(...ia.map(q => q[2])), fb = HALF_LEN[b.type] - Math.max(...(ib.length ? ib : SB).map(q => q[2]));
+      pairYield.set(key, fa < fb - 0.5 ? a.id : fb < fa - 0.5 ? b.id : (a.id > b.id ? a.id : b.id));
+    }
+  }
+  // 2) the waiting one stops short of the other's actual body until it has gone
+  for (const [key, yid] of pairYield){
+    const [ia, ib] = key.split("|"), y = byId.get(yid), o = byId.get(yid === ia ? ib : ia);
+    if (!ok(y) || !ok(o) || Math.hypot((o.lon - y.lon)*kx, (o.lat - y.lat)*ky) > 150){ pairYield.delete(key); continue; }
+    const H = HALF_LEN[y.type], yb = backNow.get(y.id) || 0;
+    const OB = body(o, backNow.get(o.id) || 0);
+    const path = pts(y, 0, -H - CROSS_MAXWAIT, H, 2), zone = hits(path, OB);
+    if (!zone.length){ pairYield.delete(key); continue; }         // other one is gone: done
+    const o1 = Math.min(...zone.map(q => q[2])), o2 = Math.max(...zone.map(q => q[2]));
+    if (o2 < -H - yb + 1 && !backTarget.get(y.id)) { pairYield.delete(key); continue; }   // already past it
+    const need = Math.min(CROSS_MAXWAIT, Math.max(0, H - o1 + CROSS_CLEAR));
+    backTarget.set(y.id, Math.max(backTarget.get(y.id) || 0, need));
   }
 }
 // per-frame: glide toward the queue offset instead of jumping
 function updateBack(veh, dt){
   const target = backTarget.get(veh.id) || 0;
   let cur = backNow.has(veh.id) ? backNow.get(veh.id) : target;
-  const step = 8*dt;                                               // metres per second
-  cur += Math.max(-step, Math.min(step, target - cur));
+  // drop back quickly when something is in the way (16 m/s), catch up gently (8 m/s)
+  cur += Math.max(-8*dt, Math.min(16*dt, target - cur));
   if (cur < 0.05 && target === 0) backNow.delete(veh.id); else backNow.set(veh.id, cur);
   veh.back = cur;
 }
