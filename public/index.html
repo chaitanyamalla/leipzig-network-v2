@@ -2293,27 +2293,46 @@ function buildSnap(){
   }
   SNAP.ready = SNAP.lines.length > 0;
 }
-// nearest point on a track line of this kind: {id, s (metres along the line), d, x, y}
-function snapPoint(kind, x, y, prefer){
+// Nearest point on a track line of this kind: {id, s (metres along the line), d, x, y};
+// it stays on the line it was on (prefer) unless another one is clearly closer, so it doesn't
+// hop at switches. With a travel direction (hx, hy) and keepRight it also returns `right`:
+// the parallel partner track 2.3-5.2 m to the right when the nearest one is the left track
+// of a double track (Leipzig's trams run on the right).
+function snapPoint(kind, x, y, prefer, hx, hy, keepRight){
   const a = SNAP.grid.get(Math.floor(x/SNAP.C) + "," + Math.floor(y/SNAP.C));
   if (!a) return null;
-  let best = null, pref = null;
+  const R = keepRight ? SNAP_MAX + 2 : SNAP_MAX, cands = [];
   for (let k = 0; k < a.length; k += 2){
     const L = SNAP.lines[a[k]]; if (L.kind !== kind) continue;
     const i = a[k+1], [x0, y0] = L.xy[i-1], [x1, y1] = L.xy[i], dx = x1 - x0, dy = y1 - y0, l2 = dx*dx + dy*dy;
     const t = l2 ? Math.max(0, Math.min(1, ((x - x0)*dx + (y - y0)*dy)/l2)) : 0;
     const px = x0 + t*dx, py = y0 + t*dy, d = Math.hypot(x - px, y - py);
-    if (d > SNAP_MAX) continue;
-    const hit = {id:a[k], s:L.cum[i-1] + t*Math.sqrt(l2), d, x:px, y:py};
-    if (!best || d < best.d) best = hit;
-    if (a[k] === prefer && (!pref || d < pref.d)) pref = hit;
+    if (d > R) continue;
+    const l = Math.sqrt(l2) || 1;
+    cands.push({id:a[k], s:L.cum[i-1] + t*l, d, x:px, y:py,
+                par: keepRight ? Math.abs((dx*hx + dy*hy)/l) > 0.9 : false,
+                side: keepRight ? hx*(py - y) - hy*(px - x) : 0});          // > 0: to the left
   }
-  // stay on the same track line unless another one is clearly closer (no hopping at switches)
-  return pref && best && pref.d <= best.d + 0.4 ? pref : best;
+  let best = null, pref = null;
+  for (const c of cands) if (c.d <= SNAP_MAX){
+    if (!best || c.d < best.d) best = c;
+    if (c.id === prefer && (!pref || c.d < pref.d)) pref = c;
+  }
+  if (!best) return null;
+  if (pref && pref.d <= best.d + 0.4) best = pref;
+  if (keepRight && best.par){
+    let right = null;
+    for (const c of cands){
+      const off = best.side - c.side;                                    // > 0: c is right of best
+      if (c.par && off > 2.3 && off < 5.2 && (!right || off < best.side - right.side)) right = c;
+    }
+    best.right = right;
+  }
+  return best;
 }
 function snapPath(pts, kind){
   if (!SNAP.ready || pts.length < 2) return pts;
-  const key = kind + "|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
+  const key = kind + "|r2|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
   const hit = SNAP.cache.get(key); if (hit) return hit;
   // resample the path every ~4 m (metres)
   const P = pts.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), S = [P[0]];
@@ -2323,24 +2342,53 @@ function snapPath(pts, kind){
     const n = Math.max(1, Math.ceil(L/4));
     for (let k = 1; k <= n; k++) S.push([x0 + (x1 - x0)*k/n, y0 + (y1 - y0)*k/n]);
   }
-  const out = []; let prev = null, snapped = 0;
+  const keepRight = kind === "tram", n = S.length;
+  // pass 1: nearest track for every sample (and its right-hand partner for trams)
+  const H = []; let prevId;
+  for (let k = 0; k < n; k++){
+    const end = k === 0 || k === n - 1;                 // ends: no line preference (joins stay continuous)
+    const A = S[Math.max(0, k - 2)], B = S[Math.min(n - 1, k + 2)], hl = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+    const h = snapPoint(kind, S[k][0], S[k][1], end ? undefined : prevId, (B[0] - A[0])/hl, (B[1] - A[1])/hl, keepRight);
+    H.push(h); prevId = h?.id;
+  }
+  // pass 2 (trams): on the left track of a double track -> move to the right-hand one. The
+  // decision is held (runs shorter than 4 samples ~16 m are ignored) and eased over ~20 m.
+  const want = H.map(h => h?.right ? 1 : 0), tgt = want.slice();
+  if (keepRight){
+    for (let k = 1; k < n - 1;){
+      let e = k; while (e < n - 1 && want[e] === want[k]) e++;
+      if (e - k < 4 && want[k] !== tgt[k - 1]) for (let q = k; q < e; q++) tgt[q] = tgt[k - 1];
+      k = e;
+    }
+  }
+  const w = tgt.map((_, k) => {                         // moving average over 5 samples; ends exact
+    if (k === 0 || k === n - 1) return tgt[k];
+    let sum = 0, c = 0;
+    for (let q = Math.max(1, k - 2); q <= Math.min(n - 2, k + 2); q++){ sum += tgt[q]; c++; }
+    return sum/c;
+  });
+  const out = []; let snapped = 0, off = null, last = null;
   const push = (x, y) => { const q = out.at(-1); if (!q || Math.hypot(q[0]-x, q[1]-y) > 0.05) out.push([x, y]); };
-  S.forEach(([x, y], k) => {
-    const end = k === 0 || k === S.length - 1;           // ends: plain nearest (joins stay continuous)
-    const h = snapPoint(kind, x, y, end ? undefined : prev?.id);
-    if (!h){ push(x, y); prev = null; return; }
+  for (let k = 0; k < n; k++){
+    const h = H[k];
+    if (!h){ push(S[k][0], S[k][1]); last = null; continue; }
     snapped++;
-    if (prev && prev.id === h.id && Math.abs(h.s - prev.s) < 40){  // follow the line's own vertices
-      const L = SNAP.lines[h.id], lo = Math.min(prev.s, h.s), hi = Math.max(prev.s, h.s), between = [];
+    if (h.right) off = [h.right.x - h.x, h.right.y - h.y];   // remembered across gaps in the partner
+    const r = h.right ? h.right : (off && w[k] > 0 ? {x:h.x + off[0], y:h.y + off[1], id:-1} : null);
+    const wk = r ? w[k] : 0;
+    const on = wk >= 0.999 ? r : wk <= 0.001 ? h : null;  // fully on one track: follow its vertices
+    if (on && last && on.id === last.id && on.id >= 0 && Math.abs(on.s - last.s) < 40){
+      const L = SNAP.lines[on.id], lo = Math.min(last.s, on.s), hi = Math.max(last.s, on.s), between = [];
       for (let i = 0; i < L.cum.length; i++) if (L.cum[i] > lo + 0.05 && L.cum[i] < hi - 0.05) between.push(L.xy[i]);
-      if (h.s < prev.s) between.reverse();
+      if (on.s < last.s) between.reverse();
       for (const q of between) push(q[0], q[1]);
     }
-    push(h.x, h.y); prev = h;
-  });
+    if (on) push(on.x, on.y); else push(h.x + (r.x - h.x)*wk, h.y + (r.y - h.y)*wk);
+    last = on && on.id >= 0 ? on : null;
+  }
   let len = 0; for (let i = 1; i < out.length; i++) len += Math.hypot(out[i][0]-out[i-1][0], out[i][1]-out[i-1][1]);
   // keep the original where snapping didn't fit (few samples near a track, or a detour)
-  const res = (snapped < S.length*0.6 || len > raw*1.15 + 8) ? pts : out.map(([x, y]) => [x/SNAP_KX, y/SNAP_KY]);
+  const res = (snapped < n*0.6 || len > raw*1.15 + 8) ? pts : out.map(([x, y]) => [x/SNAP_KX, y/SNAP_KY]);
   SNAP.cache.set(key, res);
   return res;
 }
