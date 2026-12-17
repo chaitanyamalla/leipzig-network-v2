@@ -2310,14 +2310,23 @@ const pairYield = new Map();               // "idA|idB" -> id of the one that wa
 const CROSS_W = 2.7, CROSS_CLEAR = 2.5, CROSS_MAXWAIT = 90;
 function yieldAtCrossings(list, grid, cell, kx, ky){
   const byId = new Map(list.map(v => [v.id, v]));
-  const pts = (v, back, from, to, step) => {        // path points (metres) at offsets from..to
-    const saved = v.back; v.back = back; const out = [];
-    for (let o = to; o >= from - 0.01; o -= step){ const q = pointOnTrip(v, o); out.push([q.lon*kx, q.lat*ky, o]); }
-    v.back = saved; return out;
+  const pts = (v, back, from, to, step) => {        // path points (metres) at offsets from..to,
+    const saved = v.back; v.back = back; const out = [];  // with the direction of travel there
+    for (let o = to; o >= from - 0.01; o -= step){ const q = pointOnTrip(v, o); out.push([q.lon*kx, q.lat*ky, o, 0, 0]); }
+    v.back = saved;
+    for (let i = 0; i < out.length; i++){
+      const f = out[Math.max(i - 1, 0)], r = out[Math.min(i + 1, out.length - 1)];
+      const dx = f[0] - r[0], dy = f[1] - r[1], L = Math.hypot(dx, dy) || 1;
+      out[i][3] = dx/L; out[i][4] = dy/L;
+    }
+    return out;
   };
   const body = (v, back) => pts(v, back, -HALF_LEN[v.type], HALF_LEN[v.type], 1.5);
+  // touching points, except where the two run against each other (more than ~155° apart:
+  // opposite directions on neighbouring or overlapping track lines pass, they never wait;
+  // a turn across the oncoming track is still a crossing)
   const hits = (P, Q) => P.filter(p => Q.some(q => Math.abs(p[0] - q[0]) < CROSS_W && Math.abs(p[1] - q[1]) < CROSS_W &&
-                                              Math.hypot(p[0] - q[0], p[1] - q[1]) < CROSS_W));
+                                              Math.hypot(p[0] - q[0], p[1] - q[1]) < CROSS_W && p[3]*q[3] + p[4]*q[4] > -0.9));
   const ok = v => v && !v.tunnel && v.lon !== undefined && v.type !== 2 && v.seg;
   // 1) new conflicts between scheduled positions decide who waits
   for (const a of list){
