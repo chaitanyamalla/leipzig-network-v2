@@ -331,6 +331,15 @@ function autoPath(trip, i, k){
   let pts; try { pts = clone(tripSeg(trip, i).pts); } finally { if (had) OVR.sections.set(k, had); trip._segs = null; }
   return pts;
 }
+function sharedBy(k){                             // lines (and trip counts) that run this exact section
+  const c = new Map();
+  for (const t of state.data.trips){
+    if (routeOf(t).type !== ED.kind) continue;
+    const st = t.stops;
+    for (let j = 0; j < st.length - 1; j++) if (secKey(t, j) === k){ const n = routeName(t); c.set(n, (c.get(n) || 0) + 1); break; }
+  }
+  return [...c].sort((a, b) => b[1] - a[1]);
+}
 function openSection(trip, i){
   if (ED.dirty && !confirm("Discard the changes to the current section?")) return;
   stopPreview();
@@ -343,7 +352,10 @@ function openSection(trip, i){
   $a("admEd").style.display = "";
   panel.querySelector(".body").scrollTop = 0;
   const isDepot = /Straßenbahnhof|Betriebshof/i.test((st.find(s => !s.border)?.[4] || "") + "|" + ([...st].reverse().find(s => !s.border)?.[4] || ""));
-  $a("admEdTitle").innerHTML = `<b>${esc(routeName(trip))}</b> → ${esc(trip.headsign)}${isDepot ? ' <span class="muted">(depot run)</span>' : ""}<br>${i+1}/${st.length - 1}. ${esc(st[i].border ? "Border" : st[i][4])} → ${esc(st[i+1].border ? "Border" : st[i+1][4])}`;
+  const shared = sharedBy(k), others = shared.filter(([n]) => n !== routeName(trip));
+  $a("admEdTitle").innerHTML = `<b>${esc(routeName(trip))}</b> → ${esc(trip.headsign)}${isDepot ? ' <span class="muted">(depot run)</span>' : ""}<br>${i+1}/${st.length - 1}. ${esc(st[i].border ? "Border" : st[i][4])} → ${esc(st[i+1].border ? "Border" : st[i+1][4])}` +
+    `<div class="muted" style="margin-top:3px">Used by ${shared.map(([n, c]) => `<b>${esc(n)}</b> (${c} trips)`).join(", ")}` +
+    (others.length ? ` — <span style="color:#ffd479">an edit here changes all of them</span>` : "") + `</div>`;
   // the whole direction faintly, for context
   const all = []; for (let j = 0; j < st.length - 1; j++) all.push(line(tripSeg(trip, j).pts));
   ensureLayers(); map.getSource("adm-pat").setData({type:"FeatureCollection", features:all});
@@ -492,6 +504,9 @@ function applyEdit(){
   if (!ED.sec) return;
   const {trip, i, k} = ED.sec, st = trip.stops;
   if (ED.pts.length < 2){ msg("A path needs at least two points."); return; }
+  const dA = distM(ED.pts[0], [st[i][2], st[i][3]]), dB = distM(ED.pts.at(-1), [st[i+1][2], st[i+1][3]]);
+  if ((dA > 60 || dB > 60) && !confirm(`The path ${dA > 60 ? `starts ${Math.round(dA)} m from “${st[i][4]}”` : ""}${dA > 60 && dB > 60 ? " and " : ""}${dB > 60 ? `ends ${Math.round(dB)} m from “${st[i+1][4]}”` : ""}.\n` +
+      `Its ends are where vehicles halt, so the sections before and after will join it there. Apply anyway?`)) return;
   const entry = {pts:ED.pts.map(r6), line:routeName(trip), from:st[i][4], to:st[i+1][4], updated:new Date().toISOString()};
   OVR.sections.set(k, entry); pending[k] = entry; savePending(); clearPathCaches();
   ED.dirty = false; SCORES.set(k, measure(trip, i));
