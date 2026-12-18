@@ -2152,7 +2152,8 @@ function addMapLayers(){
   if (!map.getSource("tunnel-line")){
     map.addSource("tunnel-line",{type:"geojson",data:{type:"Feature",
       geometry:{type:"LineString",coordinates:TUNNEL_LINE},properties:{}}});
-    map.addLayer({id:"tunnel-line",type:"line",source:"tunnel-line",
+    // overview of the tunnel when zoomed out; closer in, its two tubes are drawn (sbahn-tunnel-tracks)
+    map.addLayer({id:"tunnel-line",type:"line",source:"tunnel-line",maxzoom:13,
       paint:{"line-color":"#007a33","line-width":3,"line-opacity":0.75,
              "line-dasharray":[2,1.6]},
       layout:{"line-cap":"round","line-join":"round"}});
@@ -2182,7 +2183,7 @@ function addMapLayers(){
       layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
     map.addLayer({id:"sbahn-tunnel-tracks",type:"line",source:"network",      // City Tunnel ramps
       filter:["==",["get","kind"],"sbahntunnel"], minzoom:13,
-      paint:{"line-color":"#5fae7f","line-width":["interpolate",["linear"],["zoom"],13,0.7,17,1.3],"line-dasharray":[3,2]},
+      paint:{"line-color":"#007a33","line-opacity":0.8,"line-width":["interpolate",["linear"],["zoom"],13,1.1,17,2.2],"line-dasharray":[3,2]},
       layout:{"line-cap":"butt","line-join":"round"}}, labelLayer);
     map.addLayer({id:"tram-lines",type:"line",source:"network",
       filter:["==",["get","kind"],"tramline"], minzoom:11,
@@ -2577,7 +2578,8 @@ function buildSnap(){
     const xy = c.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), cum = [0];
     for (let i = 1; i < xy.length; i++) cum.push(cum[i-1] + Math.hypot(xy[i][0]-xy[i-1][0], xy[i][1]-xy[i-1][1]));
     // dir: a one-way S-Bahn track (+1 along its points, -1 against), from the route relations
-    const id = SNAP.lines.push({kind:(f.properties?.kind === "rail" ? "rail" : "tram"), c, xy, cum, dir:f.properties?.dir || 0}) - 1;
+    const id = SNAP.lines.push({kind:(f.properties?.kind === "rail" ? "rail" : "tram"), c, xy, cum, dir:f.properties?.dir || 0,
+                                tunnel:!!f.properties?.tunnel}) - 1;
     for (let i = 1; i < xy.length; i++){
       const [x0, y0] = xy[i-1], [x1, y1] = xy[i];
       for (let gx = Math.floor((Math.min(x0, x1) - SNAP_MAX_RAIL)/C); gx <= Math.floor((Math.max(x0, x1) + SNAP_MAX_RAIL)/C); gx++)
@@ -2766,6 +2768,20 @@ function routeOnTracks(kind, a, b, oneway){
   const Bn = L[bestEnd.id];
   pts.push(...sub(bestEnd.id, bestEnd.dir > 0 ? 0 : Bn.len, b.s));
   return pts;
+}
+// City Tunnel: between two underground stations the train runs in its own tube - routed
+// along the OSM tunnel tracks (the dashed green lines), each tube only in its direction.
+function tunnelRoute(A, B){
+  if (!SNAP.ready) return null;
+  const P = q => [q[0]*SNAP_KX, q[1]*SNAP_KY], LL = q => [q[0]/SNAP_KX, q[1]/SNAP_KY];
+  const near = q => snapAll("rail", ...P(q), 30).filter(c => SNAP.lines[c.id].tunnel).sort((a, b) => a.d - b.d).slice(0, 4);
+  let best = null;
+  for (const a of near(A)) for (const b of near(B)){
+    const r = routeOnTracks("rail", a, b, true); if (!r || r.length < 2) continue;
+    let L = a.d + b.d; for (let k = 1; k < r.length; k++) L += Math.hypot(r[k][0] - r[k-1][0], r[k][1] - r[k-1][1]);
+    if (!best || L < best.L) best = {r, L};
+  }
+  return best ? best.r.map(LL) : null;          // ends on the tube itself, not out at the platform point
 }
 // Map matching (Viterbi): every ~4 m sample picks a track; the cost of a choice is its distance
 // from the path, a penalty for the oncoming (left) track of a plain double track (Leipzig runs on
@@ -2965,9 +2981,12 @@ function tripSeg(trip, i){
   if (distM(J0, pts[0]) > 0.5){ pts = startAt(pts, J0); changed = true; }
   if (distM(J1, pts.at(-1)) > 0.5){ pts = startAt([...pts].reverse(), J1).reverse(); changed = true; }
   if (changed) pts = roundCorners(pts, 18);
-  // trams and S-Bahn run exactly on the drawn OSM track lines (not in the City Tunnel)
-  const type = routeOf(trip).type;
-  if (SNAP.ready && (type === 0 || (type === 2 && !(TUNNEL_STOPS.has(st[i][4]) && TUNNEL_STOPS.has(st[i+1][4]))))){
+  // trams and S-Bahn run exactly on the drawn OSM track lines; in the City Tunnel on its tubes
+  const type = routeOf(trip).type, inTunnel = type === 2 && TUNNEL_STOPS.has(st[i][4]) && TUNNEL_STOPS.has(st[i+1][4]);
+  if (inTunnel){
+    const r = tunnelRoute(J0, J1);
+    if (r){ pts = r; changed = true; }
+  } else if (SNAP.ready && (type === 0 || type === 2)){
     const sn = snapPath(pts, type === 0 ? "tram" : "rail");
     if (sn !== pts){ pts = sn; changed = true; }
   }
