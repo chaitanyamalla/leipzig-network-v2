@@ -106,23 +106,25 @@
   #exBar .hint{color:#66788c;font-size:11px}
   #exBar button{border:1px solid #d7dee8;background:#fff;border-radius:9px;padding:6px 10px;cursor:pointer;font-size:13px;font-weight:650}
   #exBar button.on{background:#1a56db;border-color:#1a56db;color:#fff}
-  #exPad{display:none;position:absolute;left:12px;z-index:4;grid-template-columns:54px 54px 54px;grid-template-rows:54px 54px;gap:6px;
-    touch-action:none;user-select:none;-webkit-user-select:none}
-  #exPad button{border:1px solid rgba(20,30,45,.18);background:rgba(255,255,255,.88);border-radius:14px;font-size:21px;color:#17202b;
-    box-shadow:0 4px 14px rgba(20,30,45,.18);touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  #exPad button.down{background:#1a56db;color:#fff}
-  #exPad [data-k=up]{grid-column:2;grid-row:1}#exPad [data-k=left]{grid-column:1;grid-row:2}
-  #exPad [data-k=down]{grid-column:2;grid-row:2}#exPad [data-k=right]{grid-column:3;grid-row:2}
-  body.night #exMenu button, body.night #exBar button, body.night #exPad button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
+  /* the thumb wheel: slide the knob - up/down = forward/back, left/right = turn, further = more */
+  #exPad{display:none;position:absolute;left:14px;z-index:4;width:132px;height:132px;border-radius:50%;
+    background:radial-gradient(circle,rgba(255,255,255,.5) 0 34%,rgba(255,255,255,.3) 35% 100%);
+    border:1px solid rgba(20,30,45,.16);box-shadow:0 4px 16px rgba(20,30,45,.18);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  #exPad .tick{position:absolute;color:rgba(23,32,43,.45);font-size:11px;line-height:1;pointer-events:none}
+  #exPad .knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;
+    background:#fff;border:1px solid rgba(20,30,45,.18);box-shadow:0 3px 10px rgba(20,30,45,.28);pointer-events:none;
+    transition:transform .18s ease-out}
+  #exPad.held .knob{transition:none;background:#1a56db;border-color:#1a56db}
+  body.night #exMenu button, body.night #exBar button{background:#1d2633;color:#e8eef7;border-color:rgba(255,255,255,.18)}
+  body.night #exPad{background:radial-gradient(circle,rgba(29,38,51,.6) 0 34%,rgba(29,38,51,.4) 35% 100%);border-color:rgba(255,255,255,.16)}
+  body.night #exPad .knob{background:#2a3647;border-color:rgba(255,255,255,.2)} body.night #exPad .tick{color:rgba(232,238,247,.5)}
   body.night #exBar button.on{background:#1a56db}
   @media (max-width:700px){
     #exBar .hint, #exBar .txt{display:none}
     #exBar{padding:4px 5px 4px 10px;gap:4px;border-radius:999px;font-size:13px;font-weight:650}
     #exBar button{padding:4px 9px;font-size:15px;line-height:1.25;border-radius:999px}
-    #exPad{grid-template-columns:46px 46px 46px;grid-template-rows:46px 46px;gap:5px;left:8px}
-    #exPad button{font-size:16px;border-radius:12px;background:rgba(255,255,255,.5);backdrop-filter:blur(3px);
-      -webkit-backdrop-filter:blur(3px);box-shadow:0 2px 8px rgba(20,30,45,.15);border-color:rgba(20,30,45,.12)}
-    body.night #exPad button{background:rgba(29,38,51,.55)}
+    #exPad{left:10px;width:124px;height:124px}
   }
   #exGarage{display:none;z-index:5;left:50%;transform:translateX(-50%);width:min(400px,calc(100% - 20px));padding:10px 12px;font-size:12px}
   #exGarage .veh{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
@@ -262,13 +264,15 @@
 
 <div class="panel" id="exMenu"><b>Explore the city in 3D</b>
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
-  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.</small></div>
+  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.</small></div>
 <div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
   <button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
 <div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
   <div class="sw" id="exSw"><span class="ttl" style="margin:0 4px 0 0">Colour</span></div></div>
-<div id="exPad"><button data-k="up" aria-label="Forward">▲</button><button data-k="left" aria-label="Left">◀</button>
-  <button data-k="down" aria-label="Back">▼</button><button data-k="right" aria-label="Right">▶</button></div>
+<div id="exPad" role="application" aria-label="Steering wheel: slide to move">
+  <span class="tick" style="left:50%;top:7px;transform:translateX(-50%)">▲</span><span class="tick" style="left:50%;bottom:7px;transform:translateX(-50%)">▼</span>
+  <span class="tick" style="top:50%;left:8px;transform:translateY(-50%)">◀</span><span class="tick" style="top:50%;right:8px;transform:translateY(-50%)">▶</span>
+  <div class="knob"></div></div>
 <footer class="panel" id="controls">
   <div id="row">
     <button class="ctl" id="back" title="Back 5 minutes">−5m</button>
@@ -323,8 +327,8 @@ const DE = {
   "Time of day":"Tageszeit", "Camera view":"Kameraansicht", "Day / night and weather":"Tag / Nacht und Wetter",
   "Close":"Schließen", "Point north":"Nach Norden ausrichten",
   "Explore the city in 3D":"Die Stadt in 3D erkunden", "🚶 Walk":"🚶 Gehen", "🚗 Drive":"🚗 Fahren",
-  "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: the arrow pad.":
-    "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: das Pfeilfeld.",
+  "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.":
+    "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: das Rad schieben.",
   "Arrows / WASD · drag to look · Esc":"Pfeile / WASD · ziehen zum Umsehen · Esc",
   "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Run":"Rennen", "Exit":"Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
   "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
@@ -885,7 +889,7 @@ const VEH = {
   escooter: {name:"E-scooter",   de:"E-Scooter",   icon:"🛴", kmh:20, acc:3.0, turn:130, circles:[[0.3,0.4],[-0.3,0.4]], color:"#22262b", lead:5, zoom:20.0, scale:1.3},
 };
 const SWATCHES = ["#d62d2d","#f07c1b","#f2c200","#1f9d55","#1f6feb","#7c3aed","#8fb7c9","#efe6c8","#f7f7f5","#22262b"];
-const EX = {on:false, mode:"walk", vtype:"hatch", lon:0, lat:0, heading:0, speed:0, phase:0, run:false, camBrg:0,
+const EX = {stick:{x:0, y:0, id:null}, on:false, mode:"walk", vtype:"hatch", lon:0, lat:0, heading:0, speed:0, phase:0, run:false, camBrg:0,
             keys:{up:0, down:0, left:0, right:0}, saved:null, colors:{walk:"#1f6feb"},
             look:{brg:0, pitch:0, drag:null, releasedAt:0}};
 try { const v = JSON.parse(localStorage.getItem("exStyle") || "{}");
@@ -975,17 +979,22 @@ function exStep(dt){
   const [kx, ky] = exK(EX.lat);
   const far = Math.hypot((EX.lon - COL.lon0)*kx, (EX.lat - COL.lat0)*ky) > 160;
   if (far || (COL.stale && performance.now() - COL.at > 900)) buildColliders();
-  const k = EX.keys, walk = EX.mode === "walk", fwd = k.up - k.down, turn = k.right - k.left;
+  // keys (on/off) plus the thumb wheel (how far it is pushed: -1 .. 1)
+  const k = EX.keys, walk = EX.mode === "walk", st = EX.stick;
+  const fwd = clamp(k.up - k.down + st.y, -1, 1), turn = clamp(k.right - k.left + st.x, -1, 1);
   const h0 = EX.heading;
   if (walk){
-    const target = fwd > 0 ? (EX.run ? 4.3 : 1.7) : fwd < 0 ? -1.1 : 0;
+    const run = EX.run || st.y > 0.9;                      // the wheel pushed to the edge: jog
+    const target = fwd > 0 ? (run ? 4.3 : 1.7)*Math.min(1, fwd/0.6) : fwd < 0 ? -1.1*Math.min(1, -fwd/0.6) : 0;
     EX.speed += clamp(target - EX.speed, -9*dt, 9*dt);
     EX.heading += turn*150*dt;
   } else {
-    const v = VEH[EX.vtype], vmax = v.kmh/3.6;
-    if (fwd > 0) EX.speed += (EX.speed < 0 ? 2.2*v.acc : v.acc)*dt;
-    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 2.2*v.acc : 0.7*v.acc)*dt;
+    const v = VEH[EX.vtype], vmax = v.kmh/3.6, a = Math.abs(fwd);
+    if (fwd > 0) EX.speed += (EX.speed < 0 ? 2.2*v.acc : v.acc)*a*dt;
+    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 2.2*v.acc : 0.7*v.acc)*a*dt;
     else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
+    // a half-pushed wheel holds about half speed (keys: full)
+    if (st.y > 0 && !k.up) EX.speed = Math.min(EX.speed, vmax*Math.max(0.15, st.y));
     EX.speed = clamp(EX.speed, -Math.min(5, vmax*0.3), vmax);
     EX.heading += turn*Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed))*Math.sign(EX.speed)*dt;
   }
@@ -1195,7 +1204,7 @@ function startExplore(mode){
   updateExHUD();
   $("exBar").style.display = "flex";
   const touch = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
-  $("exPad").style.display = touch ? "grid" : "none";          // desktop: keyboard
+  $("exPad").style.display = touch ? "block" : "none";         // desktop: keyboard
   placeExUI(); updateExButton();
   repaint();
 }
@@ -1216,7 +1225,7 @@ function stopExplore(){
   map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
   map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "";
   for (const id of ["exBar", "exPad", "exGarage"]) $(id).style.display = "none";
-  for (const b of document.querySelectorAll("#exPad button")) b.classList.remove("down");
+  exWheelRelease();
   if (map.getZoom() >= EX_MIN_ZOOM) map.easeTo({zoom:Math.min(EX.saved?.zoom ?? 17, 17.5), pitch:55, duration:700});
   updateExButton(); repaint();
 }
@@ -1328,7 +1337,7 @@ $("exStyle").onclick = () => {
     const d = EX.look.drag; if (!EX.on || !d || !ptrs.has(e.pointerId)) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.moved = Math.max(d.moved, Math.hypot(dx, dy));
-    EX.look.brg = clamp(d.brg - dx*0.35, -180, 180);
+    EX.look.brg = clamp(d.brg + dx*0.35, -180, 180);           // drag right: look right
     EX.look.pitch = clamp(d.pitch - dy*0.18, -40, 8);
     repaint();
   });
@@ -1357,13 +1366,33 @@ addEventListener("keyup", e => {
   const k = EX_KEYS[e.code]; if (k) EX.keys[k] = 0;
 });
 addEventListener("blur", () => { for (const k in EX.keys) EX.keys[k] = 0; });
-for (const b of document.querySelectorAll("#exPad button")){
-  const k = b.dataset.k;
-  const down = e => { e.preventDefault(); e.stopPropagation(); EX.keys[k] = 1; b.classList.add("down"); try { b.setPointerCapture(e.pointerId); } catch(_){} };
-  const up = () => { EX.keys[k] = 0; b.classList.remove("down"); };
-  b.addEventListener("pointerdown", down); b.addEventListener("pointerup", up);
-  b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
-  b.addEventListener("contextmenu", e => e.preventDefault());
+// the thumb wheel: the knob follows the thumb within the ring; its offset is the input
+// (a small dead zone in the middle), and it springs back to the centre when let go
+function exWheelRelease(){
+  EX.stick.x = EX.stick.y = 0; EX.stick.id = null;
+  const pad = $("exPad"); pad.classList.remove("held"); pad.querySelector(".knob").style.transform = "";
+}
+{
+  const pad = $("exPad"), knob = pad.querySelector(".knob");
+  const set = e => {
+    const r = pad.getBoundingClientRect(), R = r.width/2 - 18;
+    let dx = e.clientX - (r.left + r.width/2), dy = e.clientY - (r.top + r.height/2);
+    const d = Math.hypot(dx, dy); if (d > R){ dx *= R/d; dy *= R/d; }
+    knob.style.transform = `translate(${dx}px,${dy}px)`;
+    const dead = 0.12, f = v => Math.abs(v) < dead ? 0 : Math.sign(v)*(Math.abs(v) - dead)/(1 - dead);
+    EX.stick.x = f(dx/R); EX.stick.y = f(-dy/R);
+    repaint();
+  };
+  pad.addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation();
+    EX.stick.id = e.pointerId; pad.classList.add("held");
+    try { pad.setPointerCapture(e.pointerId); } catch(_){}
+    set(e);
+  });
+  pad.addEventListener("pointermove", e => { if (e.pointerId === EX.stick.id){ e.preventDefault(); set(e); } });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"])
+    pad.addEventListener(t, e => { if (e.pointerId === EX.stick.id) exWheelRelease(); });
+  pad.addEventListener("contextmenu", e => e.preventDefault());
 }
 
 /* ---------- Zoom while the camera follows something (vehicle, walker, car) ----------
@@ -1430,7 +1459,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
     if (FZ.on && FZ.orbit && FZ.ptrs.size === 1 && !EX.on){
       const o = FZ.orbit;
       if (Math.hypot(e.clientX - o.x, e.clientY - o.y) > 5) FZ.dragAt = performance.now();
-      map.jumpTo({bearing:o.brg - (e.clientX - o.x)*0.35,
+      map.jumpTo({bearing:o.brg + (e.clientX - o.x)*0.35,         // drag right: turn right
                   pitch:clamp(o.pitch - (e.clientY - o.y)*0.25, 0, map.getMaxPitch())});
       repaint();
     }
