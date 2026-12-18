@@ -2524,7 +2524,7 @@ function startAt(pts, J){
    between two samples on the same track line the path follows that line's own vertices. So the
    vehicles run exactly on the lines that are drawn. Where no track is near, the path is kept. */
 const SNAP = {lines:[], grid:new Map(), C:25, ready:false, cache:new Map()};
-const SNAP_KX = 111320*Math.cos(51.34*Math.PI/180), SNAP_KY = 110540, SNAP_MAX = 4, SNAP_MAX_RAIL = 9;
+const SNAP_KX = 111320*Math.cos(51.34*Math.PI/180), SNAP_KY = 110540, SNAP_MAX = 4, SNAP_MAX_RAIL = 15;   // rail: an island platform puts the two directions ~12 m apart
 function buildSnap(){
   SNAP.lines = []; SNAP.grid = new Map(); SNAP.cache = new Map(); SNAP.ready = false;
   if (!TRACKS) return;
@@ -2533,7 +2533,8 @@ function buildSnap(){
     const c = f.geometry.coordinates; if (c.length < 2) continue;
     const xy = c.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), cum = [0];
     for (let i = 1; i < xy.length; i++) cum.push(cum[i-1] + Math.hypot(xy[i][0]-xy[i-1][0], xy[i][1]-xy[i-1][1]));
-    const id = SNAP.lines.push({kind:(f.properties?.kind === "rail" ? "rail" : "tram"), c, xy, cum}) - 1;
+    // dir: a one-way S-Bahn track (+1 along its points, -1 against), from the route relations
+    const id = SNAP.lines.push({kind:(f.properties?.kind === "rail" ? "rail" : "tram"), c, xy, cum, dir:f.properties?.dir || 0}) - 1;
     for (let i = 1; i < xy.length; i++){
       const [x0, y0] = xy[i-1], [x1, y1] = xy[i];
       for (let gx = Math.floor((Math.min(x0, x1) - SNAP_MAX_RAIL)/C); gx <= Math.floor((Math.max(x0, x1) + SNAP_MAX_RAIL)/C); gx++)
@@ -2598,8 +2599,9 @@ function snapCands(kind, x, y, hx, hy){
     if (d > R) continue;
     const prev = best.get(a[k]); if (prev && prev.d <= d) continue;      // one point per track line
     const l = Math.sqrt(l2) || 1;
-    best.set(a[k], {id:a[k], s:L.cum[i-1] + t*l, d, x:px, y:py,
-                    par:Math.abs((dx*hx + dy*hy)/l) > 0.9, side:hx*(py - y) - hy*(px - x)});   // side > 0: left
+    const fw = (dx*hx + dy*hy)/l;                         // > 0: heading along the line's points
+    best.set(a[k], {id:a[k], s:L.cum[i-1] + t*l, d, x:px, y:py, fw,
+                    par:Math.abs(fw) > 0.9, side:hx*(py - y) - hy*(px - x)});   // side > 0: left
   }
   return [...best.values()];
 }
@@ -2662,11 +2664,12 @@ function trackGraph(kind){
 }
 // Route along the tracks from point a to point b (Dijkstra over lines, no turns sharper than
 // ~60 degrees at junctions, so no U-turns). Returns metre points or null.
-function routeOnTracks(kind, a, b){
+function routeOnTracks(kind, a, b, oneway){
   const G = trackGraph(kind), L = SNAP.lines;
   const straight = Math.hypot(b.x - a.x, b.y - a.y), maxLen = straight*3 + 300;
+  const ok = (id, dir) => !oneway || !L[id].dir || L[id].dir === dir;     // one-way tracks: only their way
   let best = Infinity, bestEnd = null;
-  if (a.id === b.id){ best = Math.abs(b.s - a.s); bestEnd = {direct:true}; }
+  if (a.id === b.id && ok(a.id, b.s >= a.s ? 1 : -1)){ best = Math.abs(b.s - a.s); bestEnd = {direct:true}; }
   const dist = new Map(), prev = new Map(), heap = [];
   const push = (c, st) => { heap.push([c, st]); let i = heap.length - 1;
     while (i > 0){ const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -2677,7 +2680,8 @@ function routeOnTracks(kind, a, b){
     return top; };
   // states: "id|dir" = travelling along line id forwards (1) or backwards (-1), reaching its far end
   const A = L[a.id];
-  for (const dir of [1, -1]){ const c = dir > 0 ? A.len - a.s : a.s, st = a.id + "|" + dir; dist.set(st, c); prev.set(st, null); push(c, st); }
+  for (const dir of [1, -1]){ if (!ok(a.id, dir)) continue;
+    const c = dir > 0 ? A.len - a.s : a.s, st = a.id + "|" + dir; dist.set(st, c); prev.set(st, null); push(c, st); }
   let guard = 0;
   while (heap.length && guard++ < 20000){
     const [c, st] = pop(); if (c > dist.get(st) + 1e-9 || c >= best || c > maxLen) continue;
@@ -2687,7 +2691,7 @@ function routeOnTracks(kind, a, b){
     for (const nb of G.nodes.get(nodeKey) || []){
       if (nb.id === id && nb.end === (dir > 0 ? 1 : 0)) continue;
       const M = L[nb.id], ndir = nb.end === 0 ? 1 : -1, t = nb.end === 0 ? M.t0 : M.t1;
-      if (hx*t[0] + hy*t[1] < 0.5) continue;                              // too sharp: no U-turns
+      if (hx*t[0] + hy*t[1] < 0.5 || !ok(nb.id, ndir)) continue;          // too sharp (no U-turns) / one-way
       if (nb.id === b.id){                                                // arrived on the target line
         const tot = c + (ndir > 0 ? b.s : M.len - b.s);
         if (tot < best){ best = tot; bestEnd = {from:st, id:nb.id, dir:ndir}; }
@@ -2726,7 +2730,7 @@ function routeOnTracks(kind, a, b){
 // changes where it clearly should. Changes between parallel tracks are eased over ~24 m.
 function snapPath(pts, kind){
   if (!SNAP.ready || pts.length < 2) return pts;
-  const key = kind + "|v8|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
+  const key = kind + "|v14|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
   const hit = SNAP.cache.get(key); if (hit) return hit;
   const P = pts.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), S = [P[0]];
   let raw = 0;
@@ -2735,8 +2739,12 @@ function snapPath(pts, kind){
     const n = Math.max(1, Math.ceil(L/4));
     for (let k = 1; k <= n; k++) S.push([x0 + (x1 - x0)*k/n, y0 + (y1 - y0)*k/n]);
   }
-  const n = S.length, rail = kind === "rail", SIG2 = 2*(rail ? 3 : 1.6)**2;
-  const MAXD = rail ? SNAP_MAX_RAIL : SNAP_MAX, LEFT = 4, SWITCH = 7, GAP = 14;
+  // the timetable shape is shared by both directions and only roughly placed: for trains it
+  // picks the corridor, while keep-right and the cost of changing tracks pick the track
+  const n = S.length, rail = kind === "rail", SIG2 = 2*(rail ? 5 : 1.6)**2;
+  // a train holds its track (changing costs more), a tram may change at junctions more freely
+  const MAXD = rail ? SNAP_MAX_RAIL : SNAP_MAX, LEFT = 4, SWITCH = rail ? 22 : 7, GAP = 14, WRONG = 8;
+  const wrongWay = c => SNAP.lines[c.id].dir && c.fw*SNAP.lines[c.id].dir < -0.5;   // against a one-way track
   // candidates + emission costs
   const C = [], E = [], farEnd = [false, false];
   for (let k = 0; k < n; k++){
@@ -2745,10 +2753,15 @@ function snapPath(pts, kind){
     const pars = cs.filter(c => c.par);
     const plain = pars.length === 2;                    // plain double track here
     const e = cs.map(c => {
-      let cost = c.d*c.d/SIG2 + (c.d > MAXD ? 20 : 0);
+      let cost = c.d*c.d/SIG2 + (c.d > MAXD ? 20 : 0) + (wrongWay(c) ? WRONG : 0);
       // only on a plain double track: at multi-track stops (e.g. Hauptbahnhof's platforms) and in
       // rail corridors the neighbouring track belongs to other platforms or trains
-      if (c.par && plain && pars.some(o => o !== c && c.side - o.side > 2.3 && c.side - o.side < 5.2)) cost += LEFT;
+      const hasRight = pars.some(o => o !== c && c.side - o.side > 2.3 && c.side - o.side < 5.2);
+      if (c.par && plain && hasRight) cost += LEFT;
+      // railway corridors (e.g. Gohlis: three tracks, up to ~12 m apart at the island platform):
+      // keep off the leftmost track of the group
+      else if (rail && c.par && pars.some(o => o !== c && c.side - o.side > 2.3 && c.side - o.side < 14)
+               && !pars.some(o => o !== c && o.side - c.side > 2.3 && o.side - c.side < 14)) cost += LEFT;
       return cost;
     });
     // the two ends (stops shared with the neighbouring stretch) take the locally best track,
@@ -2824,6 +2837,35 @@ function snapPath(pts, kind){
       }
     }
   }
+  // S-Bahn: where it would still run against a one-way track (its own track is too far from the
+  // timetable shape, e.g. on a flyover), route through the track network between the good points
+  const insert = new Map();
+  if (rail){
+    const bad = k => pick[k] >= 0 && wrongWay(C[k][pick[k]]);
+    for (let k = 1; k < n - 1; k++){
+      if (!bad(k)) continue;
+      // the stretch: wrong-way picks, possibly mixed with short "no track" gaps around them
+      let k1 = k; while (k1 < n - 1 && (bad(k1 + 1) || pick[k1 + 1] === -2)) k1++;
+      while (k1 > k && pick[k1] === -2) k1--;
+      let a = k - 1; for (let g = 0; a > 0 && pick[a] === -2 && g < 30; g++) a--;
+      let b = k1 + 1; for (let g = 0; b < n - 1 && pick[b] === -2 && g < 30; g++) b++;
+      // the matched track just before/after may be a neighbouring track that only joins further
+      // on: try anchors further out (every ~20 m, up to ~600 m) until a route exists
+      const good = q => pick[q] >= 0 && !bad(q);
+      let done = false;
+      if (k1 - k >= 5){
+        for (let a2 = a; !done && a2 >= Math.max(0, a - 100); a2 -= 5){
+          if (!good(a2)) continue;
+          for (let b2 = b; !done && b2 <= Math.min(n - 1, b + 150); b2 += 5){
+            if (!good(b2)) continue;
+            const r = routeOnTracks("rail", C[a2][pick[a2]], C[b2][pick[b2]], true);
+            if (r && r.length >= 2){ insert.set(a2, r); for (let q = a2 + 1; q < b2; q++) pick[q] = -4; b = b2; done = true; }
+          }
+        }
+      }
+      k = Math.max(k, b - 1);
+    }
+  }
   // a platform beside the street: drop the path's short detour off the track to reach it
   if (farEnd[0]) for (let k = 1; k < Math.min(n - 1, 40) && pick[k] === -2; k++) pick[k] = -4;
   if (farEnd[1]) for (let k = n - 2; k > Math.max(0, n - 41) && pick[k] === -2; k--) pick[k] = -4;
@@ -2855,6 +2897,7 @@ function snapPath(pts, kind){
       for (const q of between) push(q[0], q[1]);
     }
     push(Q[k][0], Q[k][1]);
+    if (insert.has(k)) for (const q of insert.get(k)) push(q[0], q[1]);
   }
   let len = 0; for (let i = 1; i < out.length; i++) len += Math.hypot(out[i][0]-out[i-1][0], out[i][1]-out[i-1][1]);
   // keep the original where matching didn't fit (few samples near a track, or a detour)
