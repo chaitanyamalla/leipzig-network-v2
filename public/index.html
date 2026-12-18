@@ -226,7 +226,7 @@
   <div class="skyrow"><span>Light</span>
     <button data-light="day">☀️ Day</button><button data-light="night">🌙 Night</button><button data-light="auto">🌗 Auto</button></div>
   <div class="skyrow"><span>Weather</span>
-    <button data-wx="sun">Clear</button><button data-wx="rain">🌧 Rain</button><button data-wx="storm">⛈ Storm</button></div>
+    <button data-wx="sun">Clear</button><button data-wx="rain">🌧 Rain</button><button data-wx="snow">❄️ Snow</button></div>
   <div class="skynote">Auto follows the clock: sunrise, sunset and night.</div>
 </section>
 
@@ -305,7 +305,7 @@ const DE = {
   "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten",
   "Base map":"Grundkarte", "v2 · base map lab":"v2 · Grundkarten-Labor",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
-  "Clear":"Klar", "🌧 Rain":"🌧 Regen", "⛈ Storm":"⛈ Gewitter",
+  "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
   "Auto follows the clock: sunrise, sunset and night.":"Auto folgt der Uhr: Sonnenaufgang, Sonnenuntergang und Nacht.",
   "LVB trams":"LVB-Straßenbahnen", "LVB buses":"LVB-Busse", "MDV trains":"MDV-Züge",
   "About the replay":"Über das Replay", "Loading data…":"Daten werden geladen…",
@@ -345,7 +345,7 @@ let LANG = (() => {
   const q = new URLSearchParams(location.search).get("lang");
   if (q === "de" || q === "en") return q;
   try { const s = localStorage.getItem("lang"); if (s === "de" || s === "en") return s; } catch (_){}
-  return (navigator.language || "").toLowerCase().startsWith("de") ? "de" : "en";
+  return "de";                                            // German by default
 })();
 const t = en => LANG === "de" ? (DE[en] ?? en) : en;
 const norm = s => s.replace(/\s+/g, " ").trim();
@@ -1486,8 +1486,114 @@ function inCity(lon, lat){
   return i >= 0 && j >= 0 && i < g.W && j < g.H && g.cells[j*g.W + i] === 1;
 }
 
+/* ---------- City wall along the Leipzig boundary, with gates where routes cross ----------
+   A stone wall (8.5 m, battlements on top, pillars at the corners) follows the city
+   boundary; wherever a tram, S-Bahn or bus route crosses it there is a gate: two towers
+   with red roofs and an arch the vehicles pass under. */
+let WALL = null;
+function cityWallGeoJSON(){
+  const ring = cityBoundary(); if (!ring || ring.length < 4) return null;
+  const kx = 111320*Math.cos(51.34*Math.PI/180), ky = 110540;
+  const P = ring.map(([x, y]) => [x*kx, y*ky]), nseg = P.length - 1;
+  const segs = [];
+  let arc = 0;
+  for (let i = 0; i < nseg; i++){
+    const [x0, y0] = P[i], [x1, y1] = P[i+1], L = Math.hypot(x1 - x0, y1 - y0);
+    if (L < 0.5){ segs.push(null); continue; }
+    segs.push({x0, y0, L, ux:(x1 - x0)/L, uy:(y1 - y0)/L, arc}); arc += L;
+  }
+  const perim = arc;
+  // ring segments in a 250 m grid, to find crossings quickly
+  const G = 250, grid = new Map();
+  segs.forEach((s, i) => { if (!s) return;
+    const xa = Math.min(s.x0, s.x0 + s.ux*s.L), xb = Math.max(s.x0, s.x0 + s.ux*s.L);
+    const ya = Math.min(s.y0, s.y0 + s.uy*s.L), yb = Math.max(s.y0, s.y0 + s.uy*s.L);
+    for (let gx = Math.floor(xa/G); gx <= Math.floor(xb/G); gx++) for (let gy = Math.floor(ya/G); gy <= Math.floor(yb/G); gy++){
+      const k = gx + "," + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } });
+  // where routes cross the boundary: arclength positions along the ring
+  const hits = [];
+  const cross = (ax, ay, bx, by) => {
+    const seen = new Set();
+    for (let gx = Math.floor(Math.min(ax, bx)/G); gx <= Math.floor(Math.max(ax, bx)/G); gx++)
+      for (let gy = Math.floor(Math.min(ay, by)/G); gy <= Math.floor(Math.max(ay, by)/G); gy++)
+        for (const i of grid.get(gx + "," + gy) || []){
+          if (seen.has(i)) continue; seen.add(i);
+          const s = segs[i], ex = s.ux*s.L, ey = s.uy*s.L, dx = bx - ax, dy = by - ay;
+          const den = dx*ey - dy*ex; if (Math.abs(den) < 1e-9) continue;
+          const t = ((s.x0 - ax)*ey - (s.y0 - ay)*ex)/den, u = ((s.x0 - ax)*dy - (s.y0 - ay)*dx)/den;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) hits.push(s.arc + u*s.L);
+        }
+  };
+  const lines = [];
+  for (const pts of Object.values(state.data?.segments || {})) if (Array.isArray(pts)) lines.push(pts);
+  for (const f of TRACKS?.features || []) if (!f.properties?.tunnel) lines.push(f.geometry.coordinates);
+  for (const pts of lines)
+    for (let i = 1; i < pts.length; i++) cross(pts[i-1][0]*kx, pts[i-1][1]*ky, pts[i][0]*kx, pts[i][1]*ky);
+  hits.sort((a, b) => a - b);
+  const gates = [];                                    // [from, to] arclength, crossings within 30 m merged
+  for (const h of hits){
+    const g = gates.at(-1);
+    if (g && h - g[1] < 30) g[1] = h; else gates.push([h, h]);
+  }
+  const gaps = gates.map(([a, b]) => { const m = (a + b)/2, half = Math.max(9, (b - a)/2 + 7); return [m - half, m + half, m]; });
+  const inGap = a => gaps.some(([g0, g1]) => a > g0 && a < g1);
+  // geometry helpers (metres -> lon/lat)
+  const ll = (x, y) => [x/kx, y/ky];
+  const box = (cx, cy, ux, uy, hl, hw) => {             // rectangle centred at (cx, cy), along (ux, uy)
+    const nx = -uy, ny = ux;
+    return [[ll(cx - ux*hl - nx*hw, cy - uy*hl - ny*hw), ll(cx + ux*hl - nx*hw, cy + uy*hl - ny*hw),
+             ll(cx + ux*hl + nx*hw, cy + uy*hl + ny*hw), ll(cx - ux*hl + nx*hw, cy - uy*hl + ny*hw),
+             ll(cx - ux*hl - nx*hw, cy - uy*hl - ny*hw)]];
+  };
+  const feats = [], add = (coords, b, h, c) => feats.push({type:"Feature", properties:{b, h, c}, geometry:{type:"Polygon", coordinates:coords}});
+  const STONE = "#cbbb9d", TOP = "#c2b190", TOWER = "#bda98a", ROOF = "#8f3a2c", ARCH = "#b4a183";
+  const at = a => {                                    // point + direction at arclength a
+    a = ((a % perim) + perim) % perim;
+    for (const s of segs) if (s && a <= s.arc + s.L) { const u = a - s.arc; return [s.x0 + s.ux*u, s.y0 + s.uy*u, s.ux, s.uy]; }
+    const s = segs.findLast(Boolean); return [s.x0 + s.ux*s.L, s.y0 + s.uy*s.L, s.ux, s.uy];
+  };
+  // wall pieces between the gates, with battlements every 5 m
+  for (const s of segs){
+    if (!s) continue;
+    let a = 0;
+    while (a < s.L){
+      const start = s.arc + a;
+      if (inGap(start)){ a += 1; continue; }
+      let b = a; while (b < s.L && !inGap(s.arc + b)) b += 1;
+      b = Math.min(b, s.L);
+      if (b - a > 0.8){
+        const m = (a + b)/2;
+        add(box(s.x0 + s.ux*m, s.y0 + s.uy*m, s.ux, s.uy, (b - a)/2 + 0.6, 2), 0, 8.5, STONE);
+        for (let t = a + 1.5; t + 2.2 < b; t += 5)
+          add(box(s.x0 + s.ux*(t + 1.1), s.y0 + s.uy*(t + 1.1), s.ux, s.uy, 1.1, 2.15), 8.5, 10.2, TOP);
+      }
+      a = b + 1;
+    }
+  }
+  // pillars at the corners
+  segs.forEach(s => { if (s && !inGap(s.arc)) add(box(s.x0, s.y0, s.ux, s.uy, 2.6, 2.6), 0, 9.6, TOWER); });
+  // gates: two towers with roofs and an arch across the opening
+  for (const [g0, g1, m] of gaps){
+    const [cx, cy, ux, uy] = at(m), half = (g1 - g0)/2;
+    for (const sgn of [-1, 1]){
+      const tx = cx + ux*sgn*(half + 3.5), ty = cy + uy*sgn*(half + 3.5);
+      add(box(tx, ty, ux, uy, 3.5, 3.5), 0, 16, TOWER);
+      add(box(tx, ty, ux, uy, 2.6, 2.6), 16, 19.5, ROOF);
+    }
+    add(box(cx, cy, ux, uy, half + 0.5, 2.6), 7.5, 10.5, ARCH);
+    for (let t = -half + 1; t + 2.2 < half; t += 5)
+      add(box(cx + ux*(t + 1.1), cy + uy*(t + 1.1), ux, uy, 1.1, 2.6), 10.5, 11.8, TOP);
+  }
+  return {type:"FeatureCollection", features:feats, properties:{gates:gaps.length, perimeterKm:Math.round(perim/100)/10}};
+}
+function refreshCityWall(){
+  if (!state.data) return;
+  WALL = cityWallGeoJSON();
+  if (WALL) map.getSource("city-wall")?.setData(WALL);
+}
+
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
-const WEATHERS = ["sun", "rain", "storm"], WEATHER_ICON = {sun:"☀️", rain:"🌧", storm:"⛈"};
+const WEATHERS = ["sun", "rain", "snow"], WEATHER_ICON = {sun:"☀️", rain:"🌧", snow:"❄️"};
 state.weather = "sun"; state.light = "auto"; state.opts.shadows = true; state.opts.dark = false;
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
@@ -1519,34 +1625,39 @@ function setPaint(layer, prop, val){
 }
 function updateAtmosphere(){
   const sp = state.light === "day" ? {alt:35, az:195} : state.light === "night" ? {alt:-15, az:0} : sunPosition(state.t);
-  const wet = {sun:0, rain:0.65, storm:1}[state.weather];
+  const wet = state.weather === "rain" ? 1 : 0, snow = state.weather === "snow" ? 1 : 0;
   const alt = sp.alt, rad = Math.PI/180;
   const day = smoothstep(-7, 4, alt), night = 1 - day;
   const golden = smoothstep(-3, 2, alt) * (1 - smoothstep(6, 14, alt));
   const k = Math.min(6, 1/Math.tan(Math.max(alt, 3)*rad));
-  Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, k,
-    shadow: state.opts.shadows && wet === 0 ? smoothstep(1, 7, alt) : 0,
+  Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, snow, k,
+    shadow: state.opts.shadows && wet === 0 && !snow ? smoothstep(1, 7, alt) : 0,
     sx: -Math.sin(sp.az*rad)*k, sy: Math.cos(sp.az*rad)*k,
     lightsOn: night > 0.45 || wet > 0.9 || state.opts.dark, windows: Math.max(smoothstep(0.3, 0.8, night), state.opts.dark ? 0.6 : 0)});
   const r3 = v => Math.round(v*1000)/1000;
   const dark = state.opts.dark;          // dark map: no time-of-day tint on top of it
-  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.6*night));
+  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.42*night));
   setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.08*golden*(1 - wet)));
-  setPaint("tint-weather", "fill-opacity", r3((wet > 0.9 ? 0.18 : 0.10)*(0.45 + 0.55*day)));
+  // rain: a darker grey veil; snow: a white veil over the land (snow cover)
+  setPaint("tint-weather", "fill-color", snow ? "#eef3f8" : "#3f4a58");
+  setPaint("tint-weather", "fill-opacity", r3(snow ? 0.22*(0.4 + 0.6*day) : 0.24*wet*(0.45 + 0.55*day)));
   let b = mixRGB(rgbOf("#ddd3c2"), rgbOf("#f1d6b4"), golden*0.5);
-  b = mixRGB(b, rgbOf("#3b4258"), night*0.9);
+  b = mixRGB(b, rgbOf("#4b5570"), night*0.85);
   b = mixRGB(b, rgbOf("#9a9894"), wet*0.3);
+  b = mixRGB(b, rgbOf("#eef2f6"), snow*(0.5 - 0.2*night));          // snow on the roofs
   if (dark) b = mixRGB(rgbOf("#333a4a"), rgbOf("#262c38"), night);
   setPaint(buildLayer, "fill-extrusion-color", css(b));
   let w = mixRGB(rgbOf("#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
-  w = mixRGB(w, rgbOf("#123a5c"), night);
+  w = mixRGB(w, rgbOf("#1d4a70"), night);
+  if (snow) w = mixRGB(rgbOf("#e9f1f6"), rgbOf("#8193ab"), night*0.8);    // lakes and rivers frozen white
+  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f4f8fb"), rgbOf("#93a4ba"), night*0.8)) : "#8fdcff");
   if (dark) w = rgbOf("#14304a");
   setPaint("water-colour", "fill-color", css(w));
-  setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#0c1324"), night)));
+  setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#f6f8fa"), snow*0.7), rgbOf("#121a2e"), night)));
   let lc = mixRGB([255,255,255], rgbOf("#ffd9b0"), golden*0.6);
   lc = mixRGB(lc, rgbOf("#9fb3e0"), night);
   const light = {anchor:"map", color:css(lc),
-    intensity: Math.round(100*0.5*(0.4 + 0.6*day)*(1 - 0.2*wet))/100,
+    intensity: Math.round(100*0.5*(0.5 + 0.5*day)*(1 - 0.2*wet))/100,
     position:[1.2, Math.round(sp.az), Math.round(clamp(90 - alt, 20, 60))]};
   const lk = JSON.stringify(light);
   if (atmLast.light !== lk){ atmLast.light = lk; map.setLight(light); }
@@ -1554,6 +1665,7 @@ function updateAtmosphere(){
     let sky = mixRGB(rgbOf("#7fbff5"), rgbOf("#f4a066"), golden), hor = mixRGB(rgbOf("#dceeff"), rgbOf("#ffd2a1"), golden);
     sky = mixRGB(sky, rgbOf("#0a1433"), night); hor = mixRGB(hor, rgbOf("#1d2b57"), night);
     sky = mixRGB(sky, rgbOf("#6f7b88"), wet*0.8); hor = mixRGB(hor, rgbOf("#a7b0b9"), wet*0.8);
+    sky = mixRGB(sky, rgbOf("#c4ccd6"), snow*0.8*day); hor = mixRGB(hor, rgbOf("#eef2f6"), snow*0.8*day);
     const sk = css(sky) + css(hor);
     if (atmLast.sky !== sk){ atmLast.sky = sk;
       try { map.setSky({"sky-color":css(sky), "horizon-color":css(hor), "fog-color":css(hor),
@@ -1565,9 +1677,9 @@ function updateAtmosphere(){
 }
 function applyAtmosphereToScene(L){
   const night = atm.night, sunUp = smoothstep(-2, 4, atm.alt), rad = Math.PI/180;
-  L.amb.intensity = 0.3 + 0.55*atm.day*(1 - 0.35*atm.wet);
+  L.amb.intensity = 0.42 + 0.48*atm.day*(1 - 0.35*atm.wet) + 0.08*(atm.snow || 0);
   L.amb.color.setRGB(...mixRGB([1,1,1], [0.66,0.72,0.88], night));
-  L.sun.intensity = 0.8*sunUp*(1 - 0.75*atm.wet);
+  L.sun.intensity = 0.8*sunUp*(1 - 0.75*atm.wet)*(1 - 0.6*(atm.snow || 0));
   L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
@@ -1667,7 +1779,7 @@ function drawWeather(ts, dt){
     const ctr = map.getCenter(), p0 = map.project(ctr), p1 = map.project([ctr.lng + 1000/(111320*0.625), ctr.lat]);
     const pxPerM = Math.hypot(p1.x - p0.x, p1.y - p0.y)/1000, squash = Math.max(0.35, Math.cos(map.getPitch()*Math.PI/180));
     // cloud shade belongs to the big picture: it fades out as you zoom in
-    const a = (state.weather === "storm" ? 0.16 : 0.10) * clamp((15.5 - map.getZoom())/2.5, 0, 1);
+    const a = (state.weather === "rain" ? 0.16 : 0.05) * clamp((15.5 - map.getZoom())/2.5, 0, 1);
     if (a > 0.005) for (const cl of wx.clouds){
       cl.lon += drift; if (cl.lon > 12.64) cl.lon = 12.18;
       const p = map.project([cl.lon, cl.lat]), r = cl.r*pxPerM;
@@ -1679,8 +1791,8 @@ function drawWeather(ts, dt){
     }
   }
   // falling rain: thin slanted streaks, smaller and fainter toward the horizon when tilted
-  if (state.weather !== "sun"){
-    const heavy = state.weather === "storm", n = Math.round((heavy ? 0.00045 : 0.00025)*W*H);
+  if (state.weather === "rain"){
+    const heavy = true, n = Math.round(0.00045*W*H);
     while (wx.drops.length < n) wx.drops.push({x:Math.random()*W, y:Math.random()*H, v:0.75 + Math.random()*0.5});
     wx.drops.length = n;
     const tilt = Math.sin(map.getPitch()*Math.PI/180), fall = (heavy ? 1250 : 950)*Math.min(dt, 0.05), slant = heavy ? 0.28 : 0.16;
@@ -1699,10 +1811,27 @@ function drawWeather(ts, dt){
     }
     ctx.stroke();
   }
-  // thunderstorm: occasional lightning strike with a double flicker
-  if (state.weather === "storm" && ts > nextBolt){
+  // snow: soft flakes drifting down and swaying (a faint grey rim keeps them visible by day)
+  if (state.weather === "snow"){
+    const n = Math.round(0.00038*W*H), flakes = wx.flakes || (wx.flakes = []);
+    while (flakes.length < n) flakes.push({x:Math.random()*W, y:Math.random()*H, r:0.9 + Math.random()*1.9, v:0.55 + Math.random()*0.6, ph:Math.random()*6.28});
+    flakes.length = n;
+    const tilt = Math.sin(map.getPitch()*Math.PI/180), step = Math.min(dt, 0.05), t = ts/1000;
+    for (const f of flakes){
+      const depth = 1 - tilt*0.5*(1 - f.y/H);
+      f.y += 70*f.v*depth*step; f.x += (Math.sin(t*1.3 + f.ph)*18 + 8)*step*depth;
+      if (f.y > H + 4){ f.y = -4; f.x = Math.random()*W; }
+      if (f.x > W + 4) f.x = -4;
+    }
+    ctx.fillStyle = atm.night > 0.5 ? "rgba(40,50,70,0.25)" : "rgba(70,82,104,0.28)";
+    ctx.beginPath(); for (const f of flakes){ const r = f.r*(1 - tilt*0.4*(1 - f.y/H)) + 0.7; ctx.moveTo(f.x + r, f.y); ctx.arc(f.x, f.y, r, 0, Math.PI*2); } ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.95)";
+    ctx.beginPath(); for (const f of flakes){ const r = f.r*(1 - tilt*0.4*(1 - f.y/H)); ctx.moveTo(f.x + r, f.y); ctx.arc(f.x, f.y, r, 0, Math.PI*2); } ctx.fill();
+  }
+  // rain: now and then a lightning strike with a double flicker
+  if (state.weather === "rain" && ts > nextBolt){
     wx.bolt = {...makeBolt(W, H), t0:ts};
-    nextBolt = ts + 3500 + Math.random()*9000;
+    nextBolt = ts + 9000 + Math.random()*16000;
   }
   if (wx.bolt){
     const age = ts - wx.bolt.t0;
@@ -1897,6 +2026,7 @@ fetch("tracks.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch
   if (!j?.features?.length) return;
   TRACKS = j;
   buildSnap();
+  refreshCityWall();
   if (state.data){
     for (const t of state.data.trips) t._segs = null;
     map.getSource("network")?.setData(networkGeoJSON());
@@ -2014,8 +2144,9 @@ function addMapLayers(){
     map.addSource("city-boundary",{type:"geojson",data:{type:"Feature",
       geometry:{type:"LineString",coordinates:state.data.meta.boundary},properties:{}}});
     map.addLayer({id:"city-boundary",type:"line",source:"city-boundary",
-      paint:{"line-color":"#7c3aed","line-width":2.4,"line-opacity":0.85,
-             "line-dasharray":[3,2]},
+      // zoomed out: a thin stone line; closer in the 3D city wall takes over
+      paint:{"line-color":"#a08a68","line-width":["interpolate",["linear"],["zoom"],9,1.2,13,2.6],
+             "line-opacity":["interpolate",["linear"],["zoom"],12.5,0.9,14,0]},
       layout:{"line-cap":"round","line-join":"round"}});
   }
   if (!map.getSource("tunnel-line")){
@@ -2075,6 +2206,13 @@ function addMapLayers(){
   if (!map.getLayer("vehicles-3d")) map.addLayer(vehicleLayer);
   else map.moveLayer("vehicles-3d");     // keep vehicles above every line layer
   sinkUnderBuildings();
+  if (!map.getSource("city-wall")){
+    if (!WALL && state.data) WALL = cityWallGeoJSON();
+    map.addSource("city-wall", {type:"geojson", data: WALL || {type:"FeatureCollection", features:[]}});
+    map.addLayer({id:"city-wall", type:"fill-extrusion", source:"city-wall", minzoom:12.5,
+      paint:{"fill-extrusion-color":["get","c"], "fill-extrusion-base":["get","b"], "fill-extrusion-height":["get","h"],
+             "fill-extrusion-opacity":["interpolate",["linear"],["zoom"],12.5,0,13.5,1]}});
+  }
   const ring = cityBoundary();
   if (ring && !map.getSource("outside-city")){
     map.addSource("outside-city",{type:"geojson",data:{type:"Feature",properties:{},
@@ -2085,6 +2223,7 @@ function addMapLayers(){
   if (map.getLayer("outside-city")){
     map.moveLayer("outside-city", "vehicles-3d");      // covers base map, lines, stops and labels outside
     if (map.getLayer("city-boundary")) map.moveLayer("city-boundary", "vehicles-3d");
+    if (map.getLayer("city-wall")) map.moveLayer("city-wall", "vehicles-3d");
   }
   atmLast = {}; atmDirty = true;
   updateLandmarks();
@@ -2098,7 +2237,7 @@ function sinkUnderBuildings(){
   for (const id of GROUND_LAYERS) if (map.getLayer(id)) map.moveLayer(id, under);
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
-const OUR_LAYERS = new Set(["outside-city","water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
+const OUR_LAYERS = new Set(["city-wall","outside-city","water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
   "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
@@ -2186,6 +2325,7 @@ function installData(data, sample){
   console.log(`[replay] ${data.meta.date}: smoothed ${retimed} same-minute stop runs`);
   map.getSource("network")?.setData(networkGeoJSON());
   CITY.grid = null;
+  WALL = null; refreshCityWall();
   const ring = cityBoundary();
   if (ring){                     // keep the view on Leipzig
     let w = 180, e = -180, s0 = 90, n = -90;
@@ -2906,7 +3046,7 @@ function tick(ts){
   }
   // while paused, the map only repaints on camera moves; repaint after scrubs too
   if (!state.playing && state.data && state.t !== lastPaintT) repaint();
-  if (state.opts.rivers && map.getLayer("river-flow") && ts - lastRiver > 140){
+  if (state.opts.rivers && map.getLayer("river-flow") && state.weather !== "snow" && ts - lastRiver > 140){   // frozen in snow
     lastRiver = ts;
     const phase = (ts/140|0) % 4;
     map.setPaintProperty("river-flow", "line-dasharray",
