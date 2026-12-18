@@ -2354,10 +2354,15 @@ async function rollOver(){            // 24:00 reached: next day starts
 }
 map.on("load", async () => {
   addMapLayers();
+  await loadOverrides();
   await loadDay(berlinNow().date, true);
   $("loading").remove();
   goLive();
   requestAnimationFrame(tick);
+  // the line editor: /admin (or ?admin)
+  if (/[?&]admin\b/.test(location.search) || location.hash === "#admin"){
+    const sc = document.createElement("script"); sc.src = "admin.js?v=" + Date.now(); document.body.appendChild(sc);
+  }
 });
 
 function fmt(t){
@@ -2479,16 +2484,41 @@ function withCum(pts){
 }
 // Where a trip halts at stop i: the end of the arriving section or the start of the
 // departing one, whichever lies closer to the platform; both sections meet there.
+// ---------- Hand-edited sections (the line editor, /admin -> overrides.json) ----------
+// A section (the path between two stops) can be drawn by hand; it is then used exactly as
+// drawn (no snapping), and its ends are where the vehicle halts at those two stops.
+const OVR = {sections:new Map(), base:{version:1, sections:{}}};
+const ovStopKey = s => s[2].toFixed(5) + "," + s[3].toFixed(5);
+function ovKey(type, a, b){ return type + "|" + ovStopKey(a) + ">" + ovStopKey(b); }
+function sectionOverride(trip, j){
+  if (!OVR.sections.size) return null;
+  const st = trip.stops; if (j < 0 || j >= st.length - 1) return null;
+  return OVR.sections.get(ovKey(routeOf(trip).type, st[j], st[j+1])) || null;
+}
+function secPts(trip, j){
+  const ov = sectionOverride(trip, j);
+  return ov ? ov.pts : segmentFor(trip.stops[j], trip.stops[j+1]).pts;
+}
+function clearPathCaches(){ for (const t of state.data?.trips || []) t._segs = null; }
+async function loadOverrides(){
+  try {
+    const r = await fetch("overrides.json", {cache:"no-cache"}); if (!r.ok) return;
+    const j = await r.json(); OVR.base = j;
+    for (const [k, v] of Object.entries(j.sections || {})) if (v?.pts?.length >= 2) OVR.sections.set(k, v);
+    clearPathCaches();
+  } catch (e) {}
+}
 function haltPoint(trip, i){
   const st = trip.stops, P = [st[i][2], st[i][3]];
-  if (i === 0) return segmentFor(st[0], st[1]).pts[0];
-  const inEnd = segmentFor(st[i-1], st[i]).pts.at(-1);
+  if (i === 0) return secPts(trip, 0)[0];
+  const inPts = secPts(trip, i-1), inEnd = inPts.at(-1);
   if (i === st.length - 1) return inEnd;
-  const outStart = segmentFor(st[i], st[i+1]).pts[0];
+  const outStart = secPts(trip, i)[0];
+  if (sectionOverride(trip, i-1)) return inEnd;           // a hand-drawn end is where it halts
+  if (sectionOverride(trip, i)) return outStart;
   if (distM(inEnd, P) <= distM(outStart, P) + 2) return inEnd;
   // halt at the departing section's start only if it is on the arriving track, or
   // straight ahead of where the arriving section stops short (no kink either way)
-  const inPts = segmentFor(st[i-1], st[i]).pts;
   if (distToPath(outStart, inPts) < 6) return outStart;
   const back = inPts.length > 1 ? inPts.at(-2) : [st[i-1][2], st[i-1][3]];
   const kx = 111320*Math.cos(P[1]*Math.PI/180), ky = 110540;
@@ -2921,7 +2951,15 @@ function snapPath(pts, kind){
 function tripSeg(trip, i){
   const cache = trip._segs || (trip._segs = []);
   if (cache[i]) return cache[i];
-  const st = trip.stops, base = segmentFor(st[i], st[i+1]);
+  const st = trip.stops, ov = sectionOverride(trip, i);
+  if (ov){                                                  // hand-drawn: as drawn, joined to the halts
+    let pts = ov.pts.map(p => [p[0], p[1]]);
+    const J0 = haltPoint(trip, i), J1 = haltPoint(trip, i + 1);
+    if (distM(J0, pts[0]) > 0.5) pts = startAt(pts, J0);
+    if (distM(J1, pts.at(-1)) > 0.5) pts = startAt([...pts].reverse(), J1).reverse();
+    return (cache[i] = withCum(pts));
+  }
+  const base = segmentFor(st[i], st[i+1]);
   const J0 = haltPoint(trip, i), J1 = haltPoint(trip, i + 1);
   let pts = base.pts, changed = false;
   if (distM(J0, pts[0]) > 0.5){ pts = startAt(pts, J0); changed = true; }
@@ -3446,6 +3484,7 @@ $("followBtn").onclick = () => {
   }
 };
 map.on("click", e => {
+  if (window.ADMIN?.capturing) return;                          // the line editor handles taps
   if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap
   const hit = badgeAt(e.point);
   if (hit){
@@ -3465,6 +3504,7 @@ map.on("click", e => {
 });
 for (const layerId of ["stops-hit","route-stops"]){
   map.on("click", layerId, e => {
+    if (window.ADMIN?.capturing) return;
     const f = e.features?.[0];
     if (!f) return;
     if (f.properties.key) showStop(f.properties.key);
