@@ -1686,7 +1686,7 @@ function updateAtmosphere(){
   setPaint("tint-weather", "fill-color", snow ? "#eef3f8" : "#3f4a58");
   setPaint("tint-weather", "fill-opacity", r3(snow ? 0.3*(0.4 + 0.6*day) : 0.24*wet*(0.45 + 0.55*day)));
   // snow cover: open land, parks, yards and fields white (drawn under the roads, so streets stay grey)
-  const snowCol = css(mixRGB(rgbOf("#f5f8fb"), rgbOf("#8798b0"), night*0.85)), snowOp = r3(snow*(0.82 - 0.22*night));
+  const snowCol = css(mixRGB(rgbOf("#f5f8fb"), rgbOf("#bac6d5"), night*0.75)), snowOp = r3(snow*(0.86 - 0.1*night));
   for (const sl of ["landcover", "landuse", "park"]){ setPaint("snow-" + sl, "fill-color", snowCol); setPaint("snow-" + sl, "fill-opacity", snowOp); }
   let b = mixRGB(rgbOf("#ddd3c2"), rgbOf("#f1d6b4"), golden*0.5);
   b = mixRGB(b, rgbOf("#4b5570"), night*0.85);
@@ -1696,8 +1696,8 @@ function updateAtmosphere(){
   setPaint(buildLayer, "fill-extrusion-color", css(b));
   let w = mixRGB(rgbOf("#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
   w = mixRGB(w, rgbOf("#1d4a70"), night);
-  if (snow) w = mixRGB(rgbOf("#e9f1f6"), rgbOf("#8193ab"), night*0.8);    // lakes and rivers frozen white
-  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f4f8fb"), rgbOf("#93a4ba"), night*0.8)) : "#8fdcff");
+  if (snow) w = mixRGB(rgbOf("#eef4f9"), rgbOf("#b9c7d7"), night*0.7);    // lakes and rivers frozen: pale ice, also at dusk/night
+  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : "#8fdcff");
   if (dark) w = rgbOf("#14304a");
   setPaint("water-colour", "fill-color", css(w));
   setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#f6f8fa"), snow*0.7), rgbOf("#121a2e"), night)));
@@ -3524,12 +3524,15 @@ function positionAt(trip, t){
   }
   const i = Math.max(0, lo-1);
   const cur = st[i], nxt = st[i+1];
-  const tunnel = type===2 && TUNNEL_STOPS.has(cur[4]) &&
-                 (!nxt || TUNNEL_STOPS.has(nxt[4]));
+  // underground: between two City Tunnel stations always; on a section that starts or ends at
+  // one (Hbf tief, Bayerischer Bahnhof) only while the train is still on the tunnel tracks
+  const inA = type === 2 && TUNNEL_STOPS.has(cur[4]), inB = type === 2 && !!nxt && TUNNEL_STOPS.has(nxt[4]);
+  const both = inA && (!nxt || inB), part = !both && (inA || inB) && SNAP.ready;
+  const underAt = (seg, d) => both || (part && tunnelSpans(seg).some(([a, b]) => d >= a - 1 && d <= b + 1));
   if (t <= cur[1] || i === st.length-1){
     const si = nxt ? i : i-1, seg = tripSeg(trip, si);
     const dist = nxt ? 0 : seg.total;
-    const p = pointAtDist(seg, dist, lateral);
+    const p = pointAtDist(seg, dist, lateral), tunnel = underAt(seg, dist);
     return {...p, seg, si, dist, lateral, tunnel, atStop:cur.border ? null : cur[4],
             next:nxt && (nxt.border ? cityLimitLabel() : nxt[4]), nextArr:nxt?.[5] ?? nxt?.[0]};
   }
@@ -3537,11 +3540,25 @@ function positionAt(trip, t){
   const span = nxt[0]-cur[1];
   const x = span>0 ? easeTo(Math.min(1,(t-cur[1])/span), cur, nxt) : 1;
   const dist = x * seg.total;
-  const p = pointAtDist(seg, dist, lateral);
+  const p = pointAtDist(seg, dist, lateral), tunnel = underAt(seg, dist);
   return {...p, seg, si:i, dist, lateral, tunnel, atStop:null,
           next:nxt.border ? cityLimitLabel() : nxt[4], nextArr:nxt[5] ?? nxt[0]};
 }
 
+// the stretches of a section (as [from, to] metres) that run on City Tunnel tracks
+function tunnelSpans(seg){
+  if (seg.tun) return seg.tun;
+  const spans = []; let start = null;
+  for (let d = 0; d <= seg.total + 5; d += 10){
+    const q = pointAtDist(seg, Math.min(d, seg.total), 0);
+    const near = snapAll("rail", q.lon*SNAP_KX, q.lat*SNAP_KY, 6).sort((a, b) => a.d - b.d)[0];
+    const under = !!near && SNAP.lines[near.id].tunnel;
+    if (under && start === null) start = d;
+    if (!under && start !== null){ spans.push([start, d - 5]); start = null; }
+  }
+  if (start !== null) spans.push([start, seg.total]);
+  return (seg.tun = spans);
+}
 const stopIndex = new Map();
 const tripById = new Map();
 function buildStopIndex(){
