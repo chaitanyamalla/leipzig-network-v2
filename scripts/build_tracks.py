@@ -4,7 +4,7 @@ track). The page draws these lines and snaps tram/S-Bahn paths onto them.
 
 Inputs: Overpass-style JSON of ways with geometry (osm_from_pbf.py output).
 Tram: main tracks, sidings, spurs and crossovers; no depot yards or test tracks.
-Rail: only tracks our S-Bahn routes run on (at least half of the piece within 6 m of an
+Rail: only tracks our S-Bahn routes run on (at least half of the piece within 13 m of an
 S-Bahn route in data.json). Tunnel tracks are marked "tunnel": the page doesn't draw them
 (the City Tunnel is drawn dashed) but the trains follow them on the ramps.
 Connected pieces are chained into long lines (no seams), points within 0.15 m of the line
@@ -174,7 +174,9 @@ def main():
     if a.rail and a.data:
         sb = sbahn_geometry(a.data)
         rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False))
-        rail_ways = [wy for wy in rail_all if used_by([c for _, c in wy], sb)]
+        # 13 m: one timetable shape serves both directions, and at island platforms (Gohlis) or
+        # on curves the other direction's track lies up to ~12 m from it
+        rail_ways = [wy for wy in rail_all if used_by([c for _, c in wy], sb, near_m=13.0)]
         rf, rp = features(rail_ways, "rail", bbox)
         # tunnel tracks (City Tunnel and its ramps): not drawn, but the trains follow them
         tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True))
