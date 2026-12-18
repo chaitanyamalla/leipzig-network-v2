@@ -330,7 +330,7 @@ const DE = {
   "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
   "Tram":"Straßenbahn", "in City Tunnel":"im City-Tunnel", "inside City Tunnel":"im City-Tunnel",
   "This platform":"Dieser Bahnsteig", "Next departures":"Nächste Abfahrten", "(scheduled)":"(planmäßig)",
-  "No more departures today.":"Heute keine Abfahrten mehr.", "At":"Halt:", "next":"nächster Halt", "Next stop":"Nächster Halt",
+  "No more departures today.":"Heute keine Abfahrten mehr.", "At":"Halt:", "next":"nächster Halt", "Next stop":"Nächster Halt", "City limit":"Stadtgrenze",
   "Scheduled positions interpolated along OpenStreetMap track/road geometry; not GPS.":
     "Planmäßige Positionen, entlang der Gleis- und Straßengeometrie aus OpenStreetMap interpoliert; kein GPS.",
   "OpenFreeMap Positron (light grey)":"OpenFreeMap Positron (hellgrau)", "OpenFreeMap Fiord (blue-grey)":"OpenFreeMap Fiord (blaugrau)",
@@ -2311,8 +2311,11 @@ function installData(data, sample){
   deselect();
   if (data.stopIndex){           // expand interned stops
     const idx = data.stopIndex;
+    // [lon, lat, name, 1]: where the trip crosses the city border (it continues to / comes
+    // from the stop named, outside Leipzig) - not a stop: no dot, no departures, no halt
     for (const trip of data.trips)
-      trip.stops = trip.stops.map(([arr,dep,i]) => [arr,dep,idx[i][0],idx[i][1],idx[i][2]]);
+      trip.stops = trip.stops.map(([arr,dep,i]) => { const s = [arr,dep,idx[i][0],idx[i][1],idx[i][2]];
+        if (idx[i][3]) s.border = true; return s; });
     delete data.stopIndex;
   }
   state.data = data; state.sample = sample;
@@ -2366,6 +2369,16 @@ function fmt(t){
 }
 // smoothstep easing: gentle pull-away and braking into the next stop
 function ease(x){ return x*x*(3-2*x); }
+// To / from the city border: speed up from the stop (or slow down into it) and cross the
+// border at full speed, rather than halting there.
+function easeOut1(x){ const a = 0.3; return (x <= a ? x*x/(2*a) : x - a/2) / (1 - a/2); }   // from a stop
+function cityLimitLabel(){ return t("City limit"); }     // (positionAt's own `t` is the time)
+function easeTo(x, cur, nxt){
+  if (nxt.border && !cur.border) return easeOut1(x);
+  if (cur.border && !nxt.border) return 1 - easeOut1(1 - x);
+  if (cur.border && nxt.border) return x;
+  return ease(x);
+}
 function bearingOf(a, b){
   const y = Math.sin((b[0]-a[0])*Math.PI/180) * Math.cos(b[1]*Math.PI/180);
   const x = Math.cos(a[1]*Math.PI/180)*Math.sin(b[1]*Math.PI/180) -
@@ -3140,16 +3153,16 @@ function positionAt(trip, t){
     const si = nxt ? i : i-1, seg = tripSeg(trip, si);
     const dist = nxt ? 0 : seg.total;
     const p = pointAtDist(seg, dist, lateral);
-    return {...p, seg, si, dist, lateral, tunnel, atStop:cur[4],
-            next:nxt?.[4], nextArr:nxt?.[5] ?? nxt?.[0]};
+    return {...p, seg, si, dist, lateral, tunnel, atStop:cur.border ? null : cur[4],
+            next:nxt && (nxt.border ? cityLimitLabel() : nxt[4]), nextArr:nxt?.[5] ?? nxt?.[0]};
   }
   const seg = tripSeg(trip, i);
   const span = nxt[0]-cur[1];
-  const x = span>0 ? ease(Math.min(1,(t-cur[1])/span)) : 1;
+  const x = span>0 ? easeTo(Math.min(1,(t-cur[1])/span), cur, nxt) : 1;
   const dist = x * seg.total;
   const p = pointAtDist(seg, dist, lateral);
   return {...p, seg, si:i, dist, lateral, tunnel, atStop:null,
-          next:nxt[4], nextArr:nxt[5] ?? nxt[0]};
+          next:nxt.border ? cityLimitLabel() : nxt[4], nextArr:nxt[5] ?? nxt[0]};
 }
 
 const stopIndex = new Map();
@@ -3158,6 +3171,7 @@ function buildStopIndex(){
   for (const trip of state.data.trips){
     const r = routeOf(trip);
     for (const s of trip.stops){
+      if (s.border) continue;                                           // the city border: not a stop
       const key = `${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}`;     // one entry per platform
       let e = stopIndex.get(key);
       if (!e){ e = {key, name:s[4], lon:s[2], lat:s[3], lines:new Map(), deps:[], towards:new Map(), type:r.type};
@@ -3178,6 +3192,7 @@ function buildStopIndex(){
   for (const trip of state.data.trips){
     if (routeOf(trip).type === 3) continue;
     trip.stops.forEach((s, i) => {
+      if (s.border) return;
       const e = stopIndex.get(`${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}`);
       if (!e || e.snapped) return;
       e.snapped = true;
