@@ -22,15 +22,16 @@ TOL_M = 0.15
 MARGIN_DEG = 0.01            # keep tracks a little past the city boundary (map mask hides them)
 
 
-def ways_from(path, kinds=("tram",), tunnel=None):
-    """tunnel=None: all ways; False: only above ground; True: only tunnel ways."""
+def ways_from(path, kinds=("tram",), tunnel=None, members=None):
+    """tunnel=None: all ways; False: only above ground; True: only tunnel ways.
+    members: a list that gets, for each way yielded, whether an S-Bahn route relation uses it."""
     d = json.load(open(path))
     nodes = {e["id"]: (e["lon"], e["lat"]) for e in d["elements"] if e["type"] == "node"}
     for e in d["elements"]:
         if e["type"] != "way":
             continue
         t = e.get("tags", {})
-        if t.get("railway") not in kinds or t.get("service") in SKIP_SERVICE or t.get("usage") in SKIP_USAGE:
+        if t.get("railway") not in kinds or t.get("usage") in SKIP_USAGE or (t.get("service") in SKIP_SERVICE and "sbahn" not in e):
             continue
         if tunnel is not None and (t.get("tunnel") not in (None, "no")) != tunnel:
             continue
@@ -40,6 +41,8 @@ def ways_from(path, kinds=("tram",), tunnel=None):
             coords = [nodes[n] for n in e["nodes"] if n in nodes]
         ids = e.get("nodes") or [None] * len(coords)
         if len(coords) >= 2:
+            if members is not None:
+                members.append("sbahn" in e)
             yield list(zip(ids, coords))
 
 
@@ -173,17 +176,22 @@ def main():
     info = {"tram_ways": len(tram_ways), "tram_lines": len(feats)}
     if a.rail and a.data:
         sb = sbahn_geometry(a.data)
-        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False))
-        # 13 m: one timetable shape serves both directions, and at island platforms (Gohlis) or
-        # on curves the other direction's track lies up to ~12 m from it
-        rail_ways = [wy for wy in rail_all if used_by([c for _, c in wy], sb, near_m=13.0)]
+        # the tracks each S-Bahn line uses, from its OSM route relations (both directions, exactly);
+        # where a relation has gaps, tracks within 6 m of our S-Bahn sections fill in
+        mem = []
+        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False, members=mem))
+        rel = any(mem)
+        keep = (lambda wy, m: m or used_by([c for _, c in wy], sb)) if rel else \
+               (lambda wy, m: used_by([c for _, c in wy], sb, near_m=13.0))      # no relations: wider net
+        rail_ways = [wy for wy, m in zip(rail_all, mem) if keep(wy, m)]
         rf, rp = features(rail_ways, "rail", bbox)
         # tunnel tracks (City Tunnel and its ramps): not drawn, but the trains follow them
-        tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True))
-        tun_ways = [wy for wy in tun_all if used_by([c for _, c in wy], sb, near_m=8, share=0.3)]
+        tmem = []
+        tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True, members=tmem))
+        tun_ways = [wy for wy, m in zip(tun_all, tmem) if m or used_by([c for _, c in wy], sb, near_m=8, share=0.3)]
         tf, tp = features(tun_ways, "rail", bbox, tunnel=True)
         feats += rf + tf; npts += rp + tp
-        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_lines=len(rf),
+        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_ways_in_relations=sum(mem), rail_lines=len(rf),
                     tunnel_ways=len(tun_ways), tunnel_lines=len(tf))
     json.dump({"type": "FeatureCollection",
                "properties": dict(source="OpenStreetMap contributors (ODbL)", points=npts, **info),
