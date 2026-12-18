@@ -222,6 +222,7 @@
   <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
   <label><input type="checkbox" id="optShadows" checked> Shadows</label>
+  <label><input type="checkbox" id="optTrees" checked> Trees</label>
 </section>
 
 <section class="panel" id="sky">
@@ -306,7 +307,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten",
+  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten", "Trees":"Bäume",
   "Base map":"Grundkarte", "v2 · base map lab":"v2 · Grundkarten-Labor",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -742,6 +743,7 @@ const vehicleLayer = {
       this.scene.add(sm); this.shadowPools[name] = sm;
     }
     this.P = new THREE.Matrix4(); this.sm4 = new THREE.Matrix4();
+    this.trees = buildTreeMeshes(this);
     this.renderer = new THREE.WebGLRenderer({
       canvas: map.getCanvas(), context: gl, antialias:true});
     this.renderer.autoClear = false;
@@ -841,6 +843,10 @@ const vehicleLayer = {
       sp.count = castShadows ? shadowCounts[name] : 0;
       sp.instanceMatrix.needsUpdate = true;
     }
+    // trees in woods and parks
+    maybeRebuildTrees();
+    if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
+    placeTrees(this, o, m0, castShadows);
     // the walker or the car of the explore mode
     if (!this.avatar) this.avatar = buildAvatars(this.scene);
     placeAvatar(this.avatar, o, m0);
@@ -866,7 +872,7 @@ const vehicleLayer = {
     // Badges are drawn in the same frame as the models, so they move together.
     drawBadges(badgeItems);
     lastPaintT = state.t;
-    if (state.playing) this.map.triggerRepaint();
+    if (state.playing || this.trees.trunk.visible) this.map.triggerRepaint();     // swaying trees keep moving
   },
 };
 
@@ -921,6 +927,14 @@ function buildColliders(){
           const k = cx + "," + cy; let a = COL.grid.get(k); if (!a) COL.grid.set(k, a = []); a.push(id);
         }
     }
+  }
+  // tree trunks: small solid squares
+  for (const t of TREES.list){
+    const x = (t.lon - COL.lon0)*COL.kx, y = (t.lat - COL.lat0)*COL.ky, r = 0.35 + t.h*0.02;
+    if (Math.abs(x) > R || Math.abs(y) > R) continue;
+    const id = COL.polys.push({rings:[[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]],
+                               x0:x - r, y0:y - r, x1:x + r, y1:y + r}) - 1;
+    const k = Math.floor(x/C) + "," + Math.floor(y/C); let a = COL.grid.get(k); if (!a) COL.grid.set(k, a = []); a.push(id);
   }
 }
 function segDist(px, py, ax, ay, bx, by){
@@ -1775,6 +1789,188 @@ function maybeRebuildShadows(){
   }
   d.origin = {x:o.x, y:o.y, m:m0}; d.pos = new Float32Array(tris); d.dirty = true;
   repaint();
+}
+/* ---------- Trees: woods, parks and cemeteries in the 3D view, swaying in the wind ----------
+   Placed from the base map's land cover on a fixed grid (a little jittered, so they don't jump
+   when the map moves): woods dense, parks and cemeteries sparser, none on water, only in the
+   city. Leafy trees and conifers; the crowns sway on the GPU (each tree in its own rhythm,
+   more in rain), turn white in snow, and cast shadows in sunshine. Trunks are solid in
+   the walk/drive mode. */
+const TREES = {list:[], origin:null, at:0, stale:true, dirty:false, shadowKey:"", time:{value:0}, wind:{value:null}, snow:{value:0}};
+map.on("moveend", () => TREES.stale = true);
+map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) TREES.stale = true; });
+const TREE_MINZ = 14.5, TREE_KX = 111320*Math.cos(51.34*Math.PI/180), TREE_KY = 110540;
+function treesOn(){
+  return state.opts.trees !== false && state.opts.buildings3d && map.getZoom() >= TREE_MINZ && !!vectorSrc && !!map.getSource(vectorSrc);
+}
+function hash2(a, b, s){
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16;
+  return (h >>> 0)/4294967296;
+}
+function inRing(x, y, ring){
+  let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++){
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi)*(y - yi)/(yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function inPoly(x, y, poly){
+  if (!inRing(x, y, poly[0])) return false;
+  for (let k = 1; k < poly.length; k++) if (inRing(x, y, poly[k])) return false;
+  return true;
+}
+function polysOf(g){ return g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : []; }
+function bboxOf(ring){
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of ring){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+function maybeRebuildTrees(){
+  if (!treesOn()){ if (TREES.list.length){ TREES.list = []; TREES.dirty = true; } return; }
+  const now = performance.now();
+  if (!TREES.stale || now - TREES.at < 900) return;
+  TREES.at = now; TREES.stale = false;
+  const b = map.getBounds(), c = map.getCenter();
+  const px = (b.getEast() - b.getWest())*0.2, py = (b.getNorth() - b.getSouth())*0.2;
+  const W = b.getWest() - px, E = b.getEast() + px, S = b.getSouth() - py, N = b.getNorth() + py;
+  const cap = innerWidth <= 700 ? 2200 : 4500;
+  // [polygon, spacing (m), share of grid cells with a tree, share of conifers, kind]
+  const areas = [], water = [];
+  const take = (layer, test, spacing, fill, conif, kind) => {
+    for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:layer})){
+      if (!test(f.properties || {})) continue;
+      for (const p of polysOf(f.geometry)) if (p[0]?.length >= 4) areas.push({p, bb:bboxOf(p[0]), spacing, fill, conif, kind});
+    }
+  };
+  take("landcover", p => p.class === "wood", 13, 0.82, 0.3, 1);
+  take("landcover", p => ["park", "garden", "recreation_ground", "village_green"].includes(p.subclass), 26, 0.5, 0.15, 2);
+  take("landuse", p => p.class === "cemetery", 20, 0.6, 0.35, 3);
+  for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}))
+    for (const p of polysOf(f.geometry)) if (p[0]?.length >= 4) water.push({p, bb:bboxOf(p[0])});
+  const wet = (lon, lat) => water.some(w => lon >= w.bb[0] && lon <= w.bb[2] && lat >= w.bb[1] && lat <= w.bb[3] && inPoly(lon, lat, w.p));
+  const seen = new Set(), cand = []; let tests = 0;
+  for (const a of areas){
+    const x0 = Math.max(a.bb[0], W), x1 = Math.min(a.bb[2], E), y0 = Math.max(a.bb[1], S), y1 = Math.min(a.bb[3], N);
+    if (x0 >= x1 || y0 >= y1) continue;
+    const sp = a.spacing;
+    for (let ix = Math.floor(x0*TREE_KX/sp); ix <= Math.floor(x1*TREE_KX/sp); ix++)
+      for (let iy = Math.floor(y0*TREE_KY/sp); iy <= Math.floor(y1*TREE_KY/sp); iy++){
+        const key = a.kind + ":" + ix + ":" + iy;
+        if (seen.has(key) || hash2(ix, iy, sp) > a.fill) continue;
+        const lon = (ix + 0.15 + 0.7*hash2(ix, iy, sp + 1))*sp/TREE_KX, lat = (iy + 0.15 + 0.7*hash2(ix, iy, sp + 2))*sp/TREE_KY;
+        if (lon < x0 || lon > x1 || lat < y0 || lat > y1) continue;
+        if (++tests > 90000) break;
+        if (!inPoly(lon, lat, a.p) || !inCity(lon, lat) || wet(lon, lat)) continue;
+        seen.add(key);
+        const r = hash2(ix, iy, sp + 3);
+        cand.push({lon, lat, h:(a.kind === 1 ? 10 : 8) + 8*r, conif:hash2(ix, iy, sp + 4) < a.conif,
+                   rot:hash2(ix, iy, sp + 5)*Math.PI*2, tint:hash2(ix, iy, sp + 6),
+                   d:Math.hypot((lon - c.lng)*TREE_KX, (lat - c.lat)*TREE_KY)});
+      }
+  }
+  if (cand.length > cap){ cand.sort((p, q) => p.d - q.d); cand.length = cap; }   // the nearest ones
+  TREES.list = cand; TREES.dirty = true;
+  COL.stale = true;                                  // trunks are solid in the walk/drive mode
+  repaint();
+}
+function mergeGeos(list){
+  const pos = [];
+  for (const g of list){ const a = g.toNonIndexed().attributes.position.array; for (let i = 0; i < a.length; i++) pos.push(a[i]); }
+  const m = new THREE.BufferGeometry(); m.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  m.computeVertexNormals(); return m;                  // flat faces: the low-poly look
+}
+// one tree is 1 unit tall here (z up); each instance scales it to its height
+function treeGeometries(){
+  const up = g => g.rotateX(Math.PI/2);
+  const trunk = mergeGeos([up(new THREE.CylinderGeometry(0.032, 0.05, 0.5, 6)).translate(0, 0, 0.25)]);
+  const leafy = mergeGeos([new THREE.IcosahedronGeometry(1, 1).scale(0.3, 0.3, 0.34).translate(0, 0, 0.64),
+                           new THREE.IcosahedronGeometry(1, 0).scale(0.2, 0.2, 0.2).translate(0.12, -0.08, 0.5)]);
+  const conifer = mergeGeos([up(new THREE.ConeGeometry(0.26, 0.5, 8)).translate(0, 0, 0.42),
+                             up(new THREE.ConeGeometry(0.2, 0.42, 8)).translate(0, 0, 0.62),
+                             up(new THREE.ConeGeometry(0.13, 0.32, 8)).translate(0, 0, 0.82)]);
+  return {trunk, leafy, conifer};
+}
+// sway: the top of the tree moves with the wind, each tree in its own rhythm; snow whitens crowns
+function swayMaterial(color, crown){
+  const m = new THREE.MeshLambertMaterial({color});
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uTime = TREES.time; sh.uniforms.uWind = TREES.wind; sh.uniforms.uSnow = TREES.snow;
+    sh.vertexShader = "uniform float uTime; uniform vec3 uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 c0 = normalize(instanceMatrix[0].xy), c1 = normalize(instanceMatrix[1].xy);
+        float ph = atan(c0.y, c0.x)*3.0;
+        float sw = sin(uTime*1.25 + ph)*0.65 + sin(uTime*2.7 + ph*1.9)*0.3 + 0.35;
+        float tz = max(0.0, transformed.z - 0.12);
+        vec2 off = uWind.xy*(sw*uWind.z*tz*tz);
+        transformed.x += dot(off, c0); transformed.y += dot(off, c1);
+      #endif`);
+    if (crown) sh.fragmentShader = "uniform float uSnow;\n" + sh.fragmentShader.replace("#include <color_fragment>",
+      "#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow);");
+  };
+  return m;
+}
+function buildTreeMeshes(L){
+  const g = treeGeometries(), cap = 4600;
+  TREES.wind.value = new THREE.Vector3(0.8, 0.6, 0.05);
+  const make = (geo, mat, order) => {
+    const m = new THREE.InstancedMesh(geo, mat, cap);
+    m.frustumCulled = false; m.renderOrder = order; m.count = 0; m.visible = false; L.scene.add(m); return m;
+  };
+  const T = {trunk:make(g.trunk, swayMaterial(0x6b4a33, false), 8),
+             leafy:make(g.leafy, swayMaterial(0xffffff, true), 8),
+             conifer:make(g.conifer, swayMaterial(0xffffff, true), 8)};
+  for (const k of ["leafy", "conifer"]) T[k].instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3);
+  T.sLeafy = make(g.leafy, L.shadowMat, 2); T.sConifer = make(g.conifer, L.shadowMat, 2);
+  return T;
+}
+const TREE_GREEN = {leafy:[[0.33, 0.55, 0.24], [0.45, 0.62, 0.27]], conifer:[[0.18, 0.37, 0.22], [0.25, 0.45, 0.26]]};
+function placeTrees(L, o, m0, castShadows){
+  const T = L.trees, on = treesOn() && TREES.list.length > 0;
+  for (const k of ["trunk", "leafy", "conifer", "sLeafy", "sConifer"]) T[k].visible = on;
+  if (!on) return;
+  TREES.time.value = performance.now()/1000;
+  TREES.wind.value.z = 0.05 + 0.07*(atm.wet || 0) - 0.015*(atm.snow || 0);
+  TREES.snow.value = 0.62*(atm.snow || 0);
+  const nt = atm.night || 0;                       // at night: a little of their own colour, so they stay readable
+  T.leafy.material.emissive.setRGB(0.07*nt, 0.12*nt, 0.08*nt);
+  T.conifer.material.emissive.setRGB(0.05*nt, 0.1*nt, 0.07*nt);
+  T.trunk.material.emissive.setRGB(0.07*nt, 0.05*nt, 0.04*nt);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  if (TREES.dirty){
+    TREES.dirty = false; TREES.shadowKey = "";
+    TREES.origin = {x:o.x, y:o.y, m:m0};
+    const n = {trunk:0, leafy:0, conifer:0};
+    for (const t of TREES.list){
+      const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0);
+      const k = mc.meterInMercatorCoordinateUnits()/m0, w = t.h*(t.conif ? 0.9 : 1.05);
+      v.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, 0); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
+      m4.compose(v, q, s);
+      T.trunk.setMatrixAt(n.trunk++, m4);
+      const kind = t.conif ? "conifer" : "leafy", [a, b] = TREE_GREEN[kind];
+      col.setRGB(a[0] + (b[0] - a[0])*t.tint, a[1] + (b[1] - a[1])*t.tint, a[2] + (b[2] - a[2])*t.tint);
+      T[kind].setMatrixAt(n[kind], m4); T[kind].setColorAt(n[kind]++, col);
+    }
+    for (const k of ["trunk", "leafy", "conifer"]){
+      T[k].count = n[k]; T[k].instanceMatrix.needsUpdate = true;
+      if (T[k].instanceColor) T[k].instanceColor.needsUpdate = true;
+    }
+  }
+  // shadows: the crowns flattened along the sun (rebuilt when the sun moves)
+  const sk = castShadows ? atm.sx.toFixed(2) + "," + atm.sy.toFixed(2) : "off";
+  if (sk !== TREES.shadowKey){
+    TREES.shadowKey = sk;
+    for (const [src, dst] of [["leafy", "sLeafy"], ["conifer", "sConifer"]]){
+      const S = T[dst]; S.count = castShadows ? T[src].count : 0;
+      for (let i = 0; i < S.count; i++){ T[src].getMatrixAt(i, m4); S.setMatrixAt(i, m4.premultiply(L.P)); }
+      S.instanceMatrix.needsUpdate = true;
+    }
+  }
+  const to = TREES.origin, ks = to.m/m0;
+  for (const k of ["trunk", "leafy", "conifer", "sLeafy", "sConifer"]){
+    T[k].position.set((to.x - o.x)/m0, -(to.y - o.y)/m0, 0); T[k].scale.set(ks, ks, ks);
+  }
 }
 // Weather overlay: drifting cloud shade (anchored to the map) and lightning from above.
 const wx = {clouds: Array.from({length:16}, () => ({lon:12.2 + Math.random()*0.42, lat:51.24 + Math.random()*0.21,
@@ -3518,6 +3714,7 @@ $("baseMap").onchange = e => {
   atmLast = {}; atmDirty = true;
 };
 $("optShadows").onchange = e => { state.opts.shadows = e.target.checked; atmDirty = true; repaint(); };
+$("optTrees").onchange = e => { state.opts.trees = e.target.checked; TREES.stale = true; repaint(); };
 $("modeTram").onclick = () => { state.showTram=!state.showTram; $("modeTram").classList.toggle("off",!state.showTram); lastVehRender = 0; repaint(); };
 $("modeBus").onclick  = () => { state.showBus=!state.showBus;  $("modeBus").classList.toggle("off",!state.showBus); lastVehRender = 0; repaint(); };
 $("modeTrain").onclick= () => { state.showTrain=!state.showTrain;$("modeTrain").classList.toggle("off",!state.showTrain); lastVehRender = 0; repaint(); };
