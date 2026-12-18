@@ -22,9 +22,31 @@ TOL_M = 0.15
 MARGIN_DEG = 0.01            # keep tracks a little past the city boundary (map mask hides them)
 
 
-def ways_from(path, kinds=("tram",), tunnel=None, members=None):
+def travel_dirs(path):
+    """way id -> set of directions the S-Bahn route relations travel it (+1 along its nodes, -1 against).
+    Each PTv2 relation lists its ways in travel order; a way's direction follows from the node it
+    shares with the next (or previous) way."""
+    d = json.load(open(path))
+    nodes = {e["id"]: e.get("nodes") or [] for e in d["elements"] if e["type"] == "way"}
+    out = defaultdict(set)
+    for r in (e for e in d["elements"] if e["type"] == "route"):
+        ws = [w for w in r["ways"] if len(nodes.get(w, ())) >= 2]
+        for k, w in enumerate(ws):
+            a, b = nodes[w][0], nodes[w][-1]
+            nxt = nodes[ws[k + 1]] if k + 1 < len(ws) else None
+            prv = nodes[ws[k - 1]] if k > 0 else None
+            if nxt and b in (nxt[0], nxt[-1]) and a not in (nxt[0], nxt[-1]): out[w].add(1)
+            elif nxt and a in (nxt[0], nxt[-1]) and b not in (nxt[0], nxt[-1]): out[w].add(-1)
+            elif prv and a in (prv[0], prv[-1]) and b not in (prv[0], prv[-1]): out[w].add(1)
+            elif prv and b in (prv[0], prv[-1]) and a not in (prv[0], prv[-1]): out[w].add(-1)
+    return out
+
+
+def ways_from(path, kinds=("tram",), tunnel=None, members=None, dirs=None):
     """tunnel=None: all ways; False: only above ground; True: only tunnel ways.
-    members: a list that gets, for each way yielded, whether an S-Bahn route relation uses it."""
+    members: a list that gets, for each way yielded, whether an S-Bahn route relation uses it.
+    dirs: way id -> travel directions (travel_dirs); then each way yields with a third item, its
+    one-way direction (+1 / -1) or 0."""
     d = json.load(open(path))
     nodes = {e["id"]: (e["lon"], e["lat"]) for e in d["elements"] if e["type"] == "node"}
     for e in d["elements"]:
@@ -43,11 +65,18 @@ def ways_from(path, kinds=("tram",), tunnel=None, members=None):
         if len(coords) >= 2:
             if members is not None:
                 members.append("sbahn" in e)
-            yield list(zip(ids, coords))
+            if dirs is not None:
+                ds = dirs.get(e.get("id"), set())
+                yield list(zip(ids, coords)), (next(iter(ds)) if len(ds) == 1 else 0)
+            else:
+                yield list(zip(ids, coords))
 
 
-def chain(ways):
-    """Join ways that meet end to end at a node where exactly two of them end (no junction)."""
+def chain(ways, wdir=None):
+    """Join ways that meet end to end at a node where exactly two of them end (no junction).
+    wdir: one-way direction per way (+1 / -1 / 0); only ways of the same direction are joined, and
+    the lines come back as (coords, direction)."""
+    wdir = wdir or [0] * len(ways)
     ends = defaultdict(list)
     for i, w in enumerate(ways):
         for end in (0, -1):
@@ -63,7 +92,7 @@ def chain(ways):
         if i in used:
             continue
         used.add(i)
-        line = list(w)
+        line = list(w); ldir = wdir[i]
         for direction in (1, 0):                 # grow forwards, then backwards
             while True:
                 tip = line[-1][0] if direction else line[0][0]
@@ -72,12 +101,16 @@ def chain(ways):
                 nxt = [j for j in ends[tip] if j not in used]
                 if len(nxt) != 1:
                     break
-                j = nxt[0]; used.add(j); o = ways[j]
+                j = nxt[0]; o = ways[j]
+                flip = (o[0][0] == tip) != bool(direction)          # joined against its node order
+                if (-wdir[j] if flip else wdir[j]) != ldir:
+                    break
+                used.add(j)
                 if direction:
                     line += (o if o[0][0] == tip else o[::-1])[1:]
                 else:
                     line = (o if o[-1][0] == tip else o[::-1])[:-1] + line
-        lines.append([c for _, c in line])
+        lines.append(([c for _, c in line], ldir))
     return lines
 
 
@@ -147,15 +180,16 @@ def used_by(way, lines, near_m=6.0, share=0.5):
     return hit >= share * len(samples)
 
 
-def features(ways, kind, bbox, tunnel=False):
+def features(ways, kind, bbox, tunnel=False, wdir=None):
     w, e, s, n = bbox
     feats, npts = [], 0
-    for line in chain(ways):
+    for line, ldir in chain(ways, wdir):
         if not any(w <= x <= e and s <= y <= n for x, y in line):
             continue
         pts = simplify(line, TOL_M)
         npts += len(pts)
-        feats.append({"type": "Feature", "properties": {"kind": kind, **({"tunnel": True} if tunnel else {})},
+        props = {"kind": kind, **({"tunnel": True} if tunnel else {}), **({"dir": ldir} if ldir else {})}
+        feats.append({"type": "Feature", "properties": props,
                       "geometry": {"type": "LineString", "coordinates": [[round(x, 7), round(y, 7)] for x, y in pts]}})
     return feats, npts
 
@@ -178,21 +212,21 @@ def main():
         sb = sbahn_geometry(a.data)
         # the tracks each S-Bahn line uses, from its OSM route relations (both directions, exactly);
         # where a relation has gaps, tracks within 6 m of our S-Bahn sections fill in
-        mem = []
-        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False, members=mem))
+        mem, dirs = [], travel_dirs(a.rail)
+        rail_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=False, members=mem, dirs=dirs))
         rel = any(mem)
         keep = (lambda wy, m: m or used_by([c for _, c in wy], sb)) if rel else \
                (lambda wy, m: used_by([c for _, c in wy], sb, near_m=13.0))      # no relations: wider net
-        rail_ways = [wy for wy, m in zip(rail_all, mem) if keep(wy, m)]
-        rf, rp = features(rail_ways, "rail", bbox)
+        kept = [(wy, dr) for (wy, dr), m in zip(rail_all, mem) if keep(wy, m)]
+        rf, rp = features([wy for wy, _ in kept], "rail", bbox, wdir=[dr for _, dr in kept])
         # tunnel tracks (City Tunnel and its ramps): not drawn, but the trains follow them
         tmem = []
-        tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True, members=tmem))
-        tun_ways = [wy for wy, m in zip(tun_all, tmem) if m or used_by([c for _, c in wy], sb, near_m=8, share=0.3)]
-        tf, tp = features(tun_ways, "rail", bbox, tunnel=True)
+        tun_all = list(ways_from(a.rail, kinds=("rail", "light_rail"), tunnel=True, members=tmem, dirs=dirs))
+        tkept = [(wy, dr) for (wy, dr), m in zip(tun_all, tmem) if m or used_by([c for _, c in wy], sb, near_m=8, share=0.3)]
+        tf, tp = features([wy for wy, _ in tkept], "rail", bbox, tunnel=True, wdir=[dr for _, dr in tkept])
         feats += rf + tf; npts += rp + tp
-        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(rail_ways), rail_ways_in_relations=sum(mem), rail_lines=len(rf),
-                    tunnel_ways=len(tun_ways), tunnel_lines=len(tf))
+        info.update(rail_ways_all=len(rail_all), rail_ways_sbahn=len(kept), one_way_lines=sum(1 for f in rf if f["properties"].get("dir")), rail_ways_in_relations=sum(mem), rail_lines=len(rf),
+                    tunnel_ways=len(tkept), tunnel_lines=len(tf))
     json.dump({"type": "FeatureCollection",
                "properties": dict(source="OpenStreetMap contributors (ODbL)", points=npts, **info),
                "features": feats}, open(a.out, "w"), separators=(",", ":"))

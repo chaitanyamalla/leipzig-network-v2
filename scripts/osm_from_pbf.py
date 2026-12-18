@@ -12,7 +12,7 @@ SBAHN_REF = re.compile(r"^S\d+X?$")
 class Routes(osmium.SimpleHandler):
     """First pass: member ways of the S-Bahn route relations."""
     def __init__(self):
-        super().__init__(); self.ways = {}
+        super().__init__(); self.ways = {}; self.routes = []
     def relation(self, r):
         t = r.tags
         if t.get("type") != "route" or t.get("route") not in ("train", "light_rail"):
@@ -20,9 +20,11 @@ class Routes(osmium.SimpleHandler):
         ref = (t.get("ref") or "").replace(" ", "")
         if not SBAHN_REF.match(ref):
             return
+        order = []
         for m in r.members:
-            if m.type == "w":
-                self.ways.setdefault(m.ref, set()).add(ref)
+            if m.type == "w" and m.role in ("", "forward", "backward"):
+                self.ways.setdefault(m.ref, set()).add(ref); order.append(m.ref)
+        self.routes.append({"type": "route", "id": r.id, "ref": ref, "ways": order})
 
 class H(osmium.SimpleHandler):
     def __init__(self, rail, sbahn):
@@ -44,11 +46,12 @@ class H(osmium.SimpleHandler):
         self.els.append(el)
 
 rail = "--rail" in sys.argv
-sb = {}
+sb, routes = {}, []
 if rail:
-    R = Routes(); R.apply_file(sys.argv[1]); sb = R.ways
+    R = Routes(); R.apply_file(sys.argv[1]); sb, routes = R.ways, R.routes
 h = H(rail, sb)
 h.apply_file(sys.argv[1], locations=True)
-json.dump({"elements": h.els}, open(sys.argv[2], "w"))
+# routes: each S-Bahn relation's member ways in travel order (one relation per direction)
+json.dump({"elements": h.els + routes}, open(sys.argv[2], "w"))
 print(sys.argv[2], "ways:", len(h.els), "S-Bahn route ways:", sum(1 for e in h.els if "sbahn" in e),
       "lines:", sorted({l for v in sb.values() for l in v}))
