@@ -164,7 +164,9 @@ function buildPatterns(){
              by.set(key, p); }
     p.count++;
   }
-  PATTERNS = [...by.values()].sort((a, b) => a.route.localeCompare(b.route, "de", {numeric:true}) || b.count - a.count);
+  const depot = n => /Straßenbahnhof|Betriebshof|Btf\.?|Depot/i.test(n || "");
+  for (const p of by.values()) p.depot = depot(p.from) || depot(p.to);
+  PATTERNS = [...by.values()].sort((a, b) => a.route.localeCompare(b.route, "de", {numeric:true}) || (a.depot - b.depot) || b.count - a.count);
 }
 function fillRoutes(){
   buildPatterns();
@@ -174,7 +176,10 @@ function fillRoutes(){
 }
 function fillPatterns(){
   const ps = PATTERNS.filter(p => p.route === ED.route);
-  $a("admPattern").innerHTML = ps.map((p, i) => `<option value="${i}">→ ${esc(p.head)} · ${esc(p.from)} – ${esc(p.to)} (${p.trip.stops.length} stops, ${p.count} trips)</option>`).join("");
+  const opt = (p, i) => `<option value="${i}">→ ${esc(p.head)} · ${esc(p.from)} – ${esc(p.to)} (${p.trip.stops.length} stops, ${p.count} trips)</option>`;
+  const main = ps.map((p, i) => [p, i]).filter(([p]) => !p.depot), dep = ps.map((p, i) => [p, i]).filter(([p]) => p.depot);
+  $a("admPattern").innerHTML = `<optgroup label="Regular">${main.map(([p, i]) => opt(p, i)).join("")}</optgroup>` +
+    (dep.length ? `<optgroup label="To / from the depot (Straßenbahnhof)">${dep.map(([p, i]) => opt(p, i)).join("")}</optgroup>` : "");
   ED.pattern = ps[0] || null; fillSegs();
 }
 function secKey(trip, i){ return ovKey(routeOf(trip).type, trip.stops[i], trip.stops[i+1]); }
@@ -269,7 +274,7 @@ function scanAll(){
 const EMPTY = {type:"FeatureCollection", features:[]};
 function ensureLayers(){
   if (map.getSource("adm-edit")) return;
-  for (const id of ["adm-auto", "adm-edit", "adm-vtx", "adm-wp", "adm-play", "adm-pat"]) map.addSource(id, {type:"geojson", data:EMPTY});
+  for (const id of ["adm-auto", "adm-edit", "adm-vtx", "adm-wp", "adm-play", "adm-pat", "adm-lbl"]) map.addSource(id, {type:"geojson", data:EMPTY});
   map.addLayer({id:"adm-pat", type:"line", source:"adm-pat", paint:{"line-color":"#7a62ff", "line-width":3, "line-opacity":0.35}});
   map.addLayer({id:"adm-auto", type:"line", source:"adm-auto", paint:{"line-color":"#9aa6bd", "line-width":3, "line-dasharray":[1.5, 1.5]}});
   map.addLayer({id:"adm-edit", type:"line", source:"adm-edit", layout:{"line-join":"round", "line-cap":"round"},
@@ -279,6 +284,10 @@ function ensureLayers(){
                        "circle-color":["case", ["get", "sel"], "#ff3b5c", ["get", "end"], "#ffffff", "#ff2bd6"],
                        "circle-stroke-color":"#111622", "circle-stroke-width":2}});
   map.addLayer({id:"adm-wp", type:"circle", source:"adm-wp", paint:{"circle-radius":8, "circle-color":"#ffb020", "circle-stroke-color":"#111622", "circle-stroke-width":2}});
+  map.addLayer({id:"adm-lbl", type:"symbol", source:"adm-lbl",
+                layout:{"text-field":["get", "name"], "text-size":13, "text-font":["Noto Sans Regular"], "text-offset":[0, -1.5],
+                        "text-anchor":"bottom", "text-allow-overlap":true},
+                paint:{"text-color":"#ffffff", "text-halo-color":"#5b3df5", "text-halo-width":2.2}});
   map.addLayer({id:"adm-play", type:"circle", source:"adm-play", paint:{"circle-radius":9, "circle-color":"#ffe14d", "circle-stroke-color":"#111622", "circle-stroke-width":3}});
 }
 function line(pts, props = {}){ return {type:"Feature", properties:props, geometry:{type:"LineString", coordinates:pts}}; }
@@ -300,6 +309,10 @@ function render(){
     const end = i === 0 || i === pts.length - 1;
     return (end || showAll) ? point(p, {i, end, sel:ED.sel.has(i)}) : null; }).filter(Boolean)});
   map.getSource("adm-auto").setData(ED.auto ? {type:"FeatureCollection", features:[line(ED.auto)]} : EMPTY);
+  if (ED.sec && pts.length){
+    const st = ED.sec.trip.stops, nm = s => s.border ? "City limit" : s[4];
+    map.getSource("adm-lbl").setData({type:"FeatureCollection", features:[point(pts[0], {name:"A · " + nm(st[ED.sec.i])}), point(pts.at(-1), {name:"B · " + nm(st[ED.sec.i + 1])})]});
+  }
   map.getSource("adm-wp").setData({type:"FeatureCollection", features:(ED.mode === "draw" ? ED.draw : ED.wps).map(p => point(p))});
   $a("admDel").disabled = !ED.sel.size;
   $a("admUndo").disabled = !ED.undo.length;
@@ -329,7 +342,8 @@ function openSection(trip, i){
   setMode("edit");
   $a("admEd").style.display = "";
   panel.querySelector(".body").scrollTop = 0;
-  $a("admEdTitle").innerHTML = `<b>${esc(routeName(trip))}</b> → ${esc(trip.headsign)}<br>${i+1}. ${esc(st[i].border ? "Border" : st[i][4])} → ${esc(st[i+1].border ? "Border" : st[i+1][4])}`;
+  const isDepot = /Straßenbahnhof|Betriebshof/i.test((st.find(s => !s.border)?.[4] || "") + "|" + ([...st].reverse().find(s => !s.border)?.[4] || ""));
+  $a("admEdTitle").innerHTML = `<b>${esc(routeName(trip))}</b> → ${esc(trip.headsign)}${isDepot ? ' <span class="muted">(depot run)</span>' : ""}<br>${i+1}/${st.length - 1}. ${esc(st[i].border ? "Border" : st[i][4])} → ${esc(st[i+1].border ? "Border" : st[i+1][4])}`;
   // the whole direction faintly, for context
   const all = []; for (let j = 0; j < st.length - 1; j++) all.push(line(tripSeg(trip, j).pts));
   ensureLayers(); map.getSource("adm-pat").setData({type:"FeatureCollection", features:all});
@@ -537,7 +551,7 @@ function setKind(k){
   ED.kind = k; ED.sec = null; ED.pts = null; ED.dirty = false; A.capturing = false; stopPreview();
   $a("admK0").classList.toggle("on", k === 0); $a("admK2").classList.toggle("on", k === 2);
   $a("admEd").style.display = "none"; $a("admProbList").innerHTML = ""; $a("admScanSt").textContent = "";
-  if (map.getSource("adm-edit")) for (const id of ["adm-auto", "adm-edit", "adm-vtx", "adm-wp", "adm-pat"]) map.getSource(id).setData(EMPTY);
+  if (map.getSource("adm-edit")) for (const id of ["adm-auto", "adm-edit", "adm-vtx", "adm-wp", "adm-pat", "adm-lbl"]) map.getSource(id).setData(EMPTY);
   fillRoutes();
 }
 $a("admK0").onclick = () => setKind(0); $a("admK2").onclick = () => setKind(2);
@@ -584,8 +598,9 @@ $a("admNext").onclick = () => { if (ED.sec && ED.sec.i < ED.sec.trip.stops.lengt
 $a("admRev").onclick = () => {
   if (!ED.sec) return;
   const {trip, i} = ED.sec, a = ovStopKey(trip.stops[i+1]), b = ovStopKey(trip.stops[i]);
-  for (const t of state.data.trips){
-    if (routeOf(t).type !== ED.kind) continue;
+  // the same line first (its regular runs before depot runs), then any line on that stretch
+  const same = PATTERNS.filter(p => p.route === routeName(trip)), others = state.data.trips.filter(t => routeOf(t).type === ED.kind);
+  for (const t of [...same.map(p => p.trip), ...others]){
     for (let j = 0; j < t.stops.length - 1; j++) if (ovStopKey(t.stops[j]) === a && ovStopKey(t.stops[j+1]) === b) return openSection(t, j);
   }
   // other platforms: the closest pair by distance
