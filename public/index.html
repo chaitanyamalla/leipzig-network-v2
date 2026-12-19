@@ -238,8 +238,6 @@
   <label><input type="checkbox" id="optStops" checked> Stops &amp; tram lines</label>
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
   <label><input type="checkbox" id="optShadows" checked> Shadows</label>
-  <label><input type="checkbox" id="optTrees" checked> Trees</label>
-  <label><input type="checkbox" id="optClean" checked> Clean map</label>
 </section>
 
 <section class="panel" id="sky">
@@ -1731,7 +1729,7 @@ function updateAtmosphere(){
   const alt = sp.alt, rad = Math.PI/180;
   const day = smoothstep(-7, 4, alt), night = 1 - day;
   const golden = smoothstep(-3, 2, alt) * (1 - smoothstep(6, 14, alt));
-  const k = Math.min(6, 1/Math.tan(Math.max(alt, 3)*rad));
+  const k = Math.min(1, 0.35/Math.tan(Math.max(alt, 3)*rad));   // shadow length per metre of height: short, even with the low winter sun
   Object.assign(atm, {alt, az:sp.az, day, night, golden, wet, snow, k,
     shadow: state.opts.shadows && wet === 0 && !snow ? smoothstep(1, 7, alt) : 0,
     sx: -Math.sin(sp.az*rad)*k, sy: Math.cos(sp.az*rad)*k,
@@ -1788,7 +1786,7 @@ function applyAtmosphereToScene(L){
   L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
-  L.shadowMat.opacity = 0.34*atm.shadow;
+  L.shadowMat.opacity = 0.13*atm.shadow;                 // a light touch of shade
   const w = atm.windows*0.85;
   L.glowMat.opacity = w;
   if (L.glowMatSb){
@@ -1862,11 +1860,11 @@ function maybeRebuildShadows(){
 const TREES = {chunks:new Map(), feat:null, featVer:0, featAt:0, featDirty:true,
                list:[], listKey:"", dirty:false, order:[], G:null, lastUpload:0, repaintAt:0, cpu:0,
                time:{value:0}, wind:{value:null}, snow:{value:0}};
-const TREE_MINZ = 14.5, TREE_SWAYZ = 15.3, TREE_CHUNK = 400;
+const TREE_MINZ = 14, TREE_SWAYZ = 15.3, TREE_CHUNK = 400;
 const TREE_KX = 111320*Math.cos(51.34*Math.PI/180), TREE_KY = 110540;
 map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) TREES.featDirty = true; });
 function treesOn(){
-  return state.opts.trees !== false && state.opts.buildings3d && map.getZoom() >= TREE_MINZ && !!vectorSrc && !!map.getSource(vectorSrc);
+  return state.opts.buildings3d && map.getZoom() >= TREE_MINZ && !!vectorSrc && !!map.getSource(vectorSrc);
 }
 function hash2(a, b, s){
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 1274126177);
@@ -1949,8 +1947,8 @@ function chunkTrees(cx, cy, bucket){
 const TREE_GREEN = {leafy:[[0.33, 0.55, 0.24], [0.45, 0.62, 0.27]], conifer:[[0.18, 0.37, 0.22], [0.25, 0.45, 0.26]]};
 const _tm = {m4:null, q:null, e:null, v:null, s:null};
 // density by distance from the view centre: full near, thinner farther (tiny on screen there)
-const TREE_LEVELS = [1, 0.5, 0.3];
-const treeLevel = d => d < 700 ? 1 : d < 1400 ? 0.5 : 0.3, TREE_SHADOW_D = 1000;
+const TREE_LEVELS = [1, 0.5, 0.3, 0.16, 0.08, 0.04];
+const treeLevel = d => d < 900 ? 1 : d < 1800 ? 0.5 : d < 3000 ? 0.3 : d < 4500 ? 0.16 : 0.08, TREE_SHADOW_D = 1000;
 function packTrees(trees){
   if (!_tm.m4){ _tm.m4 = new THREE.Matrix4(); _tm.q = new THREE.Quaternion(); _tm.e = new THREE.Euler(); _tm.v = new THREE.Vector3(); _tm.s = new THREE.Vector3(); }
   const {m4, q, e, v, s} = _tm, G = TREES.G;
@@ -1979,7 +1977,14 @@ function maybeRebuildTrees(){
   if (!treesOn()){ if (TREES.list.length){ TREES.list = []; TREES.order = []; TREES.listKey = ""; TREES.dirty = true; } return; }
   const t0 = performance.now(), phone = innerWidth <= 700;
   if (!TREES.feat || (TREES.featDirty && t0 - TREES.featAt > 700)) treeFeatures();
-  const b = map.getBounds(), c = map.getCenter(), maxD = phone ? 1500 : 2300, C = TREE_CHUNK;
+  // distances count from the ground just in front of the viewer (bottom of the screen), so a
+  // tilted view gets full trees up close and thinner ones all the way to the far edge
+  const cv = map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight;
+  const b = map.getBounds(), c = map.unproject([W/2, H*0.9]), maxD = phone ? 3800 : 5500, C = TREE_CHUNK;
+  const mpp = 40075016*Math.cos(c.lat*Math.PI/180)/(512*Math.pow(2, map.getZoom()));
+  const mg = Math.max(0.15*W, 0.8*C/mpp);            // screen margin: about one square
+  const onScreen = (lon, lat) => { const q = map.project([lon, lat]);
+    return q.x > -mg && q.x < W + mg && q.y > -mg && q.y < H + mg; };
   // the fixed reference point of the tree matrices (moved only after a long trip: then all redone)
   const cm = maplibregl.MercatorCoordinate.fromLngLat(c, 0);
   if (!TREES.G || Math.hypot(cm.x - TREES.G.x, cm.y - TREES.G.y)/TREES.G.m > 8000){
@@ -1991,7 +1996,12 @@ function maybeRebuildTrees(){
   const want = [];
   for (let cx = Math.floor(w0/C); cx <= Math.floor(w1/C); cx++)
     for (let cy = Math.floor(s0/C); cy <= Math.floor(s1/C); cy++)
-      want.push({cx, cy, d:Math.hypot((cx + 0.5)*C - c.lng*TREE_KX, (cy + 0.5)*C - c.lat*TREE_KY)});
+    {
+      const d = Math.hypot((cx + 0.5)*C - c.lng*TREE_KX, (cy + 0.5)*C - c.lat*TREE_KY);
+      if (d > maxD) continue;
+      if (d > 1.2*C && !onScreen((cx + 0.5)*C/TREE_KX, (cy + 0.5)*C/TREE_KY)) continue;   // not in view
+      want.push({cx, cy, d});
+    }
   want.sort((p, q) => p.d - q.d);
   const budget = phone ? 3 : 5;
   for (const w of want){
@@ -2002,12 +2012,20 @@ function maybeRebuildTrees(){
     if (ch && ch.n === bucket.length){ ch.ver = TREES.featVer; continue; }   // nothing new loaded here
     TREES.chunks.set(k, {pack:packTrees(chunkTrees(w.cx, w.cy, bucket)), ver:TREES.featVer, n:bucket.length, used:t0});
   }
-  const cap = phone ? 2200 : 4500, order = []; let key = "", count = 0;
-  for (const w of want){
-    const ch = TREES.chunks.get(w.cx + "," + w.cy); if (!ch) continue;
+  // the whole view shares the tree budget: if it does not fit, thin out (far ones first) until it does
+  const cap = phone ? 3600 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
+  let f = 1;
+  for (let a = 0; a < 8; a++){
+    let tot = 0;
+    for (const [w, ch] of have) tot += ch.pack.at[treeLevel(w.d/f)].trunk;
+    if (tot <= cap) break;
+    f *= 0.75;
+  }
+  const order = []; let key = "", count = 0;
+  for (const [w, ch] of have){
     ch.used = t0;
-    const lv = treeLevel(w.d), n = ch.pack.at[lv];
-    if (count + n.trunk > cap) break;
+    let lv = treeLevel(w.d/f), n = ch.pack.at[lv];
+    if (count + n.trunk > cap){ lv = 0.04; n = ch.pack.at[lv]; if (count + n.trunk > cap) continue; }
     count += n.trunk; order.push({P:ch.pack, n, shadow:w.d < TREE_SHADOW_D});
     key += w.cx + "," + w.cy + ":" + ch.pack.trees.length + ":" + lv + ";";
   }
@@ -2059,7 +2077,7 @@ function swayMaterial(color, crown){
   return m;
 }
 function buildTreeMeshes(L){
-  const g = treeGeometries(), cap = 4700;
+  const g = treeGeometries(), cap = 7200;
   TREES.wind.value = new THREE.Vector3(0.8, 0.6, 0.05);
   const make = (geo, mat, order) => {
     const m = new THREE.InstancedMesh(geo, mat, cap);
@@ -2496,7 +2514,7 @@ for (const [k, c] of Object.entries(CLEAN_ROADS))
 CLEAN_RULES.push([/^(road|bridge)_(street|minor)$/, {"line-color":"#ffffff"}], [/^(road|bridge)_motorway_link$/, {"line-color":"#fbe3a1"}]);
 const CLEAN_SAVED = new Map();                     // layer id -> the style's own values
 function cleanBaseIsLiberty(){ return !!(map.getLayer("landuse_residential") && map.getLayer("road_minor_casing") && map.getLayer("highway-name-minor")); }
-function cleanOn(){ return state.opts.clean !== false && cleanBaseIsLiberty(); }
+function cleanOn(){ return cleanBaseIsLiberty(); }      // the clean look is the map (when the base is Liberty)
 function applyClean(){
   if (!map.getStyle()) return;
   const on = cleanOn();
@@ -3956,8 +3974,6 @@ $("baseMap").onchange = e => {
   atmLast = {}; atmDirty = true;
 };
 $("optShadows").onchange = e => { state.opts.shadows = e.target.checked; atmDirty = true; repaint(); };
-$("optClean").onchange = e => { state.opts.clean = e.target.checked; applyClean(); atmDirty = true; repaint(); };
-$("optTrees").onchange = e => { state.opts.trees = e.target.checked; TREES.stale = true; repaint(); };
 $("modeTram").onclick = () => { state.showTram=!state.showTram; $("modeTram").classList.toggle("off",!state.showTram); lastVehRender = 0; repaint(); };
 $("modeBus").onclick  = () => { state.showBus=!state.showBus;  $("modeBus").classList.toggle("off",!state.showBus); lastVehRender = 0; repaint(); };
 $("modeTrain").onclick= () => { state.showTrain=!state.showTrain;$("modeTrain").classList.toggle("off",!state.showTrain); lastVehRender = 0; repaint(); };
