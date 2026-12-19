@@ -239,6 +239,7 @@
   <label><input type="checkbox" id="optLandmarks" checked> Landmarks</label>
   <label><input type="checkbox" id="optShadows" checked> Shadows</label>
   <label><input type="checkbox" id="optTrees" checked> Trees</label>
+  <label><input type="checkbox" id="optClean" checked> Clean map</label>
 </section>
 
 <section class="panel" id="sky">
@@ -312,7 +313,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten", "Trees":"Bäume",
+  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
   "Base map":"Grundkarte", "v2 · base map lab":"v2 · Grundkarten-Labor",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -1745,13 +1746,13 @@ function updateAtmosphere(){
   // snow cover: open land, parks, yards and fields white (drawn under the roads, so streets stay grey)
   const snowCol = css(mixRGB(rgbOf("#f5f8fb"), rgbOf("#bac6d5"), night*0.75)), snowOp = r3(snow*(0.86 - 0.1*night));
   for (const sl of ["landcover", "landuse", "park"]){ setPaint("snow-" + sl, "fill-color", snowCol); setPaint("snow-" + sl, "fill-opacity", snowOp); }
-  let b = mixRGB(rgbOf("#ddd3c2"), rgbOf("#f1d6b4"), golden*0.5);
+  let b = cleanOn() ? mixRGB(rgbOf("#f0f1f4"), rgbOf("#f3e4d0"), golden*0.4) : mixRGB(rgbOf("#ddd3c2"), rgbOf("#f1d6b4"), golden*0.5);
   b = mixRGB(b, rgbOf("#4b5570"), night*0.85);
   b = mixRGB(b, rgbOf("#9a9894"), wet*0.3);
   b = mixRGB(b, rgbOf("#f2f5f8"), snow*(0.85 - 0.3*night));         // snow on the roofs
   if (dark) b = mixRGB(rgbOf("#333a4a"), rgbOf("#262c38"), night);
   setPaint(buildLayer, "fill-extrusion-color", css(b));
-  let w = mixRGB(rgbOf("#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
+  let w = mixRGB(rgbOf(cleanOn() ? "#9fd3ef" : "#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
   w = mixRGB(w, rgbOf("#1d4a70"), night);
   if (snow) w = mixRGB(rgbOf("#eef4f9"), rgbOf("#b9c7d7"), night*0.7);    // lakes and rivers frozen: pale ice, also at dusk/night
   setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : "#8fdcff");
@@ -2447,8 +2448,80 @@ function networkGeoJSON(){
   return {type:"FeatureCollection",features:feats};
 }
 let landmarkMarkers = [];
+// ---------- Clean map style: a light, calm look (like the big map apps) over OpenFreeMap ----------
+// Near-white land, soft grey-blue roads without dark outlines, pale green parks, light blue
+// water, few labels and icons. Applied to the Liberty style's own layers; the original values
+// are kept so "Layers > Clean map" can switch back to the classic look.
+const CLEAN_ROADS = {motorway:"#fbe3a1", trunk_primary:"#ffffff", secondary_tertiary:"#ffffff", minor:"#ffffff",
+                     street:"#ffffff", link:"#ffffff", service_track:"#fbfcfd"};
+const CLEAN_RULES = [
+  [/^background$/, {"background-color":"#eef0f2"}],
+  [/^natural_earth$/, null, {visibility:"none"}],
+  [/^park$/, {"fill-color":"#d5ecca", "fill-opacity":0.9}],
+  [/^park_outline$/, null, {visibility:"none"}],
+  [/^landuse_residential$/, {"fill-opacity":0}],
+  [/^landcover_wood$/, {"fill-color":"#cbe6c0", "fill-opacity":0.9}],
+  [/^landcover_grass$/, {"fill-color":"#dcefd3", "fill-opacity":0.9}],
+  [/^landcover_wetland$/, {"fill-color":"#d8ece3", "fill-opacity":0.7}],
+  [/^landcover_sand$/, {"fill-color":"#f3eedf"}],
+  [/^landuse_pitch$/, {"fill-color":"#d6edcd", "fill-opacity":0.9}],
+  [/^landuse_track$/, {"fill-color":"#e4eadf", "fill-opacity":0.9}],
+  [/^landuse_cemetery$/, {"fill-color":"#d9eacf"}],
+  [/^landuse_hospital$/, {"fill-color":"#fbe8e8"}],
+  [/^landuse_school$/, {"fill-color":"#f6efe0"}],
+  [/^water$/, {"fill-color":"#a6d8f2"}],
+  [/^waterway_(river|other|tunnel)$/, {"line-color":"#a6d8f2"}],
+  [/^aeroway_fill$/, {"fill-color":"#e8ebee"}],
+  [/^aeroway_(runway|taxiway)$/, {"line-color":"#d6dbe1"}],
+  [/^road_area_pattern$/, null, {visibility:"none"}],
+  [/^tunnel_.*_casing$/, null, {visibility:"none"}],
+  [/^road_motorway.*_casing$/, {"line-color":"#efc56a"}],
+  [/^road_(?!motorway).*_casing$/, {"line-color":"#d3d9e0"}],
+  [/^bridge_.*_casing$/, {"line-color":"#c3cbd4"}],
+  [/_hatching$/, null, {visibility:"none"}],
+  [/^(road|bridge|tunnel)_(major|transit)_rail$/, {"line-color":"#c9cfd6"}],
+  [/^road_one_way_arrow/, null, {visibility:"none"}],
+  [/^(road|bridge|tunnel)_path_pedestrian$/, {"line-color":"#e3e7ec"}],
+  [/^building$/, {"fill-color":"#e3e5e8", "fill-outline-color":"#d6d9dd"}],
+  [/^boundary_/, {"line-color":"#c7ccd3"}],
+  [/^highway-name-/, {"text-color":"#5f6b78", "text-halo-color":"#ffffff", "text-halo-width":1.6}],
+  [/^(highway-shield|road_shield)/, null, {visibility:"none"}],
+  [/^(waterway_line_label|water_name_)/, {"text-color":"#3d7ea6", "text-halo-color":"#ffffff", "text-halo-width":1.4}],
+  [/^label_(village|town|city|other|state)/, {"text-color":"#3b4652", "text-halo-color":"#ffffff", "text-halo-width":1.8}],
+];
+// road fills by kind (not their casings)
+for (const [k, c] of Object.entries(CLEAN_ROADS))
+  CLEAN_RULES.push([new RegExp(`^(road|bridge)_${k}$`), {"line-color":c}],
+                   [new RegExp(`^tunnel_${k}$`), {"line-color":"#e6eaef"}]);
+CLEAN_RULES.push([/^(road|bridge)_(street|minor)$/, {"line-color":"#ffffff"}], [/^(road|bridge)_motorway_link$/, {"line-color":"#fbe3a1"}]);
+const CLEAN_SAVED = new Map();                     // layer id -> the style's own values
+function cleanBaseIsLiberty(){ return !!(map.getLayer("landuse_residential") && map.getLayer("road_minor_casing") && map.getLayer("highway-name-minor")); }
+function cleanOn(){ return state.opts.clean !== false && cleanBaseIsLiberty(); }
+function applyClean(){
+  if (!map.getStyle()) return;
+  const on = cleanOn();
+  for (const l of map.getStyle().layers || []){
+    if (OUR_LAYERS.has(l.id)) continue;
+    const rules = CLEAN_RULES.filter(([re]) => re.test(l.id));
+    if (!rules.length) continue;
+    let saved = CLEAN_SAVED.get(l.id);
+    if (!saved){ saved = {paint:{}, layout:{}}; CLEAN_SAVED.set(l.id, saved); }
+    for (const [, paint, layout] of rules){
+      for (const [p, v] of Object.entries(paint || {})){
+        if (!(p in saved.paint)) saved.paint[p] = map.getPaintProperty(l.id, p);
+        try { map.setPaintProperty(l.id, p, on ? v : saved.paint[p]); } catch (e) {}
+      }
+      for (const [p, v] of Object.entries(layout || {})){
+        if (!(p in saved.layout)) saved.layout[p] = map.getLayoutProperty(l.id, p) ?? "visible";
+        try { map.setLayoutProperty(l.id, p, on ? v : saved.layout[p]); } catch (e) {}
+      }
+    }
+  }
+}
 function addMapLayers(){
   if (!map.getStyle()) return;
+  CLEAN_SAVED.clear();                               // a (re)loaded style: its own values are fresh
+  applyClean();
   const layers = map.getStyle().layers || [];
   // Insert our layers right after the style's last ground layer (fills/lines): in this
   // style some labels come before its building footprints, and those footprints were
@@ -3883,6 +3956,7 @@ $("baseMap").onchange = e => {
   atmLast = {}; atmDirty = true;
 };
 $("optShadows").onchange = e => { state.opts.shadows = e.target.checked; atmDirty = true; repaint(); };
+$("optClean").onchange = e => { state.opts.clean = e.target.checked; applyClean(); atmDirty = true; repaint(); };
 $("optTrees").onchange = e => { state.opts.trees = e.target.checked; TREES.stale = true; repaint(); };
 $("modeTram").onclick = () => { state.showTram=!state.showTram; $("modeTram").classList.toggle("off",!state.showTram); lastVehRender = 0; repaint(); };
 $("modeBus").onclick  = () => { state.showBus=!state.showBus;  $("modeBus").classList.toggle("off",!state.showBus); lastVehRender = 0; repaint(); };
