@@ -411,20 +411,24 @@ function aboutHTML(o){
     <li><b>3D-Stadt</b> mit Gebäuden, Bäumen und Wahrzeichen. Mit zwei Fingern zoomen, drehen und neigen.</li>
     <li><b>Gehen oder fahren</b> (🚶-Knopf): selbst durch die Straßen – mit Auto, Trabi, Taxi, Roller, Fahrrad,
       Rettungswagen, Feuerwehr und mehr.</li>
-    <li><b>Ebenen</b>: Linien, Haltestellen, Gebäude, Bäume und Effekte ein- und ausschalten. Oben: EN / DE.</li>
+    <li><b>Ebenen</b>: Linien, Haltestellen, Gebäude und Effekte ein- und ausschalten. Oben: EN / DE.</li>
   </ul>
   <h3>Gut zu wissen</h3>
   <p>Die Positionen werden aus dem Fahrplan berechnet, nicht per GPS – Verspätungen sind also noch nicht zu sehen.
     S-Bahnen im City-Tunnel erscheinen als grün gestrichelte Marke.${o.total ? ` ${o.routed} von ${o.total} Abschnitten zwischen
     Haltestellen folgen den echten Gleisen und Straßen.` : ""} Der Fahrplan wird jede Nacht neu geladen.</p>
+  <h3>Ein Hobbyprojekt</h3>
+  <p>Leipzig Netz-Replay ist ein privates Hobbyprojekt – nicht kommerziell. Ich bin kein Partner und kein
+    Mitarbeiter der LVB, des MDV, der Deutschen Bahn oder der Stadt Leipzig, und dies ist kein offizielles Angebot.
+    Alles beruht auf frei zugänglichen, offenen Daten (Fahrplan und OpenStreetMap); daraus habe ich dieses Modell gebaut.
+    Es kann von der Wirklichkeit abweichen – für deine Fahrt nutze bitte die offizielle Fahrplanauskunft.</p>
   <h3>Als Nächstes</h3>
   <p>Echtzeit: Positionen und Verspätungen live – sehr gern gemeinsam mit den LVB, wenn sie mitmachen möchten.</p>
   <div class="maker"><b>Gemacht von Malla</b><br>Ideen, Feedback oder Zusammenarbeit:<br>${mail}</div>
   <h3>Quellen &amp; Dank</h3>
   <p class="credits">Fahrplan: DELFI e.V. über gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland.
     Kartendaten: © OpenStreetMap-Mitwirkende (ODbL). Kartenkacheln: OpenFreeMap, OpenMapTiles.
-    Gebaut mit MapLibre GL und three.js. Ein unabhängiges Projekt, kein offizielles Angebot der LVB oder des MDV;
-    Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
+    Gebaut mit MapLibre GL und three.js. Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
   return `
   <h2>Leipzig Network Replay</h2>
   <p class="lead">A moving map of Leipzig's public transport: every tram, bus and S-Bahn drives along its real
@@ -440,20 +444,24 @@ function aboutHTML(o){
     <li><b>3D city</b> with buildings, trees and landmarks. Use two fingers to zoom, turn and tilt.</li>
     <li><b>Walk or drive</b> (🚶 button): explore the streets yourself – by car, Trabant, taxi, scooter, bike,
       ambulance, fire truck and more.</li>
-    <li><b>Layers</b>: switch lines, stops, buildings, trees and effects on or off. Top: EN / DE.</li>
+    <li><b>Layers</b>: switch lines, stops, buildings and effects on or off. Top: EN / DE.</li>
   </ul>
   <h3>Good to know</h3>
   <p>Positions are worked out from the timetable, not from GPS, so delays are not shown yet. S-Bahn trains in
     the City Tunnel appear as a green dashed badge.${o.total ? ` ${o.routed} of ${o.total} sections between stops follow
     the real tracks and roads.` : ""} The timetable is refreshed every night.</p>
+  <h3>A hobby project</h3>
+  <p>Leipzig Network Replay is a private hobby project, not a commercial one. I'm not a partner or employee of the
+    LVB, MDV, Deutsche Bahn or the City of Leipzig, and this is not an official service. Everything is built from
+    publicly available open data (the timetable and OpenStreetMap); I made this model out of it. It can differ
+    from reality – for your journey, please use the official timetable information.</p>
   <h3>Coming next</h3>
   <p>Live data: real-time positions and delays – I'd love to build this together with the LVB, if they want to collaborate.</p>
   <div class="maker"><b>Made by Malla</b><br>Ideas, feedback or collaboration:<br>${mail}</div>
   <h3>Credits</h3>
   <p class="credits">Timetable: DELFI e.V. via gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland.
     Map data: © OpenStreetMap contributors (ODbL). Map tiles: OpenFreeMap, OpenMapTiles.
-    Built with MapLibre GL and three.js. An independent project, not an official LVB or MDV service; operator
-    names only identify the lines. Vehicle models are simplified.</p>`;
+    Built with MapLibre GL and three.js. Operator names only identify the lines. Vehicle models are simplified.</p>`;
 }
 function renderDataTexts(){
   const data = state.data; if (!data) return;
@@ -586,7 +594,7 @@ const map = new maplibregl.Map({
   style:styleFor(startMap, false),
   transformRequest,
   ...CAMERAS.centre,
-  attributionControl:{compact:true, customAttribution:'Replay by <a href="mailto:malla_007@outlook.de">Malla</a>'}, fadeDuration:0,
+  attributionControl:{compact:true, customAttribution:(LANG === "de" ? "Hobbyprojekt von " : "Hobby project by ") + '<a href="mailto:malla_007@outlook.de">Malla</a>'}, fadeDuration:0,
 });
 // Compass like Google Maps: the needle turns with the map; tap to face north again
 class CompassControl {
