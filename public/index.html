@@ -1529,7 +1529,8 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
       const [a, b] = [...FZ.ptrs.values()];
       FZ.orbit = null;
       FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? map.getZoom(),
-                  ang:Math.atan2(b[1] - a[1], b[0] - a[0]), brg:map.getBearing()};
+                  ang:Math.atan2(b[1] - a[1], b[0] - a[0]), brg:map.getBearing(),
+                  a0:a, b0:b, pitch:map.getPitch(), kind:null};      // kind: "tilt" or "pinch", decided once they move
     }
   });
   addEventListener("pointermove", e => {
@@ -1542,7 +1543,23 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
                   pitch:clamp(o.pitch - (e.clientY - o.y)*0.25, 0, map.getMaxPitch())});
       repaint();
     }
-    if (FZ.on && FZ.pinch && FZ.ptrs.size === 2){
+    if (FZ.on && FZ.pinch && FZ.ptrs.size === 2 && !EX.on){
+      // two fingers sliding up or down together tilt the view (as on the normal map)
+      const P = FZ.pinch, [a, b] = [...FZ.ptrs.values()];
+      const ay = a[1] - P.a0[1], by = b[1] - P.b0[1], ax = a[0] - P.a0[0], bx = b[0] - P.b0[0];
+      const ma = Math.hypot(ax, ay), mb = Math.hypot(bx, by);   // each finger reports on its own: wait for both
+      if (!P.kind && ((ma > 6 && mb > 6) || Math.max(ma, mb) > 30)){
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        P.kind = ay*by > 0 && Math.abs(ay) > 1.4*Math.abs(ax) && Math.abs(by) > 1.4*Math.abs(bx)
+                 && Math.abs(d - P.d) < 0.25*Math.abs(ay + by) ? "tilt" : "pinch";
+      }
+      if (P.kind === "tilt"){
+        FZ.dragAt = performance.now();
+        map.jumpTo({pitch:clamp(P.pitch - (ay + by)/2*0.35, 0, map.getMaxPitch())});   // up: more tilt
+        repaint();
+      }
+    }
+    if (FZ.on && FZ.pinch && FZ.ptrs.size === 2 && FZ.pinch.kind !== "tilt" && (FZ.pinch.kind || EX.on)){
       const [a, b] = [...FZ.ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
       const [lo, hi] = camRange();
       FZ.target = clamp(FZ.pinch.z + Math.log2(d/FZ.pinch.d), lo, hi);
