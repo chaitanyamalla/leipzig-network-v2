@@ -2140,7 +2140,7 @@ function sunPosition(t){
 function setPaint(layer, prop, val){
   const key = layer + "|" + prop;
   if (atmLast[key] === val) return;
-  if (!map.getLayer(layer)) return;
+  if (!map.getLayer(layer) || map.getLayer(layer).type === "custom") return;
   atmLast[key] = val;
   map.setPaintProperty(layer, prop, val);
 }
@@ -3007,6 +3007,8 @@ function addMapLayers(){
              "line-opacity":0.9, "line-dasharray":[1.6,1.6]},
       layout:{"line-cap":"round"}}, waterBefore);
   }
+  // our own buildings and streets (city look); otherwise the map's plain 3D buildings
+  if (hasVector && !useStyle3D && typeof cityAddLayers === "function" && cityAddLayers(labelLayer, GROUND_LAYERS)) buildLayer = "city-3d";
   if (hasVector && buildLayer === "3d-buildings" && state.opts.buildings3d && !map.getLayer("3d-buildings")){
     map.addLayer({
       id:"3d-buildings", type:"fill-extrusion", source:vectorSrc,
@@ -3025,7 +3027,7 @@ function addMapLayers(){
   if (!map.getSource("tint")){
     map.addSource("tint",{type:"geojson",data:{type:"Feature",properties:{},
       geometry:{type:"Polygon",coordinates:[[[0,40],[30,40],[30,62],[0,62],[0,40]]]}}});
-    const before = map.getLayer("3d-buildings") ? "3d-buildings" : labelLayer;
+    const before = map.getLayer("streets-3d") ? "streets-3d" : map.getLayer(buildLayer) ? buildLayer : labelLayer;
     for (const [id, col] of [["tint-warm","#ff7b2c"],["tint-weather","#3f4a58"],["tint-night","#0a1534"]])
       map.addLayer({id, type:"fill", source:"tint", paint:{"fill-color":col, "fill-opacity":0}}, before);
   }
@@ -3096,6 +3098,7 @@ function addMapLayers(){
   if (!map.getLayer("vehicles-3d")) map.addLayer(vehicleLayer);
   else map.moveLayer("vehicles-3d");     // keep vehicles above every line layer
   sinkUnderBuildings();
+  if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
   if (!map.getSource("city-wall")){
     if (!WALL && state.data) WALL = cityWallGeoJSON();
     map.addSource("city-wall", {type:"geojson", data: WALL || {type:"FeatureCollection", features:[]}});
@@ -4452,5 +4455,6 @@ for (const layerId of ["stops-hit","route-stops"]){
 setInterval(drawHistogram, 4000);
 $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
+<script src="city3d.js"></script>
 </body>
 </html>

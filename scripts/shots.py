@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Screenshots of the site (served from ./public) at a few places, for checking how it looks.
+Usage: shots.py OUTDIR   (pictures also go into the job log when SHOTS_TO_LOG is set)"""
+import sys, os, subprocess, time, json
+from playwright.sync_api import sync_playwright
+out = sys.argv[1]; os.makedirs(out, exist_ok=True)
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "8099", "-d", "public"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1.5)
+VIEWS = [  # name, lon, lat, zoom, pitch, bearing, light, city on
+  ("innenstadt", 12.3755, 51.3395, 16.6, 60, -25, "day", True),
+  ("innenstadt_plain", 12.3755, 51.3395, 16.6, 60, -25, "day", False),
+  ("suedvorstadt", 12.3742, 51.3215, 17.0, 55, 20, "day", True),
+  ("plagwitz", 12.3380, 51.3290, 16.8, 58, -40, "day", True),
+  ("night", 12.3790, 51.3420, 16.4, 60, 10, "night", True),
+  ("wide", 12.3740, 51.3380, 15.2, 50, 0, "day", True),
+]
+logs = []
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        for phone in (True, False):
+            for name, lon, lat, z, pitch, brg, light, city in VIEWS:
+                if phone and name in ("innenstadt_plain", "wide"): continue
+                ctx = b.new_context(viewport={"width":390, "height":780} if phone else {"width":1280, "height":800},
+                                    device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
+                pg = ctx.new_page()
+                pg.on("pageerror", lambda e: logs.append("pageerror " + str(e)))
+                pg.on("console", lambda m: logs.append("console " + m.text) if m.type == "error" else None)
+                pg.goto("http://localhost:8099/" + ("" if city else "?city=0"), timeout=90000)
+                pg.wait_for_function("!document.getElementById('loading')", timeout=90000)
+                pg.evaluate(f"""(() => {{ stopLive && stopLive(); state.t = 13*3600 + 600; state.playing = true;
+                    state.light = '{light}'; atmDirty = true;
+                    map.jumpTo({{center:[{lon},{lat}], zoom:{z}, pitch:{pitch}, bearing:{brg}}}); repaint(); }})()""")
+                pg.wait_for_timeout(800)
+                try: pg.wait_for_function("map.areTilesLoaded()", timeout=40000)
+                except Exception: pass
+                pg.wait_for_timeout(9000)
+                info = pg.evaluate("""(() => ({b:CITY.b.chunks.size, s:CITY.s.chunks.size, cars:CITY.traffic.cars.length,
+                    peds:CITY.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
+                logs.append(f"{name} {'phone' if phone else 'desk'} {json.dumps(info)}")
+                pg.screenshot(path=f"{out}/{'phone' if phone else 'desk'}_{name}.png")
+                ctx.close()
+        b.close()
+finally:
+    srv.terminate()
+for l in logs[:80]: print("LOG", l)
+if os.environ.get("SHOTS_TO_LOG"):
+    import base64, glob, io
+    from PIL import Image
+    for f in sorted(glob.glob(f"{out}/*.png")):
+        im = Image.open(f).convert("RGB")
+        if im.width > 820: im = im.resize((im.width//2, im.height//2))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=74)
+        print(f"SHOT-BEGIN {os.path.basename(f)[:-4]}")
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        for i in range(0, len(b64), 4000): print("SHOT-DATA " + b64[i:i+4000])
+        print("SHOT-END")
