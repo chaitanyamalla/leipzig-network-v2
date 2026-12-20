@@ -7,7 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          set -x
-          for u in https://www.landesvermessung.sachsen.de/download-dienste-und-testdaten-8647.html https://www.geodaten.sachsen.de/ ; do
-            echo "=== $u"; curl -sSL --max-time 60 "$u" | grep -oiE 'href="[^"]+"' | grep -iE 'dom|dgm|geocloud|download|offene|portal|laser|atom|hoehe' | sort -u | head -80
+          for u in https://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html http://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html; do
+            echo "=== $u"; curl -sSL -A "Mozilla/5.0" --connect-timeout 120 --max-time 240 "$u" -o page.html; echo rc=$?; ls -la page.html 2>/dev/null
+            [ -s page.html ] && { grep -oiE '(href|src|data-[a-z-]+)="[^"]+"' page.html | sort -u | head -150; grep -oiE 'https?://[^"'"'"' <>]+' page.html | sort -u | head -80; break; }
           done
+          echo "=== dns"; getent hosts www.geodaten.sachsen.de geocloud.landesvermessung.sachsen.de || true
