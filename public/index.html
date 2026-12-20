@@ -1026,7 +1026,119 @@ function placeBridges(L, o, m0, castShadows){
   L.bridge.visible = on;
   L.bridge.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
   L.bridgeShadow.visible = on && castShadows;
+  placeLines3D(L, o, m0, on);
   if (L.bridgeShadow.visible) L.bridgeShadow.matrix.copy(L.bridge.matrix).premultiply(L.P);
+}
+
+/* ---------- line colours on top of the 3D bridges, ramps, trenches and road surfaces ----------
+   The map draws tram/S-Bahn lines (and the selected route) flat on the ground, so 3D surfaces would
+   cover them. Where a surface lies over a line, the line is redrawn on top of it at its height. */
+const LINES3D = {key:"", net:null, route:null, sel:null, cov:null};
+function brCoverIndex(){                       // road surfaces of any direction (decks, ramps, ground pieces)
+  const cov = new Map();
+  for (const it of BRIDGES.items){
+    if (it.k !== "road" || it.b === 2 || it.b === 4) continue;
+    for (let i = 0; i + 1 < it.xy.length; i++){
+      const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
+      if (len < 0.05) continue;
+      const seg = {w:it.w, ax, ay, az:it.p[i][2] + (it.b === 3 ? 0.07 : 0), bz:it.p[i+1][2] + (it.b === 3 ? 0.07 : 0),
+                   dx:(bx - ax)/len, dy:(by - ay)/len, len}, pad = it.w/2 + 1;
+      for (let cx = Math.floor((Math.min(ax, bx) - pad)/BR_G); cx <= Math.floor((Math.max(ax, bx) + pad)/BR_G); cx++)
+        for (let cy = Math.floor((Math.min(ay, by) - pad)/BR_G); cy <= Math.floor((Math.max(ay, by) + pad)/BR_G); cy++){
+          const key = cx + "," + cy; let a = cov.get(key);
+          if (!a) cov.set(key, a = []); a.push(seg);
+        }
+    }
+  }
+  LINES3D.cov = cov;
+}
+// height of the 3D surface under a line point, or null where the map's own line is visible
+function surfaceZ(x, y, lon, lat, brg, kinds){
+  for (const k of kinds){ const z = bridgeZ(lon, lat, brg, k); if (z) return z; }
+  const a = LINES3D.cov.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G));
+  if (!a) return null;
+  let z = null;
+  for (const s of a){
+    const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
+    if (Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y) < s.w/2 + 0.3){
+      const zz = s.az + (s.bz - s.az)*t/s.len; if (z === null || zz > z) z = zz;
+    }
+  }
+  return z;
+}
+// flat ribbons (local metres) for the covered parts of some lines
+function lineOverlayGeom(lines, mpp){
+  const P = [], C = [], O = BRIDGES.O;
+  for (const L of lines){
+    const col = new THREE.Color(L.color), wm = L.px*mpp/2, lift = L.lift || 0.12;
+    const c = L.coords;
+    for (let i = 0; i + 1 < c.length; i++){
+      const a = brXY(c[i][0], c[i][1]), b = brXY(c[i+1][0], c[i+1][1]);
+      const cx = Math.floor((a[0] + b[0])/2/BR_G), cy = Math.floor((a[1] + b[1])/2/BR_G);
+      let any = false;                            // quick reject: nothing 3D nearby
+      for (let ix = -1; ix <= 1 && !any; ix++) for (let iy = -1; iy <= 1 && !any; iy++){
+        const key = (cx + ix) + "," + (cy + iy); any = BRIDGES.grid.has(key) || LINES3D.cov.has(key);
+      }
+      if (!any) continue;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 0.05) continue;
+      const dx = (b[0] - a[0])/len, dy = (b[1] - a[1])/len, brg = Math.atan2(dx, dy)*180/Math.PI;
+      const n = Math.max(1, Math.ceil(len/4));
+      let prev = null;
+      for (let k = 0; k <= n; k++){
+        const x = a[0] + dx*len*k/n, y = a[1] + dy*len*k/n;
+        const lon = c[i][0] + (c[i+1][0] - c[i][0])*k/n, lat = c[i][1] + (c[i+1][1] - c[i][1])*k/n;
+        const z = surfaceZ(x, y, lon, lat, brg, L.kinds);
+        const cur = z === null ? null : [x, y, z + lift];
+        if (cur && prev){
+          const nx = -dy*wm, ny = dx*wm;
+          const q = [[prev[0] + nx, prev[1] + ny, prev[2]], [prev[0] - nx, prev[1] - ny, prev[2]],
+                     [cur[0] - nx, cur[1] - ny, cur[2]], [cur[0] + nx, cur[1] + ny, cur[2]]];
+          for (const v of [q[0], q[1], q[2], q[0], q[2], q[3]]){ P.push(...v); C.push(col.r, col.g, col.b); }
+        }
+        prev = cur;
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
+  return g;
+}
+function placeLines3D(L, o, m0, on){
+  if (!BRIDGES.built || !TRACKS) return;
+  if (!LINES3D.cov) brCoverIndex();
+  const z = map.getZoom(), zb = Math.round(z*2)/2;
+  const key = zb + "|" + (LINES3D.sel ? LINES3D.sel.id : "") + "|" + (state.opts.stops !== false);
+  if (key !== LINES3D.key){
+    LINES3D.key = key;
+    const mpp = 40075016*Math.cos(51.34*Math.PI/180)/(512*Math.pow(2, zb));
+    const mat = () => new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide,
+                        polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-4});
+    for (const k of ["net", "route"]) if (LINES3D[k]){ L.scene.remove(LINES3D[k]); LINES3D[k].geometry.dispose(); LINES3D[k] = null; }
+    const mk = (geom, order) => { const m = new THREE.Mesh(geom, mat()); m.frustumCulled = false; m.matrixAutoUpdate = false;
+                                   m.renderOrder = order; L.scene.add(m); return m; };
+    if (state.opts.stops !== false){
+      const lines = [];
+      for (const f of TRACKS.features){
+        if (f.properties?.tunnel) continue;
+        const rail = f.properties?.kind === "rail";
+        const cs = f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [f.geometry.coordinates];
+        for (const coords of cs) lines.push({coords, color: rail ? "#5fae7f" : "#e0707f",
+                                             px: rail ? 1.4 : 1.2, kinds: rail ? ["rail"] : ["tram"]});
+      }
+      LINES3D.net = mk(lineOverlayGeom(lines, mpp), 6);
+    }
+    if (LINES3D.sel){
+      const s = LINES3D.sel, kinds = s.type === 0 ? ["tram"] : s.type === 2 ? ["rail"] : ["road"];
+      LINES3D.route = mk(lineOverlayGeom([{coords:s.coords, color:"#ffffff", px:7, kinds, lift:0.14},
+                                          {coords:s.coords, color:s.color, px:4.5, kinds, lift:0.17}], mpp), 7);
+    }
+  }
+  const O = BRIDGES.O, k = O.m/m0;
+  for (const m of [LINES3D.net, LINES3D.route]) if (m){
+    m.visible = on;
+    m.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
+  }
 }
 
 const vehicleLayer = {
@@ -4054,6 +4166,7 @@ function showStop(key){
   if (!e) return;
   selectedStop = e; state.selected = null; state.follow = false;
   map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
+  LINES3D.sel = null;
   $("card").style.display = "block";
   $("followBtn").style.display = "none";
   $("cardTitle").textContent = "🚏 " + e.name;
@@ -4168,6 +4281,7 @@ function select(trip){
     feats.push({type:"Feature",geometry:{type:"Point",coordinates:[s[2],s[3]]},properties:{color}});
   const src = map.getSource("route-line");
   if (src) src.setData({type:"FeatureCollection",features:feats});
+  LINES3D.sel = {id:trip.id, coords, color, type:routeOf(trip).type};     // also drawn on top of bridges
   sinkUnderBuildings();
   $("card").style.display = "block";
   const pos = positionNow(trip);
@@ -4188,6 +4302,7 @@ function deselect(){
   state.selected = null; state.follow = false; selectedStop = null;
   $("card").style.display = "none";
   map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
+  LINES3D.sel = null;
   repaint();
 }
 
