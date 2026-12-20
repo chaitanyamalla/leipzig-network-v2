@@ -1,0 +1,13 @@
+name: probe geosn
+on:
+  push:
+    branches: [probe-geosn]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          set -x
+          for u in https://www.landesvermessung.sachsen.de/download-dienste-und-testdaten-8647.html https://www.geodaten.sachsen.de/ ; do
+            echo "=== $u"; curl -sSL --max-time 60 "$u" | grep -oiE 'href="[^"]+"' | grep -iE 'dom|dgm|geocloud|download|offene|portal|laser|atom|hoehe' | sort -u | head -80
+          done
