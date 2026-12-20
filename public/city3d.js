@@ -62,15 +62,15 @@ if (kind > 0.5 && kind < 1.5){
   // shade near the ground a little (as if light bounced less there)
   diffuseColor.rgb *= 0.86 + 0.14*smoothstep(0.0, 6.0, vW.y);
   vec3 glass = mix(vec3(0.30, 0.37, 0.45), vec3(0.55, 0.66, 0.76), 0.35*f.y);
-  float fadeW = smoothstep(5.0, 11.0, fh*vPx);
+  float fadeW = smoothstep(3.2, 7.0, fh*vPx);
   diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.85*fadeW);
   // a window ledge
   diffuseColor.rgb *= 1.0 - 0.10*step(0.80, f.y)*step(f.y, 0.86)*step(ww, f.x)*step(f.x, 1.0 - ww)*step(0.5, c.y);
   float on = step(h1(id + vec2(vW.z*0.37, style*91.0)), 0.42);
   // far away (a floor only a few pixels high): calm facade instead of flickering dots
-  float fade = smoothstep(5.0, 11.0, fh*vPx);
+  float fade = fadeW, fadeL = smoothstep(1.8, 4.5, fh*vPx);     // lit windows stay visible smaller
   diffuseColor.rgb = mix(mix(diffuseColor.rgb, glass, 0.16), diffuseColor.rgb, fade);
-  lit = mix(0.16*step(vW.y + 0.9, vW.z), win*on, fade);
+  lit = mix(0.16*step(vW.y + 0.9, vW.z), win*on, fadeL);
 } else if (kind > 2.5){
   // tiled roof: rows of tiles
   float row = fract(vW.y*2.2);
