@@ -1,0 +1,35 @@
+name: Build 3D bridges (OSM)
+# Rebuilds public/bridges.json (bridge decks, ramps and trenches for the 3D view) and commits it to main.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [build-bridges]
+permissions:
+  contents: write
+jobs:
+  bridges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: OSM data
+        run: |
+          pip install -q osmium
+          curl -sSfL --max-time 300 -o city.osm.pbf https://download.bbbike.org/osm/bbbike/Leipzig/Leipzig.osm.pbf \
+            || curl -sSfL --max-time 600 -o city.osm.pbf https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf
+      - name: Build public/bridges.json
+        run: |
+          if [ "$GITHUB_REF_NAME" = "build-bridges" ]; then git fetch -q origin build-bridges && git checkout origin/build-bridges -- scripts/build_bridges.py .github/workflows/bridges.yml; fi
+          python3 scripts/build_bridges.py city.osm.pbf scripts/leipzig_boundary.json public/bridges.json
+          ls -la public/bridges.json
+      - name: Commit to main
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add public/bridges.json scripts/build_bridges.py .github/workflows/bridges.yml
+          git commit -m "3D bridges rebuilt from OpenStreetMap" || exit 0
+          git pull -q --rebase origin main && git push origin HEAD:main

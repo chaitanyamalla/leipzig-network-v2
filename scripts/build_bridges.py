@@ -64,7 +64,10 @@ class H(osmium.SimpleHandler):
             self.ways.append({"id": w.id, "k": k, "n": [n.ref for n in w.nodes], "p": pts,
                               "bridge": t.get("bridge") not in (None, "no"), "tunnel": t.get("tunnel") not in (None, "no"),
                               "viaduct": t.get("bridge") == "viaduct", "layer": t.get("layer"),
-                              "hw": t.get("highway"), "width": t.get("width"), "lanes": t.get("lanes")})
+                              "hw": t.get("highway"), "width": t.get("width"), "lanes": t.get("lanes"),
+                              "cut": t.get("cutting") not in (None, "no") or (t.get("layer") or "0").lstrip("-").isdigit() and int(t.get("layer") or 0) < 0
+                                     or t.get("tunnel") not in (None, "no"),
+                              "emb": t.get("embankment") not in (None, "no")})
         else:
             big = ww in WATERWAYS_BIG or is_area_water
             self.water.append({"p": pts, "big": big})
@@ -75,6 +78,14 @@ def seg_inter(a, b, c, d):
     def cr(o, p, q): return (p[0]-o[0])*(q[1]-o[1]) - (p[1]-o[1])*(q[0]-o[0])
     d1, d2, d3, d4 = cr(c, d, a), cr(c, d, b), cr(a, b, c), cr(a, b, d)
     return (d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+
+
+def xsect(a, b, c, d):
+    """intersection point of lines ab, cd and the fraction along cd"""
+    r = (b[0]-a[0], b[1]-a[1]); q = (d[0]-c[0], d[1]-c[1])
+    den = r[0]*q[1] - r[1]*q[0] or 1e-9
+    u = ((c[0]-a[0])*r[1] - (c[1]-a[1])*r[0])/den
+    return (c[0] + q[0]*u, c[1] + q[1]*u, u)
 
 
 def inside(pt, ring):
@@ -143,6 +154,14 @@ def main():
         chains.append({"k": bw[i]["k"], "nodes": nodes, "xy": pts, "members": [bw[m] for m in members]})
     print("chains", len(chains))
 
+    nodeways = defaultdict(list)
+    for w in ways:
+        if not w["bridge"]:
+            for n in (w["n"][0], w["n"][-1]): nodeways[(w["k"], n)].append(w)
+            for n in w["n"][1:-1]: nodeways[(w["k"], n)].append(w)
+    for ch in chains:
+        ch["emb_app"] = any(w["emb"] for e in (ch["nodes"][0], ch["nodes"][-1]) for w in nodeways[(ch["k"], e)])
+
     # ---- what does each bridge cross? (grid of everything that is not itself a bridge)
     G = 60.0
     grid = defaultdict(list)
@@ -156,30 +175,42 @@ def main():
         if w["bridge"]: continue
         tag = {"rail": "rail", "tram": "road", "road": "road", "path": "path"}[w["k"]]
         if w["k"] == "road" and w["hw"] == "service": tag = "path"
-        under.append((tag, w["xy"], set(w["n"])))
+        under.append((tag, w["xy"], set(w["n"]), w))
     for w in water:
-        under.append(("water" if w["big"] else "stream", w["xy"], set()))
-    for ui, (tag, P, ns) in enumerate(under):
+        under.append(("water" if w["big"] else "stream", w["xy"], set(), None))
+    for ui, (tag, P, ns, _) in enumerate(under):
         for s in range(len(P)-1):
             for c in cells(P[s], P[s+1]): grid[c].append((ui, s))
     RANK = {"rail": 7.0, "road": 6.0, "path": 4.2, "water": 3.5, "stream": 2.2}
     for ch in chains:
-        P = ch["xy"]; nodes = set(ch["nodes"]); best = 0.0; seen = set()
+        P = ch["xy"]; nodes = set(ch["nodes"]); best = 0.0; seen = set(); tags = set(); ch["unders"] = []
         for s in range(len(P)-1):
             for c in cells(P[s], P[s+1]):
                 for ui, us in grid.get(c, ()):
                     if (ui, us) in seen: continue
                     seen.add((ui, us))
-                    tag, Q, ns = under[ui]
+                    tag, Q, ns, uw = under[ui]
                     if ns & nodes: continue
-                    if seg_inter(P[s], P[s+1], Q[us], Q[us+1]): best = max(best, RANK[tag])
+                    if seg_inter(P[s], P[s+1], Q[us], Q[us+1]):
+                        best = max(best, RANK[tag]); tags.add(tag)
+                        if uw is not None: ch["unders"].append((uw, us, xsect(P[s], P[s+1], Q[us], Q[us+1])))
         L = plen(P)
         if best == 0: best = 6.0 if any(m["viaduct"] for m in ch["members"]) or L > 120 else 2.5
+        # Leipzig is flat: rivers run in channels below the streets, so a bridge over water only
+        # sits at road level - unless the line comes on an embankment. Where what passes below lies
+        # in a cutting (OSM cutting=yes / layer<0 / underpass), the bridge stays at road level too
+        # and the line below goes down into a trench instead.
+        emb = any(m["emb"] for m in ch["members"]) or ch.get("emb_app")
+        ch["mode"] = "raised"
+        if tags and tags <= {"water", "stream"} and not emb and not any(m["viaduct"] for m in ch["members"]):
+            ch["mode"] = "flush"
+        elif any(uw["cut"] and uw["k"] in ("rail", "tram", "road") for uw, _, _ in ch["unders"]) and not emb:
+            ch["mode"] = "flush"; ch["cut"] = True
         try: lay = max(int(m["layer"] or 1) for m in ch["members"])
         except ValueError: lay = 1
         if lay >= 2: best += 4.5*(lay-1)
         if ch["k"] == "path": best = min(best, 7.5)
-        ch["h"] = round(min(best, 16.0), 1)
+        ch["h"] = 0.35 if ch["mode"] == "flush" else round(min(best, 16.0), 1)
         m0 = ch["members"][0]
         if ch["k"] == "road":
             w = ROAD_W.get((m0["hw"] or "").replace("_link", ""), 7)
@@ -269,7 +300,48 @@ def main():
 
     for ci, ch in enumerate(chains):
         if ch["k"] == "path" and ch["len"] < 8: continue
+        if ch["mode"] == "flush": continue          # at road level: no ramps
         walk(ci, 0); walk(ci, 1)
+
+    # ---- trenches: the line below a road-level bridge goes down into a cutting
+    def trace(w, i, dirn, maxlen):
+        pts = []; dist = 0.0; cw, cidx, cd = w, i, dirn; visited = {(w["id"], i)}; k = w["k"]
+        pts.append(cw["xy"][cidx])
+        while dist < maxlen:
+            j = cidx + cd
+            if not 0 <= j < len(cw["n"]):
+                node = cw["n"][cidx]
+                hd = math.atan2(pts[-1][1]-pts[-2][1], pts[-1][0]-pts[-2][0]) if len(pts) > 1 else None
+                best = None
+                for w2, i2 in adj[(k, node)]:
+                    for d2 in (1, -1):
+                        j2 = i2 + d2
+                        if not 0 <= j2 < len(w2["n"]) or (w2["id"], j2) in visited or w2 is cw: continue
+                        a = math.atan2(w2["xy"][j2][1]-w2["xy"][i2][1], w2["xy"][j2][0]-w2["xy"][i2][0])
+                        dev = 0 if hd is None else abs((a - hd + math.pi) % (2*math.pi) - math.pi)
+                        if dev < 0.6 and (best is None or dev < best[0]): best = (dev, w2, i2, d2)
+                if not best: break
+                _, cw, cidx, cd = best; continue
+            visited.add((cw["id"], j))
+            dist += math.dist(pts[-1], cw["xy"][j]); pts.append(cw["xy"][j]); cidx = j
+        return pts
+    done_cut = set()
+    DEPTH = {"rail": 6.8, "tram": 5.8, "road": 5.8}
+    for ch in chains:
+        if not ch.get("cut"): continue
+        for uw, us, (cx, cy, _) in ch["unders"]:
+            if uw["k"] not in DEPTH or not uw["cut"] or (uw["id"], ch["nodes"][0]) in done_cut: continue
+            done_cut.add((uw["id"], ch["nodes"][0]))
+            d = DEPTH[uw["k"]]; flat = ch["w"]/2 + 8; ramp = min(d/GRADE[uw["k"]], MAXRAMP[uw["k"]])
+            fwd = trace(uw, us + 1, 1, flat + ramp); back = trace(uw, us, -1, flat + ramp)
+            line = back[::-1] + [(cx, cy)] + fwd
+            # distance of each point from the crossing
+            cum = [0.0]
+            for a, b in zip(line, line[1:]): cum.append(cum[-1] + math.dist(a, b))
+            c0 = cum[len(back)]
+            z = [-d*max(0.0, min(1.0, (flat + ramp - abs(c - c0))/ramp)) for c in cum]
+            w = KIND_W.get(uw["k"], 7.0) if uw["k"] != "road" else ROAD_W.get((uw["hw"] or "").replace("_link", ""), 7)
+            items.append({"k": uw["k"], "b": 2, "w": w, "xy": line, "z": z})
 
     # ---- output (inside the city only)
     ringxy = [xy(*p) for p in ring]
@@ -285,6 +357,11 @@ def main():
               open(out, "w"), separators=(",", ":"))
     from collections import Counter
     print(out, len(res), Counter((r["k"], r["b"]) for r in res))
+    print("modes", Counter((c["k"], c["mode"], bool(c.get("cut"))) for c in chains))
+    for name, (lo, la) in {"Sportforum Sued": (12.3489, 51.3394), "Clarapark": (12.3560, 51.3305)}.items():
+        px, py = xy(lo, la)
+        near = [c for c in chains if min(math.dist((px, py), q) for q in c["xy"]) < 500]
+        print(name, [(c["k"], c["mode"], c["h"], [ (uw["k"], uw["cut"]) for uw, _, _ in c["unders"]][:3]) for c in near][:25])
 
 
 if __name__ == "__main__":
