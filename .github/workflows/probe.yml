@@ -8,11 +8,10 @@ jobs:
     steps:
       - run: |
           B="https://geodienste.sachsen.de/iwms_geosn_hoehe/guest"
-          curl -sS -A "Mozilla/5.0" --max-time 60 "$B?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0" -o cap.xml
-          echo "=== cap"; python3 -c "
-          s=open('cap.xml').read(); i=s.find('<Capability>'); print(s[i:i+1800]); j=s.find('<Layer',i); print('....'); print(s[j:j+5000])"
-          BB="5690600,317300,5690800,317500"
-          for L in EL.DOM EL.DGM Hoehe; do for V in 1.3.0 1.1.1; do
-            if [ $V = 1.1.1 ]; then Q="SRS=EPSG:25833&BBOX=317300,5690600,317500,5690800&X=50&Y=50"; else Q="CRS=EPSG:25833&BBOX=317300,5690600,317500,5690800&I=50&J=50"; fi
-            echo "--- $L $V"; curl -sS -A "Mozilla/5.0" --max-time 30 "$B?SERVICE=WMS&VERSION=$V&REQUEST=GetFeatureInfo&LAYERS=$L&QUERY_LAYERS=$L&$Q&WIDTH=101&HEIGHT=101&INFO_FORMAT=text/plain&STYLES=&FORMAT=image/png" | head -c 600; echo
+          BB="317300,5690600,317500,5690800"
+          echo "=== getmap"; for L in EL.DOM EL.DGM Hoehe WMS; do curl -sS -A "Mozilla/5.0" --max-time 30 -o m.png -w "$L %{http_code} %{content_type} %{size_download}\n" "$B?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=$L&STYLES=&CRS=EPSG:25833&BBOX=$BB&WIDTH=64&HEIGHT=64&FORMAT=image/png"; head -c 200 m.png | strings | head -3; done
+          echo "=== gfi variants"
+          for L in EL.DOM EL.DGM; do for F in text/xml text/html text/plain; do
+            echo "--- $L $F"; curl -sS -A "Mozilla/5.0" --max-time 30 "$B?service=WMS&version=1.3.0&request=GetFeatureInfo&layers=$L&query_layers=$L&styles=&crs=EPSG:25833&bbox=$BB&width=101&height=101&i=50&j=50&info_format=$F&format=image/png&feature_count=1" | sed 's/<[^>]*>/ /g' | tr -s ' \n' ' ' | head -c 500; echo
+            echo "--- $L $F 4326"; curl -sS -A "Mozilla/5.0" --max-time 30 "$B?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=$L&QUERY_LAYERS=$L&STYLES=&CRS=EPSG:4326&BBOX=51.3445,12.3800,51.3465,12.3830&WIDTH=101&HEIGHT=101&I=50&J=50&INFO_FORMAT=$F&FORMAT=image/png" | sed 's/<[^>]*>/ /g' | tr -s ' \n' ' ' | head -c 500; echo
           done; done
