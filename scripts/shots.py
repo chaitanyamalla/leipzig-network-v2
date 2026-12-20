@@ -35,8 +35,8 @@ try:
                 try: pg.wait_for_function("map.areTilesLoaded()", timeout=40000)
                 except Exception: pass
                 pg.wait_for_timeout(9000)
-                info = pg.evaluate("""(() => ({b:CITY.b.chunks.size, s:CITY.s.chunks.size, cars:CITY.traffic.cars.length,
-                    peds:CITY.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
+                info = pg.evaluate("""(() => ({b:CITYLOOK.b.chunks.size, s:CITYLOOK.s.chunks.size, cars:CITYLOOK.traffic.cars.length,
+                    peds:CITYLOOK.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
                 logs.append(f"{name} {'phone' if phone else 'desk'} {json.dumps(info)}")
                 pg.screenshot(path=f"{out}/{'phone' if phone else 'desk'}_{name}.png")
                 ctx.close()

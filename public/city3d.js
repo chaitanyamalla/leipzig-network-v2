@@ -6,7 +6,7 @@
    Uses globals of the main page: map, THREE, maplibregl, state, atm, vectorSrc, inCity, hash2,
    polysOf, applyAtmosphereToScene, clamp, smoothstep, TREE_KX, TREE_KY. */
 "use strict";
-const CITY = {
+const CITYLOOK = {
   on: new URLSearchParams(location.search).get("city") !== "0",     // ?city=0: the plain map look
   b: {chunks:new Map(), G:null, key:"", featAt:0, featDirty:true, idx:null, mesh:null, ver:0},
   s: {chunks:new Map(), G:null, key:"", featAt:0, featDirty:true, idx:null, ver:0},
@@ -15,7 +15,7 @@ const CITY = {
 const C_CHUNK = 300;                                  // metres per building/street square
 const C_KX = 111320*Math.cos(51.34*Math.PI/180), C_KY = 110540;
 const phoneish = () => innerWidth <= 700;
-map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile){ CITY.b.featDirty = true; CITY.s.featDirty = true; } });
+map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile){ CITYLOOK.b.featDirty = true; CITYLOOK.s.featDirty = true; } });
 
 /* ---------------- colours ---------------- */
 const hexRGB = h => [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
@@ -110,7 +110,7 @@ function insetRing(r, d){                              // r counter-clockwise, w
 
 /* ---------------- buildings ---------------- */
 function cityBuildingFeatures(){
-  const B = CITY.b, idx = new Map(), seen = new Set();
+  const B = CITYLOOK.b, idx = new Map(), seen = new Set();
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"building"})){
     const pr = f.properties || {};
     if (pr.hide_3d) continue;
@@ -222,7 +222,7 @@ function buildChunkBuildings(list, G, near){
 const ST_W = {motorway:13, trunk:12, primary:11, secondary:9.5, tertiary:8, minor:6.5, service:4.2, busway:6.5};
 const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
 function cityStreetFeatures(){
-  const S = CITY.s, idx = new Map(), seen = new Set();
+  const S = CITYLOOK.s, idx = new Map(), seen = new Set();
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
     const pr = f.properties || {};
     if (pr.brunnel === "bridge" || pr.brunnel === "tunnel") continue;   // bridges are the 3D bridges' job
@@ -399,10 +399,10 @@ const cityBuildingsLayer = {
     const u = this.mat.userData.u;
     u.uNight.value = atm.windows; u.uSnow.value = atm.snow ? 1 : 0;
     const phone = phoneish();
-    cityChunks(CITY.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 900 : 1500, budget: phone ? 5 : 8,
+    cityChunks(CITYLOOK.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 900 : 1500, budget: phone ? 5 : 8,
                         featFn:cityBuildingFeatures, buildFn:buildChunkBuildings, layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
-    placeChunks(CITY.b, o, m0);
+    placeChunks(CITYLOOK.b, o, m0);
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
@@ -445,9 +445,9 @@ const LANE_SPEED = {motorway:22, trunk:16, primary:13, secondary:12, tertiary:10
 const LANE_DENS = {motorway:1/45, trunk:1/50, primary:1/55, secondary:1/70, tertiary:1/90, minor:1/170, service:1/400, busway:0};
 function refreshTraffic(G){
   // cars and people for the street squares currently shown (deterministic per street)
-  const T = CITY.traffic, cars = [], peds = [];
+  const T = CITYLOOK.traffic, cars = [], peds = [];
   const phone = phoneish(), capC = phone ? 220 : 520, capP = phone ? 160 : 380;
-  const chunks = [...CITY.s.chunks.values()].filter(ch => ch.mesh.visible && ch.extra);
+  const chunks = [...CITYLOOK.s.chunks.values()].filter(ch => ch.mesh.visible && ch.extra);
   for (const ch of chunks) for (const ln of ch.extra){
     const n = Math.floor(ln.len*(LANE_DENS[ln.cls] || 0));
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
@@ -505,15 +505,15 @@ const cityStreetsLayer = {
     applyAtmosphereToScene(this);
     this.mat.userData.u.uNight.value = atm.night;
     const phone = phoneish();
-    cityChunks(CITY.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
+    cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
-    placeChunks(CITY.s, o, m0);
+    placeChunks(CITYLOOK.s, o, m0);
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
-    const T = CITY.traffic, G = CITY.s.G;
+    const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
     const showT = z >= 15.5 && G;
-    if (showT && (CITY.s.changed || T.G !== G)){ CITY.s.changed = false; refreshTraffic(G); }
+    if (showT && (CITYLOOK.s.changed || T.G !== G)){ CITYLOOK.s.changed = false; refreshTraffic(G); }
     let nc = 0, np = 0;
     if (showT){
       const k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, moving = state.playing ? 1 : 0;
@@ -553,7 +553,7 @@ const cityStreetsLayer = {
 
 /* ---------------- adding the layers (called from addMapLayers) ---------------- */
 function cityAddLayers(labelLayer, groundLayers){
-  if (!CITY.on || vectorSrc !== "openmaptiles") return false;
+  if (!CITYLOOK.on || vectorSrc !== "openmaptiles") return false;
   if (!map.getLayer("city-3d")) map.addLayer(cityBuildingsLayer, labelLayer);
   if (!map.getLayer("streets-3d")){
     const ids = map.getStyle().layers.map(l => l.id);
@@ -581,9 +581,9 @@ function cityKeepStreetsUnderLines(groundLayers){
   mapEl.parentNode.insertBefore(ts, mapEl.nextSibling);
   const canvasEl = () => map.getCanvas();
   const upd = () => {
-    const on = CITY.on && map.getPitch() > 38 && map.getZoom() > 14.8;
+    const on = CITYLOOK.on && map.getPitch() > 38 && map.getZoom() > 14.8;
     ts.style.opacity = on ? 1 : 0;
-    canvasEl().style.filter = CITY.on ? "saturate(1.12) contrast(1.04)" : "";
+    canvasEl().style.filter = CITYLOOK.on ? "saturate(1.12) contrast(1.04)" : "";
   };
   map.on("move", upd); map.on("load", upd);
 })();
