@@ -70,7 +70,7 @@ class H(osmium.SimpleHandler):
                               "emb": t.get("embankment") not in (None, "no")})
         else:
             big = ww in WATERWAYS_BIG or is_area_water
-            self.water.append({"p": pts, "big": big})
+            self.water.append({"p": pts, "big": big, "line": bool(ww) and ww != "riverbank", "ww": ww, "width": t.get("width")})
 
 
 def seg_inter(a, b, c, d):
@@ -234,6 +234,7 @@ def main():
     for ci, ch in enumerate(chains):
         items.append({"k": ch["k"], "b": 1, "w": ch["w"], "xy": ch["xy"], "z": [ch["h"]]*len(ch["xy"])})
     linked = set()
+    USED = set()                      # (way id, segment index) already drawn as ramp / trench
 
     def walk(ci, end_i):
         ch = chains[ci]; k = ch["k"]
@@ -252,7 +253,7 @@ def main():
                 if abs((d0 - prev_dir + math.pi) % (2*math.pi) - math.pi) > 1.2: continue
                 branches.append((w, i, dirn))
         for w, i, dirn in branches[:3]:
-            pts = [w["xy"][i]]; dist = 0.0; cw, cidx, cd = w, i, dirn; hit = None; visited = {(w["id"], i)}
+            pts = [w["xy"][i]]; segs = []; dist = 0.0; cw, cidx, cd = w, i, dirn; hit = None; visited = {(w["id"], i)}
             while dist < search:
                 j = cidx + cd
                 if not 0 <= j < len(cw["n"]):
@@ -272,9 +273,9 @@ def main():
                     _, cw, cidx, cd = best; continue
                 node = cw["n"][j]
                 if cw["bridge"] and (k, node) in chain_at and chain_at[(k, node)] != ci:
-                    pts.append(cw["xy"][j]); hit = chain_at[(k, node)]; break
+                    pts.append(cw["xy"][j]); segs.append((cw["id"], min(cidx, j))); hit = chain_at[(k, node)]; break
                 if cw["bridge"]: break                 # ran onto some other bridge piece
-                visited.add((cw["id"], j))
+                visited.add((cw["id"], j)); segs.append((cw["id"], min(cidx, j)))
                 dist += math.dist(pts[-1], cw["xy"][j]); pts.append(cw["xy"][j]); cidx = j
                 if (k, node) in chain_at and chain_at[(k, node)] != ci: hit = chain_at[(k, node)]; break
             if len(pts) < 2: continue
@@ -287,14 +288,15 @@ def main():
                     if key in linked: continue
                     linked.add(key)
                     z = [ch["h"] + (ch2["h"] - ch["h"])*c/max(cum[-1], 1e-6) for c in cum]
+                    USED.update(segs)
                     items.append({"k": k, "b": 0, "w": ch["w"], "xy": pts, "z": z}); continue
             # plain ramp: cut at L1
             P, Z = [pts[0]], [ch["h"]]
-            for a, b, c0, c1 in zip(pts, pts[1:], cum, cum[1:]):
+            for si, (a, b, c0, c1) in enumerate(zip(pts, pts[1:], cum, cum[1:])):
                 if c1 >= L1:
                     t = (L1 - c0)/max(c1 - c0, 1e-6)
                     P.append((a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t)); Z.append(0.0); break
-                P.append(b); Z.append(ch["h"]*(1 - c1/L1))
+                P.append(b); Z.append(ch["h"]*(1 - c1/L1)); USED.add(segs[si])
             else:
                 Z[-1] = 0.0
             if len(P) >= 2: items.append({"k": k, "b": 0, "w": ch["w"], "xy": P, "z": Z})
@@ -323,7 +325,7 @@ def main():
                         if dev < 0.6 and (best is None or dev < best[0]): best = (dev, w2, i2, d2)
                 if not best: break
                 _, cw, cidx, cd = best; continue
-            visited.add((cw["id"], j))
+            visited.add((cw["id"], j)); USED.add((cw["id"], min(cidx, j)))
             dist += math.dist(pts[-1], cw["xy"][j]); pts.append(cw["xy"][j]); cidx = j
         return pts
     done_cut = set()
@@ -336,6 +338,7 @@ def main():
             d = DEPTH[uw["k"]]; flat = ch["w"]/2 + 8; ramp = min(d/GRADE[uw["k"]], MAXRAMP[uw["k"]])
             fwd = trace(uw, us + 1, 1, flat + ramp); back = trace(uw, us, -1, flat + ramp)
             line = back[::-1] + [(cx, cy)] + fwd
+            USED.add((uw["id"], us))
             # distance of each point from the crossing
             cum = [0.0]
             for a, b in zip(line, line[1:]): cum.append(cum[-1] + math.dist(a, b))
@@ -344,11 +347,75 @@ def main():
             w = KIND_W.get(uw["k"], 7.0) if uw["k"] != "road" else ROAD_W.get((uw["hw"] or "").replace("_link", ""), 7)
             items.append({"k": uw["k"], "b": 2, "w": w, "xy": line, "z": z})
 
+    # ---- surroundings: nearby roads/tracks at ground level (b=3) and the river channel under bridges (b=4)
+    CG = 30.0; near = set()
+    for it in items:
+        for x, y in it["xy"]: near.add((int(math.floor(x/CG)), int(math.floor(y/CG))))
+    def is_near(x, y, r=2):
+        cx, cy = int(math.floor(x/CG)), int(math.floor(y/CG))
+        return any((cx+i, cy+j) in near for i in range(-r, r+1) for j in range(-r, r+1))
+    ctx = 0
+    for w in ways:
+        if w["bridge"] or w["tunnel"]: continue
+        if w["k"] == "path" and not w["hw"] in ("footway", "cycleway", "path", "pedestrian"): continue
+        if w["k"] == "road" and w["hw"] in ("track",): continue
+        run = []
+        def flush():
+            global_ctx = None
+            if len(run) >= 2:
+                if w["k"] == "road":
+                    wd = ROAD_W.get((w["hw"] or "").replace("_link", ""), 7)
+                    try: wd = float(str(w["width"]).split()[0]) if w["width"] else wd
+                    except ValueError: pass
+                else: wd = KIND_W[w["k"]]
+                items.append({"k": w["k"], "b": 3, "w": max(2.5, min(wd, 24.0)), "xy": list(run), "z": [0.0]*len(run)})
+        for i in range(len(w["xy"]) - 1):
+            a, b = w["xy"][i], w["xy"][i+1]
+            mx, my = (a[0]+b[0])/2, (a[1]+b[1])/2
+            ok = (w["id"], i) not in USED and is_near(mx, my, 2 if w["k"] != "path" else 1)
+            if ok:
+                if not run: run.append(a)
+                run.append(b)
+            else:
+                flush(); run = []
+        flush()
+    # river channels under the bridges (only waterway lines crossing a bridge)
+    WW_W = {"river": 16.0, "canal": 12.0, "stream": 3.5, "ditch": 2.5, "drain": 2.5}
+    bridge_pts = defaultdict(list)
+    for it in items:
+        if it["b"] == 1:
+            for x, y in it["xy"]: bridge_pts[(int(x//CG), int(y//CG))].append((x, y))
+    for wl in water:
+        if not wl["line"]: continue
+        wd = WW_W.get(wl["ww"], 4.0)
+        try: wd = float(str(wl["width"]).split()[0]) if wl["width"] else wd
+        except ValueError: pass
+        depth = 1.8 if wd >= 8 else 1.1
+        run = []
+        def fl2():
+            if len(run) >= 2: items.append({"k": "water", "b": 4, "w": min(wd, 40.0), "xy": list(run), "z": [-depth]*len(run)})
+        P = wl["xy"]
+        # densify long segments so the channel only covers the stretch near bridges
+        Q = [P[0]]
+        for a, b in zip(P, P[1:]):
+            n = max(1, int(math.dist(a, b)//10))
+            for k in range(1, n+1): Q.append((a[0] + (b[0]-a[0])*k/n, a[1] + (b[1]-a[1])*k/n))
+        for i in range(len(Q) - 1):
+            a, b = Q[i], Q[i+1]; mx, my = (a[0]+b[0])/2, (a[1]+b[1])/2
+            cx, cy = int(mx//CG), int(my//CG)
+            ok = any(math.dist((mx, my), q) < 45 + wd/2 for i2 in (-2, -1, 0, 1, 2) for j2 in (-2, -1, 0, 1, 2) for q in bridge_pts.get((cx+i2, cy+j2), ()))
+            if ok:
+                if not run: run.append(a)
+                run.append(b)
+            else:
+                fl2(); run = []
+        fl2()
+
     # ---- output (inside the city only)
     ringxy = [xy(*p) for p in ring]
     res = []
     for it in items:
-        if it["b"] and it["k"] == "path" and plen(it["xy"]) < 8: continue
+        if it["b"] == 1 and it["k"] == "path" and plen(it["xy"]) < 8: continue
         mid = it["xy"][len(it["xy"])//2]
         if not inside(mid, ringxy): continue
         P, Z = simplify(it["xy"], it["z"])
