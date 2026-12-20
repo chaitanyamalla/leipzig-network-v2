@@ -357,8 +357,7 @@ def main():
     ctx = 0
     for w in ways:
         if w["bridge"] or w["tunnel"]: continue
-        if w["k"] == "path" and not w["hw"] in ("footway", "cycleway", "path", "pedestrian"): continue
-        if w["k"] == "road" and w["hw"] in ("track",): continue
+        if w["k"] != "road" or w["hw"] in ("track", "service"): continue     # roads only: tracks are drawn by the map
         run = []
         def flush():
             global_ctx = None
