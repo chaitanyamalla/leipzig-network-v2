@@ -192,9 +192,94 @@
     .landmark .name{font-size:10px}
     .maplibregl-ctrl-group button{width:26px;height:26px}
   }
+
+  /* ===== Liquid glass UI (default in v2; open with ?ui=classic for the old look) ===== */
+  body.glass{--g-bg:rgba(255,255,255,.52);--g-chip:rgba(255,255,255,.55);--g-chip-h:rgba(255,255,255,.8);
+    --g-line:rgba(255,255,255,.65);--g-edge:rgba(20,30,45,.10);--g-ink:#17202b;--g-shine:rgba(255,255,255,.55);
+    --g-shadow:0 12px 40px rgba(20,30,45,.18),0 2px 6px rgba(20,30,45,.08);--g-blur:blur(20px) saturate(180%);
+    --spring:cubic-bezier(.34,1.56,.64,1)}
+  body.glass.night{--g-bg:rgba(14,20,32,.5);--g-chip:rgba(255,255,255,.08);--g-chip-h:rgba(255,255,255,.16);
+    --g-line:rgba(255,255,255,.16);--g-edge:rgba(0,0,0,.35);--g-ink:#e8eef7;--g-shine:rgba(255,255,255,.10);
+    --g-shadow:0 14px 44px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3)}
+  body.glass .panel{background:linear-gradient(160deg,var(--g-shine),rgba(255,255,255,0) 42%),var(--g-bg);
+    backdrop-filter:var(--g-blur);-webkit-backdrop-filter:var(--g-blur);
+    border:1px solid var(--g-line);border-radius:22px;
+    box-shadow:var(--g-shadow),inset 0 1px 0 var(--g-line),inset 0 0 0 .5px var(--g-edge);
+    animation:glassIn .42s var(--spring) both}
+  body.glass #card{border-radius:16px}
+  body.glass #card::after{background:var(--g-bg);backdrop-filter:var(--g-blur);-webkit-backdrop-filter:var(--g-blur);
+    border-color:var(--g-line)}
+  @keyframes glassIn{from{opacity:0;scale:.94}to{opacity:1;scale:1}}
+  body.glass #card{animation-duration:.3s}
+  /* chips and buttons */
+  body.glass button.ctl, body.glass select, body.glass .mode, body.glass .skyrow button,
+  body.glass #exMenu button, body.glass #exBar button, body.glass #exGarage .veh button{
+    background:var(--g-chip);color:var(--g-ink);border:1px solid var(--g-line);
+    box-shadow:inset 0 1px 0 var(--g-line),0 1px 3px rgba(20,30,45,.08);
+    transition:background .2s,transform .25s var(--spring),box-shadow .2s}
+  body.glass button.ctl, body.glass select{border-radius:999px;padding:8px 14px}
+  body.glass button.ctl:hover, body.glass .mode:hover, body.glass .skyrow button:hover,
+  body.glass #exMenu button:hover, body.glass #exBar button:hover{background:var(--g-chip-h)}
+  body.glass button.ctl:active, body.glass .mode:active, body.glass .skyrow button:active,
+  body.glass #exMenu button:active, body.glass #exBar button:active{transform:scale(.94)}
+  body.glass .mode{border-radius:16px}
+  body.glass .mode.off{opacity:.45;filter:saturate(.3)}
+  body.glass #modes{border-radius:24px}
+  body.glass #play{width:44px;height:44px;padding:0;border-radius:50%;color:#fff;border-color:rgba(255,255,255,.25);
+    background:radial-gradient(circle at 35% 28%,#4a5a70,#17202b 70%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(20,30,45,.35)}
+  body.glass.night #play{color:#17202b;background:radial-gradient(circle at 35% 28%,#fff,#cfd9e6 75%)}
+  body.glass #nowBtn.live{background:linear-gradient(180deg,#f43f5e,#e11d48);border-color:rgba(255,255,255,.35);color:#fff;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 12px rgba(225,29,72,.4)}
+  body.glass .skyrow button.on, body.glass #exBar button.on{background:var(--g-ink);color:var(--g-bg);border-color:transparent}
+  body.glass.night .skyrow button.on{color:#17202b}
+  body.glass #exBar{border-radius:999px}
+  body.glass .langsw{background:var(--g-chip);border-color:var(--g-line);box-shadow:inset 0 1px 0 var(--g-line)}
+  body.glass .badge{background:rgba(26,86,219,.12);backdrop-filter:none}
+  body.glass .badge.warn{background:rgba(245,158,11,.16)}
+  body.glass.night .badge{background:rgba(122,167,255,.18);color:#a9c4ff}
+  body.glass.night .badge.warn{background:rgba(245,158,11,.2);color:#ffc864}
+  body.glass #head h1{font-weight:750}
+  body.glass #about .maker{background:linear-gradient(135deg,rgba(26,86,219,.14),rgba(0,122,51,.12));border:1px solid var(--g-line)}
+  body.glass #about .today{background:rgba(26,86,219,.1);border:1px solid var(--g-line)}
+  /* time slider: glass track, glossy thumb */
+  body.glass #slider{-webkit-appearance:none;appearance:none;height:22px;background:transparent}
+  body.glass #slider::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:rgba(120,135,155,.28);
+    box-shadow:inset 0 1px 2px rgba(20,30,45,.2)}
+  body.glass #slider::-moz-range-track{height:6px;border-radius:999px;background:rgba(120,135,155,.28)}
+  body.glass #slider::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff,#e6ecf4 70%);border:1px solid rgba(20,30,45,.15);
+    box-shadow:0 2px 8px rgba(20,30,45,.3);cursor:grab}
+  body.glass #slider::-moz-range-thumb{width:22px;height:22px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#fff,#e6ecf4 70%);border:1px solid rgba(20,30,45,.15);
+    box-shadow:0 2px 8px rgba(20,30,45,.3);cursor:grab}
+  /* MapLibre's own buttons (zoom, compass, explore) as glass */
+  body.glass .maplibregl-ctrl-group{background:var(--g-bg);backdrop-filter:var(--g-blur);-webkit-backdrop-filter:var(--g-blur);
+    border:1px solid var(--g-line);border-radius:16px;box-shadow:var(--g-shadow)!important;overflow:hidden}
+  body.glass .maplibregl-ctrl-group button{background-color:transparent}
+  body.glass .maplibregl-ctrl-group button+button{border-top-color:var(--g-line)}
+  body.glass.night .maplibregl-ctrl-group button, body.glass.night .compass-ctrl button,
+  body.glass.night .ex-ctrl button{background-color:transparent}
+  body.glass.night .maplibregl-ctrl-group .maplibregl-ctrl-icon{filter:invert(1) brightness(1.4)}
+  body.glass .maplibregl-ctrl-attrib{background:var(--g-bg);backdrop-filter:var(--g-blur);-webkit-backdrop-filter:var(--g-blur);border-radius:10px 0 0 0}
+  @media(max-width:700px){
+    body.glass{--g-blur:blur(14px) saturate(170%)}
+    body.glass #head{border-radius:16px}
+    body.glass #controls{border-radius:18px}
+    body.glass #modes{border-radius:14px}
+    body.glass .mode{border-radius:10px}
+    body.glass button.ctl, body.glass select{padding:3px 8px}
+    body.glass #controls button.ctl, body.glass #controls select{padding:3px 7px}
+    body.glass #play{width:28px;height:28px;font-size:11px}
+    body.glass #slider{height:18px}
+    body.glass #slider::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px}
+    body.glass #about{border-radius:20px}
+  }
+  @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
 </head>
 <body>
+<script>if (new URLSearchParams(location.search).get("ui") !== "classic") document.body.classList.add("glass");</script>
 <div id="map"></div>
 <canvas id="wx"></canvas>
 <canvas id="badges"></canvas>
