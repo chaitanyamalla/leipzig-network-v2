@@ -855,7 +855,7 @@ const BRIDGES = {items:null, grid:new Map(), O:null, built:false};
 const BR_G = 40;                                   // metres per lookup cell
 const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.70,0.72,0.75], path:[0.70,0.66,0.60]};
 const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
-      BR_STEEL = [0.22,0.22,0.24];
+      BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
   BRIDGES.items = d.items; brIndex(); repaint();
@@ -897,7 +897,7 @@ function bridgeZ(lon, lat, brgDeg, kind){
     const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
     const d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y);
     const tol = kind === "road" ? s.w/2 + 1 : 2.4;
-    if (d < tol && d < best){ best = d; z = s.az + (s.bz - s.az)*t/s.len; }
+    if (d < tol){ const zz = s.az + (s.bz - s.az)*t/s.len; if (Math.abs(zz) > Math.abs(z)) z = zz; best = Math.min(best, d); }   // overlapping pieces: the higher/deeper one
   }
   return z;
 }
@@ -943,7 +943,7 @@ function buildBridgeMesh(L){
       // piers every ~24 m (walls across the deck), standing on the ground
       let run = 0, next = 12;
       const len = pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
-      if (len > 22) for (let i = 0; i < n - 1; i++){
+      if (len > 22 && pts[0][2] > 1.5) for (let i = 0; i < n - 1; i++){
         const sl = Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
         while (next <= run + sl && next < len - 8){
           const f = (next - run)/sl, cx = pts[i][0] + (pts[i+1][0] - pts[i][0])*f, cy = pts[i][1] + (pts[i+1][1] - pts[i][1])*f;
@@ -958,6 +958,21 @@ function buildBridgeMesh(L){
           next += 24;
         }
         run += sl;
+      }
+    } else if (it.b === 2){
+      // trench: the line goes down into a cutting under a road-level bridge (concrete walls, track bed)
+      const hw = h + 0.4;
+      for (let i = 0; i < n - 1; i++){
+        const z0 = pts[i][2], z1 = pts[i+1][2];
+        if (z0 > -0.05 && z1 > -0.05) continue;
+        quad(off(i, hw, z0), off(i, -hw, z0), off(i+1, -hw, z1), off(i+1, hw, z1), BR_TRENCH);                  // floor
+        quad(off(i, hw, z0), off(i+1, hw, z1), off(i+1, hw, 0.6), off(i, hw, 0.6), BR_WALL);                      // walls up to a low parapet
+        quad(off(i, -hw, z0), off(i, -hw, 0.6), off(i+1, -hw, 0.6), off(i+1, -hw, z1), BR_WALL);
+        quad(off(i, hw, 0.6), off(i+1, hw, 0.6), off(i+1, hw + 0.35, 0.6), off(i, hw + 0.35, 0.6), BR_SIDE);    // wall tops
+        quad(off(i, -hw, 0.6), off(i, -hw - 0.35, 0.6), off(i+1, -hw - 0.35, 0.6), off(i+1, -hw, 0.6), BR_SIDE);
+        if (rails) for (const r of [0.72, -0.72]){
+          quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
+        }
       }
     } else {
       // ramp / link: an embankment with sloping green sides
@@ -1109,9 +1124,14 @@ const vehicleLayer = {
       let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
       // on a bridge or ramp: lift the car, and tilt it along the slope
       const bk = BKIND[veh.type] || "road", zf = bridgeZ(f.lon, f.lat, brg, bk), zr = bridgeZ(r.lon, r.lat, brg, bk);
-      const span = Math.max(1, 2*half*zoomScale), pitch = Math.atan2(flip ? zr - zf : zf - zr, span);
+      const span = Math.max(1, 2*half*zoomScale);
+      let dz = zf - zr, zc = (zf + zr)/2;
+      if (Math.abs(dz) > 0.25*span){                 // a step, not a slope (edge of a deck): keep the car level
+        zc = Math.abs(zf) > Math.abs(zr) ? zf : zr; dz = 0;
+      }
+      const pitch = Math.max(-0.12, Math.min(0.12, Math.atan2(flip ? -dz : dz, span)));
       if (flip) brg = (brg + 180) % 360;
-      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, (zf + zr)/2, null, pitch);
+      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
       const d = this.bodyDims[model];
       if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
