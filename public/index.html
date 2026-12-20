@@ -1041,7 +1041,7 @@ function brCoverIndex(){                       // road surfaces of any direction
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
-      const seg = {w:it.w, ax, ay, az:it.p[i][2] + (it.b === 3 ? 0.07 : 0), bz:it.p[i+1][2] + (it.b === 3 ? 0.07 : 0),
+      const seg = {b:it.b, w:it.w, ax, ay, az:it.p[i][2] + (it.b === 3 ? 0.07 : 0), bz:it.p[i+1][2] + (it.b === 3 ? 0.07 : 0),
                    dx:(bx - ax)/len, dy:(by - ay)/len, len}, pad = it.w/2 + 1;
       for (let cx = Math.floor((Math.min(ax, bx) - pad)/BR_G); cx <= Math.floor((Math.max(ax, bx) + pad)/BR_G); cx++)
         for (let cy = Math.floor((Math.min(ay, by) - pad)/BR_G); cy <= Math.floor((Math.max(ay, by) + pad)/BR_G); cy++){
@@ -1058,7 +1058,11 @@ function surfaceZ(x, y, lon, lat, brg, kinds){
   const a = LINES3D.cov.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G));
   if (!a) return null;
   let z = null;
+  const hx = Math.sin(brg*Math.PI/180), hy = Math.cos(brg*Math.PI/180);
   for (const s of a){
+    // a raised road (deck or ramp) only carries the line if the line runs along it - crossing
+    // it means passing underneath, where the deck hides the line. Street-level roads: always on top.
+    if (s.b !== 3 && Math.abs(s.dx*hx + s.dy*hy) < 0.8) continue;
     const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
     if (Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y) < s.w/2 + 0.3){
       const zz = s.az + (s.bz - s.az)*t/s.len; if (z === null || zz > z) z = zz;
