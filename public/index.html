@@ -844,6 +844,153 @@ const LAYOUT = {
   2: {cars:[["sbEnd", 21.4, false], ["sbMid", 0, false], ["sbEnd", -21.4, true]], joints:[10.08, -10.08], half:8.0, nose:32.85,
       extras:[["sbPant", 0], ["sbGear", 14.5], ["sbGear", -14.5]]},
 };
+/* ---------- 3D bridges (from OpenStreetMap, public/bridges.json) ----------
+   Decks with railings and piers, ramps as embankments along the real tracks/roads.
+   Trams, S-Bahn trains and buses are lifted onto them (and tilt on the ramps). */
+const BRIDGES = {items:null, grid:new Map(), O:null, built:false};
+const BR_G = 40;                                   // metres per lookup cell
+const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.70,0.72,0.75], path:[0.70,0.66,0.60]};
+const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
+      BR_STEEL = [0.22,0.22,0.24];
+fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
+  if (!d) return;
+  BRIDGES.items = d.items; brIndex(); repaint();
+}).catch(() => {});
+function brXY(lon, lat){                           // local metres around the bridges' origin (x east, y north)
+  const O = BRIDGES.O, mx = (lon + 180)/360, s = Math.sin(lat*Math.PI/180);
+  const my = 0.5 - 0.25*Math.log((1 + s)/(1 - s))/Math.PI;
+  return [(mx - O.x)/O.m, -(my - O.y)/O.m];
+}
+function brIndex(){
+  const c = maplibregl.MercatorCoordinate.fromLngLat([12.37, 51.34], 0);
+  BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
+  for (const it of BRIDGES.items){
+    it.xy = it.p.map(p => brXY(p[0], p[1]));
+    if (it.k === "path") continue;                 // nobody rides on footbridges
+    const pad = it.k === "road" ? it.w/2 + 2 : 3;
+    for (let i = 0; i + 1 < it.xy.length; i++){
+      const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
+      if (len < 0.05) continue;
+      const seg = {k:it.k, w:it.w, ax, ay, az:it.p[i][2], bz:it.p[i+1][2], dx:(bx - ax)/len, dy:(by - ay)/len, len};
+      for (let cx = Math.floor((Math.min(ax, bx) - pad)/BR_G); cx <= Math.floor((Math.max(ax, bx) + pad)/BR_G); cx++)
+        for (let cy = Math.floor((Math.min(ay, by) - pad)/BR_G); cy <= Math.floor((Math.max(ay, by) + pad)/BR_G); cy++){
+          const key = cx + "," + cy; let a = BRIDGES.grid.get(key);
+          if (!a) BRIDGES.grid.set(key, a = []); a.push(seg);
+        }
+    }
+  }
+}
+// height (m) of the deck/ramp under a vehicle of this kind at lon/lat heading brg; 0 on the ground
+function bridgeZ(lon, lat, brgDeg, kind){
+  if (!BRIDGES.O) return 0;
+  const [x, y] = brXY(lon, lat), a = BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G));
+  if (!a) return 0;
+  const hx = Math.sin(brgDeg*Math.PI/180), hy = Math.cos(brgDeg*Math.PI/180);
+  let best = Infinity, z = 0;
+  for (const s of a){
+    if (s.k !== kind) continue;
+    if (Math.abs(s.dx*hx + s.dy*hy) < 0.8) continue;          // crossing underneath, not riding on it
+    const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
+    const d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y);
+    const tol = kind === "road" ? s.w/2 + 1 : 2.4;
+    if (d < tol && d < best){ best = d; z = s.az + (s.bz - s.az)*t/s.len; }
+  }
+  return z;
+}
+function buildBridgeMesh(L){
+  const P = [], C = [];
+  const tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...col); };
+  const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
+  for (const it of BRIDGES.items){
+    const n = it.xy.length; if (n < 2) continue;
+    const pts = it.xy.map((q, i) => [q[0], q[1], it.p[i][2]]);
+    // per-vertex side normals (mitred, capped)
+    const nor = pts.map((q, i) => {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      let m = 1;
+      if (i > 0 && i < n - 1){
+        const u = [q[0] - a[0], q[1] - a[1]], lu = Math.hypot(...u) || 1;
+        m = Math.min(1.6, 1/Math.max(0.6, (u[0]*dx + u[1]*dy)/lu));
+      }
+      return [-dy*m, dx*m];
+    });
+    const h = it.w/2, top = BR_TOP[it.k] || BR_TOP.road;
+    const off = (i, s, z) => [pts[i][0] + nor[i][0]*s, pts[i][1] + nor[i][1]*s, z];
+    const rails = it.k === "tram" || it.k === "rail";
+    if (it.b){
+      const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8, rh = it.k === "rail" ? 0.7 : 0.9;
+      for (let i = 0; i < n - 1; i++){
+        const z0 = pts[i][2], z1 = pts[i+1][2];
+        quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);                     // deck
+        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 - t), off(i, h, z0 - t), BR_SIDE);            // edges
+        quad(off(i, -h, z0), off(i, -h, z0 - t), off(i+1, -h, z1 - t), off(i+1, -h, z1), BR_SIDE);
+        quad(off(i, h, z0 - t), off(i+1, h, z1 - t), off(i+1, -h, z1 - t), off(i, -h, z0 - t), BR_UNDER);  // underside
+        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 + rh), off(i, h, z0 + rh), BR_RAIL);           // railings
+        quad(off(i, -h, z0), off(i, -h, z0 + rh), off(i+1, -h, z1 + rh), off(i+1, -h, z1), BR_RAIL);
+        if (rails) for (const r of [0.72, -0.72]){
+          quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
+        }
+      }
+      for (const i of [0, n - 1]){                    // closed ends
+        const z = pts[i][2];
+        quad(off(i, h, z), off(i, -h, z), off(i, -h, z - t), off(i, h, z - t), BR_SIDE);
+      }
+      // piers every ~24 m (walls across the deck), standing on the ground
+      let run = 0, next = 12;
+      const len = pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
+      if (len > 22) for (let i = 0; i < n - 1; i++){
+        const sl = Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
+        while (next <= run + sl && next < len - 8){
+          const f = (next - run)/sl, cx = pts[i][0] + (pts[i+1][0] - pts[i][0])*f, cy = pts[i][1] + (pts[i+1][1] - pts[i][1])*f;
+          const zt = pts[i][2] + (pts[i+1][2] - pts[i][2])*f - t;
+          const ux = (pts[i+1][0] - pts[i][0])/sl*0.6, uy = (pts[i+1][1] - pts[i][1])/sl*0.6, w = h*0.7;
+          const vx = nor[i][0]*w, vy = nor[i][1]*w;
+          const c = [[cx + ux + vx, cy + uy + vy], [cx - ux + vx, cy - uy + vy], [cx - ux - vx, cy - uy - vy], [cx + ux - vx, cy + uy - vy]];
+          for (let k = 0; k < 4; k++){
+            const a = c[k], b = c[(k + 1) % 4];
+            quad([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], zt], [a[0], a[1], zt], BR_SIDE);
+          }
+          next += 24;
+        }
+        run += sl;
+      }
+    } else {
+      // ramp / link: an embankment with sloping green sides
+      for (let i = 0; i < n - 1; i++){
+        const z0 = pts[i][2], z1 = pts[i+1][2];
+        if (z0 < 0.05 && z1 < 0.05) continue;
+        quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);
+        const s0 = h + z0*1.1, s1 = h + z1*1.1;
+        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, s1, 0), off(i, s0, 0), BR_BANK);
+        quad(off(i, -h, z0), off(i, -s0, 0), off(i+1, -s1, 0), off(i+1, -h, z1), BR_BANK);
+        if (rails) for (const r of [0.72, -0.72]){
+          quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
+  g.computeVertexNormals();
+  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}));
+  mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.matrixAutoUpdate = false;
+  const sh = new THREE.Mesh(g, L.shadowMat);
+  sh.frustumCulled = false; sh.renderOrder = 1; sh.matrixAutoUpdate = false;
+  L.scene.add(mesh); L.scene.add(sh);
+  L.bridge = mesh; L.bridgeShadow = sh; BRIDGES.built = true;
+}
+function placeBridges(L, o, m0, castShadows){
+  if (!BRIDGES.built){ if (BRIDGES.items && BRIDGES.O) buildBridgeMesh(L); else return; }
+  const on = state.opts.buildings3d !== false && map.getZoom() >= 13;
+  const O = BRIDGES.O, k = O.m/m0;
+  L.bridge.visible = on;
+  L.bridge.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
+  L.bridgeShadow.visible = on && castShadows;
+  if (L.bridgeShadow.visible) L.bridgeShadow.matrix.copy(L.bridge.matrix).premultiply(L.P);
+}
+
 const vehicleLayer = {
   id:"vehicles-3d", type:"custom", renderingMode:"3d",
   onAdd(map, gl){
@@ -919,7 +1066,7 @@ const vehicleLayer = {
     const zoomScale = vehicleScale();
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
           e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const put = (part, lon, lat, bearingDeg, altM=0, scaleXYZ=null) => {
+    const put = (part, lon, lat, bearingDeg, altM=0, scaleXYZ=null, pitch=0) => {
       const pool = this.pools[part];
       if (!pool || counts[part] >= MODELS[part].cap) return;
       const rad = bearingDeg * Math.PI/180;
@@ -929,7 +1076,7 @@ const vehicleLayer = {
       const meter = 1 / (2*Math.PI*6378137*Math.cos(lat*Math.PI/180));
       const k = meter / m0;                  // ~1: local metre scale vs. the origin's
       const s = k * zoomScale;
-      e.set(0, 0, Math.PI/2 - rad);
+      e.set(0, -pitch, Math.PI/2 - rad, "ZYX");          // pitch: nose up on a ramp
       q.setFromEuler(e);
       v.set((mx - o.x) / m0, -(my - o.y) / m0, (altM + 0.02) * k);
       if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
@@ -952,11 +1099,15 @@ const vehicleLayer = {
       }
     }
     CAR_RECTS.length = 0;                 // solid bodies for the walk/drive mode
+    const BKIND = {0:"tram", 2:"rail", 3:"road"};
     const placeCar = (model, veh, centre, half, flip) => {
       const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
       let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
+      // on a bridge or ramp: lift the car, and tilt it along the slope
+      const bk = BKIND[veh.type] || "road", zf = bridgeZ(f.lon, f.lat, brg, bk), zr = bridgeZ(r.lon, r.lat, brg, bk);
+      const span = Math.max(1, 2*half*zoomScale), pitch = Math.atan2(flip ? zr - zf : zf - zr, span);
       if (flip) brg = (brg + 180) % 360;
-      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg);
+      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, (zf + zr)/2, null, pitch);
       const d = this.bodyDims[model];
       if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
@@ -992,6 +1143,7 @@ const vehicleLayer = {
       sp.count = castShadows ? shadowCounts[name] : 0;
       sp.instanceMatrix.needsUpdate = true;
     }
+    placeBridges(this, o, m0, castShadows);
     // trees in woods and parks
     maybeRebuildTrees();
     if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
@@ -1323,7 +1475,7 @@ function placeAvatar(models, o, m0){
   const m = models[key], spec = EX.mode === "walk" ? {scale:1.35} : VEH[key];
   m.paint.color.set(exColor());
   const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
-  m.g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, 0.02*k);
+  m.g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, (0.02 + bridgeZ(EX.lon, EX.lat, EX.heading, "road"))*k);   // up onto road bridges
   m.g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
   m.g.scale.setScalar(k*spec.scale);
   if (key === "walk"){
