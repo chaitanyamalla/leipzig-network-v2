@@ -7,8 +7,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for u in https://geocloud.landesvermessung.sachsen.de/ https://www.landesvermessung.sachsen.de/hoehen-und-3d-stadtmodelle-8641.html https://geoportal.sachsen.de/ https://www.geodaten.sachsen.de/ https://opendata.leipzig.de/ ; do
-            echo "=== $u"; curl -sSL -A "Mozilla/5.0" -o /dev/null -w "%{http_code} %{time_total}s %{url_effective}\n" --connect-timeout 25 --max-time 40 "$u" || true
+          for s in iwms_geosn_hoehe wcs_geosn_dgm wcs_geosn_dom iwcs_geosn_hoehe iwcs_geosn_dgm iwcs_geosn_dom wcs_geosn_hoehe wcs_geosn_dgm1 wcs_geosn_dom1 iwcs_geosn_dgm1 iwcs_geosn_dom1; do
+            for svc in WCS WMS; do
+              u="https://geodienste.sachsen.de/$s/guest?SERVICE=$svc&REQUEST=GetCapabilities"
+              code=$(curl -sS -A "Mozilla/5.0" -o out.xml -w "%{http_code}" --connect-timeout 20 --max-time 40 "$u" || echo ERR)
+              echo "$code $s $svc $(head -c 300 out.xml | tr '\n' ' ')"
+            done
           done
-          echo "=== links on hoehen page"
-          curl -sSL -A "Mozilla/5.0" --max-time 60 https://www.landesvermessung.sachsen.de/hoehen-und-3d-stadtmodelle-8641.html | grep -oiE 'href="[^"]+"' | grep -viE '\.css|\.js|#' | sort -u | head -120
+          echo "=== coverages"; for s in iwcs_geosn_hoehe wcs_geosn_dgm wcs_geosn_dom; do curl -sS -A "Mozilla/5.0" --max-time 40 "https://geodienste.sachsen.de/$s/guest?SERVICE=WCS&REQUEST=GetCapabilities" | grep -oiE '<(wcs:)?CoverageId>[^<]+|<(wcs:)?Identifier>[^<]+|<name>[^<]+' | head -20; done
