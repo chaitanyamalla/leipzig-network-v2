@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Build public/bridges.json: Leipzig's bridges as 3D pieces for the page, from OpenStreetMap.
+
+For every bridge (tram, railway, road, path) we estimate the deck height from what it crosses:
+a railway below ~7 m, a road ~6 m, a river or canal ~3.5 m, a stream ~2 m. From each end of a
+bridge we follow the connected tracks/roads outward and build a ramp (the embankment) down to
+the ground, along the real track geometry. Two bridges close together on the same line are joined
+by a straight slope instead of dipping down and up again.
+
+Output items: {"k": kind, "b": 1 deck / 0 ramp, "w": width m, "p": [[lon, lat, z], ...]}
+Usage: build_bridges.py city.osm.pbf scripts/leipzig_boundary.json public/bridges.json
+"""
+import json, math, sys
+from collections import defaultdict
+import osmium
+
+ROADS = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary",
+         "secondary_link", "tertiary", "tertiary_link", "unclassified", "residential", "living_street",
+         "service", "road", "busway"}
+PATHS = {"footway", "cycleway", "path", "pedestrian", "bridleway", "track"}
+ROAD_W = {"motorway": 12, "trunk": 12, "primary": 12, "secondary": 10, "tertiary": 9, "unclassified": 7,
+          "residential": 7, "living_street": 6, "service": 5, "road": 7, "busway": 7}
+KIND_W = {"tram": 3.0, "rail": 4.4, "path": 3.2}
+GRADE = {"tram": 0.06, "rail": 0.03, "road": 0.06, "path": 0.08}
+MAXRAMP = {"tram": 110, "rail": 200, "road": 120, "path": 60}
+WATERWAYS_BIG = {"river", "canal"}
+WATERWAYS_SMALL = {"stream", "ditch", "drain"}
+LAT0, LON0 = 51.34, 12.37
+KY = 110574.0
+KX = 111320.0 * math.cos(math.radians(LAT0))
+
+
+def xy(lon, lat):
+    return ((lon - LON0) * KX, (lat - LAT0) * KY)
+
+
+def kind_of(t):
+    rw, hw = t.get("railway"), t.get("highway")
+    if rw == "tram": return "tram"
+    if rw in ("rail", "light_rail"): return "rail"
+    if hw in ROADS: return "road"
+    if hw in PATHS: return "path"
+    return None
+
+
+class H(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__(); self.ways = []; self.water = []
+    def way(self, w):
+        t = w.tags
+        k = kind_of(t)
+        ww = t.get("waterway")
+        is_area_water = (t.get("natural") == "water" or ww == "riverbank" or t.get("landuse") in ("reservoir", "basin"))
+        if not k and ww not in WATERWAYS_BIG | WATERWAYS_SMALL and not is_area_water:
+            return
+        try:
+            pts = [(n.lon, n.lat) for n in w.nodes]
+        except osmium.InvalidLocationError:
+            return
+        if len(pts) < 2: return
+        if k:
+            if t.get("railway") in ("rail", "light_rail") and t.get("service") in ("yard", "siding", "spur") and t.get("bridge") in (None, "no"):
+                pass   # still part of the graph
+            self.ways.append({"id": w.id, "k": k, "n": [n.ref for n in w.nodes], "p": pts,
+                              "bridge": t.get("bridge") not in (None, "no"), "tunnel": t.get("tunnel") not in (None, "no"),
+                              "viaduct": t.get("bridge") == "viaduct", "layer": t.get("layer"),
+                              "hw": t.get("highway"), "width": t.get("width"), "lanes": t.get("lanes")})
+        else:
+            big = ww in WATERWAYS_BIG or is_area_water
+            self.water.append({"p": pts, "big": big})
+
+
+def seg_inter(a, b, c, d):
+    """proper intersection of segments ab and cd (2D)"""
+    def cr(o, p, q): return (p[0]-o[0])*(q[1]-o[1]) - (p[1]-o[1])*(q[0]-o[0])
+    d1, d2, d3, d4 = cr(c, d, a), cr(c, d, b), cr(a, b, c), cr(a, b, d)
+    return (d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+
+
+def inside(pt, ring):
+    x, y = pt; ins = False
+    for i in range(len(ring)):
+        x1, y1 = ring[i]; x2, y2 = ring[i-1]
+        if (y1 > y) != (y2 > y) and x < (x2-x1)*(y-y1)/(y2-y1) + x1: ins = not ins
+    return ins
+
+
+def plen(P):
+    return sum(math.dist(P[i], P[i+1]) for i in range(len(P)-1))
+
+
+def simplify(P, Z, tol=0.25):
+    """Douglas-Peucker on xy, keeping z of kept points"""
+    if len(P) < 3: return P, Z
+    keep = [False]*len(P); keep[0] = keep[-1] = True
+    st = [(0, len(P)-1)]
+    while st:
+        i, j = st.pop()
+        ax, ay = P[i]; bx, by = P[j]; L = math.hypot(bx-ax, by-ay) or 1e-9
+        best, bi = -1, -1
+        for k in range(i+1, j):
+            d = abs((bx-ax)*(ay-P[k][1]) - (ax-P[k][0])*(by-ay))/L
+            dz = abs(Z[k] - (Z[i] + (Z[j]-Z[i])*(k-i)/(j-i)))*4
+            d = max(d, dz)
+            if d > best: best, bi = d, k
+        if best > tol: keep[bi] = True; st += [(i, bi), (bi, j)]
+    return [P[k] for k in range(len(P)) if keep[k]], [Z[k] for k in range(len(P)) if keep[k]]
+
+
+def main():
+    pbf, bnd, out = sys.argv[1:4]
+    ring = json.load(open(bnd))
+    bx0 = min(p[0] for p in ring) - 0.01; bx1 = max(p[0] for p in ring) + 0.01
+    by0 = min(p[1] for p in ring) - 0.01; by1 = max(p[1] for p in ring) + 0.01
+    h = H(); h.apply_file(pbf, locations=True)
+    ways = [w for w in h.ways if any(bx0 < x < bx1 and by0 < y < by1 for x, y in w["p"])]
+    water = [w for w in h.water if any(bx0 < x < bx1 and by0 < y < by1 for x, y in w["p"])]
+    for w in ways: w["xy"] = [xy(*p) for p in w["p"]]
+    for w in water: w["xy"] = [xy(*p) for p in w["p"]]
+    print("ways", len(ways), "bridges", sum(w["bridge"] for w in ways), "water", len(water))
+
+    # ---- chains of bridge ways (same kind, joined end to end)
+    bw = [w for w in ways if w["bridge"] and not w["tunnel"]]
+    ends = defaultdict(list)
+    for i, w in enumerate(bw):
+        ends[(w["k"], w["n"][0])].append(i); ends[(w["k"], w["n"][-1])].append(i)
+    used = [False]*len(bw); chains = []
+    for i in range(len(bw)):
+        if used[i]: continue
+        used[i] = True
+        nodes, pts = list(bw[i]["n"]), list(bw[i]["xy"]); members = [i]
+        for side in (1, 0):
+            while True:
+                end = nodes[-1] if side else nodes[0]
+                cand = [j for j in ends[(bw[i]["k"], end)] if not used[j]]
+                if len(cand) != 1 or len(ends[(bw[i]["k"], end)]) != 2: break
+                j = cand[0]; used[j] = True; members.append(j)
+                jn, jp = bw[j]["n"], bw[j]["xy"]
+                if (jn[0] == end) == bool(side): addn, addp = jn[1:], jp[1:]
+                else: addn, addp = jn[::-1][1:], jp[::-1][1:]
+                if side: nodes += addn; pts += addp
+                else: nodes = addn[::-1] + nodes; pts = addp[::-1] + pts
+        chains.append({"k": bw[i]["k"], "nodes": nodes, "xy": pts, "members": [bw[m] for m in members]})
+    print("chains", len(chains))
+
+    # ---- what does each bridge cross? (grid of everything that is not itself a bridge)
+    G = 60.0
+    grid = defaultdict(list)
+    def cells(a, b):
+        x0, x1 = sorted((a[0], b[0])); y0, y1 = sorted((a[1], b[1]))
+        for cx in range(int(math.floor(x0/G)), int(math.floor(x1/G))+1):
+            for cy in range(int(math.floor(y0/G)), int(math.floor(y1/G))+1):
+                yield (cx, cy)
+    under = []
+    for w in ways:
+        if w["bridge"]: continue
+        tag = {"rail": "rail", "tram": "road", "road": "road", "path": "path"}[w["k"]]
+        if w["k"] == "road" and w["hw"] == "service": tag = "path"
+        under.append((tag, w["xy"], set(w["n"])))
+    for w in water:
+        under.append(("water" if w["big"] else "stream", w["xy"], set()))
+    for ui, (tag, P, ns) in enumerate(under):
+        for s in range(len(P)-1):
+            for c in cells(P[s], P[s+1]): grid[c].append((ui, s))
+    RANK = {"rail": 7.0, "road": 6.0, "path": 4.2, "water": 3.5, "stream": 2.2}
+    for ch in chains:
+        P = ch["xy"]; nodes = set(ch["nodes"]); best = 0.0; seen = set()
+        for s in range(len(P)-1):
+            for c in cells(P[s], P[s+1]):
+                for ui, us in grid.get(c, ()):
+                    if (ui, us) in seen: continue
+                    seen.add((ui, us))
+                    tag, Q, ns = under[ui]
+                    if ns & nodes: continue
+                    if seg_inter(P[s], P[s+1], Q[us], Q[us+1]): best = max(best, RANK[tag])
+        L = plen(P)
+        if best == 0: best = 6.0 if any(m["viaduct"] for m in ch["members"]) or L > 120 else 2.5
+        try: lay = max(int(m["layer"] or 1) for m in ch["members"])
+        except ValueError: lay = 1
+        if lay >= 2: best += 4.5*(lay-1)
+        if ch["k"] == "path": best = min(best, 7.5)
+        ch["h"] = round(min(best, 16.0), 1)
+        m0 = ch["members"][0]
+        if ch["k"] == "road":
+            w = ROAD_W.get((m0["hw"] or "").replace("_link", ""), 7)
+            try: w = float(str(m0["width"]).split()[0]) if m0["width"] else (float(m0["lanes"])*3.2 + 1.5 if m0["lanes"] else w)
+            except ValueError: pass
+            ch["w"] = max(4.0, min(w, 24.0))
+        else: ch["w"] = KIND_W[ch["k"]]
+        ch["len"] = L
+
+    # ---- ramps / links along the real lines
+    adj = defaultdict(list)          # (kind, node) -> [(way, at index)]
+    for w in ways:
+        if w["tunnel"]: continue
+        for i, n in enumerate(w["n"]): adj[(w["k"], n)].append((w, i))
+    chain_at = {}
+    for ci, ch in enumerate(chains):
+        for n in (ch["nodes"][0], ch["nodes"][-1]): chain_at[(ch["k"], n)] = ci
+    chain_nodes = [set(ch["nodes"]) for ch in chains]
+    items = []
+    for ci, ch in enumerate(chains):
+        items.append({"k": ch["k"], "b": 1, "w": ch["w"], "xy": ch["xy"], "z": [ch["h"]]*len(ch["xy"])})
+    linked = set()
+
+    def walk(ci, end_i):
+        ch = chains[ci]; k = ch["k"]
+        start = ch["nodes"][0 if end_i == 0 else -1]
+        prev_dir = (math.atan2(ch["xy"][0][1]-ch["xy"][1][1], ch["xy"][0][0]-ch["xy"][1][0]) if end_i == 0 else
+                    math.atan2(ch["xy"][-1][1]-ch["xy"][-2][1], ch["xy"][-1][0]-ch["xy"][-2][0]))
+        L1 = min(ch["h"]/GRADE[k], MAXRAMP[k])
+        search = L1 + MAXRAMP[k]
+        branches = []
+        for w, i in adj[(k, start)]:
+            if w["bridge"] and set(w["n"]) <= chain_nodes[ci]: continue
+            for dirn in (1, -1):
+                j = i + dirn
+                if not 0 <= j < len(w["n"]): continue
+                d0 = math.atan2(w["xy"][j][1]-w["xy"][i][1], w["xy"][j][0]-w["xy"][i][0])
+                if abs((d0 - prev_dir + math.pi) % (2*math.pi) - math.pi) > 1.2: continue
+                branches.append((w, i, dirn))
+        for w, i, dirn in branches[:3]:
+            pts = [w["xy"][i]]; dist = 0.0; cw, cidx, cd = w, i, dirn; hit = None; visited = {(w["id"], i)}
+            while dist < search:
+                j = cidx + cd
+                if not 0 <= j < len(cw["n"]):
+                    # continue on the straightest way at this node
+                    node = cw["n"][cidx]
+                    if (k, node) in chain_at and chain_at[(k, node)] != ci: hit = chain_at[(k, node)]; break
+                    hd = math.atan2(pts[-1][1]-pts[-2][1], pts[-1][0]-pts[-2][0]) if len(pts) > 1 else prev_dir
+                    best = None
+                    for w2, i2 in adj[(k, node)]:
+                        for d2 in (1, -1):
+                            j2 = i2 + d2
+                            if not 0 <= j2 < len(w2["n"]) or (w2["id"], j2) in visited: continue
+                            a = math.atan2(w2["xy"][j2][1]-w2["xy"][i2][1], w2["xy"][j2][0]-w2["xy"][i2][0])
+                            dev = abs((a - hd + math.pi) % (2*math.pi) - math.pi)
+                            if dev < 0.6 and (best is None or dev < best[0]): best = (dev, w2, i2, d2)
+                    if not best: break
+                    _, cw, cidx, cd = best; continue
+                node = cw["n"][j]
+                if cw["bridge"] and (k, node) in chain_at and chain_at[(k, node)] != ci:
+                    pts.append(cw["xy"][j]); hit = chain_at[(k, node)]; break
+                if cw["bridge"]: break                 # ran onto some other bridge piece
+                visited.add((cw["id"], j))
+                dist += math.dist(pts[-1], cw["xy"][j]); pts.append(cw["xy"][j]); cidx = j
+                if (k, node) in chain_at and chain_at[(k, node)] != ci: hit = chain_at[(k, node)]; break
+            if len(pts) < 2: continue
+            cum = [0.0]
+            for a, b in zip(pts, pts[1:]): cum.append(cum[-1] + math.dist(a, b))
+            if hit is not None:
+                ch2 = chains[hit]; L2 = min(ch2["h"]/GRADE[k], MAXRAMP[k])
+                if cum[-1] <= L1 + L2:
+                    key = (min(ci, hit), max(ci, hit))
+                    if key in linked: continue
+                    linked.add(key)
+                    z = [ch["h"] + (ch2["h"] - ch["h"])*c/max(cum[-1], 1e-6) for c in cum]
+                    items.append({"k": k, "b": 0, "w": ch["w"], "xy": pts, "z": z}); continue
+            # plain ramp: cut at L1
+            P, Z = [pts[0]], [ch["h"]]
+            for a, b, c0, c1 in zip(pts, pts[1:], cum, cum[1:]):
+                if c1 >= L1:
+                    t = (L1 - c0)/max(c1 - c0, 1e-6)
+                    P.append((a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t)); Z.append(0.0); break
+                P.append(b); Z.append(ch["h"]*(1 - c1/L1))
+            else:
+                Z[-1] = 0.0
+            if len(P) >= 2: items.append({"k": k, "b": 0, "w": ch["w"], "xy": P, "z": Z})
+
+    for ci, ch in enumerate(chains):
+        if ch["k"] == "path" and ch["len"] < 8: continue
+        walk(ci, 0); walk(ci, 1)
+
+    # ---- output (inside the city only)
+    ringxy = [xy(*p) for p in ring]
+    res = []
+    for it in items:
+        if it["b"] and it["k"] == "path" and plen(it["xy"]) < 8: continue
+        mid = it["xy"][len(it["xy"])//2]
+        if not inside(mid, ringxy): continue
+        P, Z = simplify(it["xy"], it["z"])
+        res.append({"k": it["k"], "b": it["b"], "w": round(it["w"], 1),
+                    "p": [[round(x/KX + LON0, 7), round(y/KY + LAT0, 7), round(z, 2)] for (x, y), z in zip(P, Z)]})
+    json.dump({"source": "OpenStreetMap contributors (ODbL); heights estimated", "items": res},
+              open(out, "w"), separators=(",", ":"))
+    from collections import Counter
+    print(out, len(res), Counter((r["k"], r["b"]) for r in res))
+
+
+if __name__ == "__main__":
+    main()
