@@ -7,8 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for u in https://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html http://www.geodaten.sachsen.de/downloadbereich-digitale-hoehenmodelle-4851.html; do
-            echo "=== $u"; curl -sSL -A "Mozilla/5.0" --connect-timeout 120 --max-time 240 "$u" -o page.html; echo rc=$?; ls -la page.html 2>/dev/null
-            [ -s page.html ] && { grep -oiE '(href|src|data-[a-z-]+)="[^"]+"' page.html | sort -u | head -150; grep -oiE 'https?://[^"'"'"' <>]+' page.html | sort -u | head -80; break; }
+          for u in https://geocloud.landesvermessung.sachsen.de/ https://www.landesvermessung.sachsen.de/hoehen-und-3d-stadtmodelle-8641.html https://geoportal.sachsen.de/ https://www.geodaten.sachsen.de/ https://opendata.leipzig.de/ ; do
+            echo "=== $u"; curl -sSL -A "Mozilla/5.0" -o /dev/null -w "%{http_code} %{time_total}s %{url_effective}\n" --connect-timeout 25 --max-time 40 "$u" || true
           done
-          echo "=== dns"; getent hosts www.geodaten.sachsen.de geocloud.landesvermessung.sachsen.de || true
+          echo "=== links on hoehen page"
+          curl -sSL -A "Mozilla/5.0" --max-time 60 https://www.landesvermessung.sachsen.de/hoehen-und-3d-stadtmodelle-8641.html | grep -oiE 'href="[^"]+"' | grep -viE '\.css|\.js|#' | sort -u | head -120
