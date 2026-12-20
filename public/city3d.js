@@ -20,28 +20,30 @@ map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile){ CITYLOOK.b.
 /* ---------------- colours ---------------- */
 const hexRGB = h => [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
 const PAL = {
-  house:  ["#f2ece0","#efe2c8","#e8d6ba","#f4efe7","#e5d9c9","#eadfcf"].map(hexRGB),
-  block:  ["#e9dbc0","#e2c7a4","#d8b49c","#eee4cf","#cdd5cf","#e6d2b0","#dbc5b2","#f0e1c2","#d9c0a0","#e4d8c4"].map(hexRGB),
+  house:  ["#ebe4d6","#e8d9bc","#dfcbab","#eee8de","#dccfbe","#e3d6c3"].map(hexRGB),
+  block:  ["#e2d1b2","#d9bd97","#cfa98e","#e6d9bf","#c3ccc5","#dcc6a2","#d1b9a4","#e8d5b0","#cdb391","#d8cbb5","#c9b8a6"].map(hexRGB),
   modern: ["#e4e4df","#d8dbde","#e8e2d6","#cdd2d6","#dfe1dc"].map(hexRGB),
   tower:  ["#b8c5d1","#c7d1da","#a9b7c5","#c2ccd3"].map(hexRGB),
   works:  ["#d2d2ce","#c6c8c5","#dcd7cc","#cfcbc2"].map(hexRGB),
-  roofT:  ["#a3553d","#924b37","#7c4a3b","#b0603f","#6c6765","#5e6268"].map(hexRGB),
+  roofT:  ["#8f5243","#7e4b3f","#6f4840","#935c4b","#5c5a59","#54575c","#7a5a4c"].map(hexRGB),
   roofF:  ["#9c9b97","#8f9192","#a7a59e","#94928b"].map(hexRGB),
 };
-const pick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r*arr.length))];
+const cpick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r*arr.length))];
 
 /* ---------------- shader patch: windows on walls, tiles on roofs ---------------- */
 function cityBuildingMaterial(){
   const mat = new THREE.MeshLambertMaterial({vertexColors:true});
-  mat.userData.u = {uNight:{value:0}, uSnow:{value:0}, uDay:{value:1}};
+  mat.userData.u = {uNight:{value:0}, uSnow:{value:0}, uDay:{value:1}, uPxPerM:{value:1}};
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.userData.u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nvarying vec4 vW;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = wuv;");
+      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nvarying vec4 vW;\nvarying float vPx;\nuniform float uPxPerM;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = wuv;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvPx = uPxPerM/max(gl_Position.w, 1e-6);");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 varying vec4 vW;
+varying float vPx;
 uniform float uNight, uSnow, uDay;
 float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
@@ -60,18 +62,22 @@ if (kind > 0.5 && kind < 1.5){
   // shade near the ground a little (as if light bounced less there)
   diffuseColor.rgb *= 0.86 + 0.14*smoothstep(0.0, 6.0, vW.y);
   vec3 glass = mix(vec3(0.30, 0.37, 0.45), vec3(0.55, 0.66, 0.76), 0.35*f.y);
-  diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.85);
+  float fadeW = smoothstep(5.0, 11.0, fh*vPx);
+  diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.85*fadeW);
   // a window ledge
   diffuseColor.rgb *= 1.0 - 0.10*step(0.80, f.y)*step(f.y, 0.86)*step(ww, f.x)*step(f.x, 1.0 - ww)*step(0.5, c.y);
   float on = step(h1(id + vec2(vW.z*0.37, style*91.0)), 0.42);
-  lit = win*on;
+  // far away (a floor only a few pixels high): calm facade instead of flickering dots
+  float fade = smoothstep(5.0, 11.0, fh*vPx);
+  diffuseColor.rgb = mix(mix(diffuseColor.rgb, glass, 0.16), diffuseColor.rgb, fade);
+  lit = mix(0.16*step(vW.y + 0.9, vW.z), win*on, fade);
 } else if (kind > 2.5){
   // tiled roof: rows of tiles
   float row = fract(vW.y*2.2);
   diffuseColor.rgb *= 0.90 + 0.10*smoothstep(0.0, 0.25, row);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.99), uSnow*0.9);
 } else if (kind > 1.5){
-  diffuseColor.rgb *= 0.94 + 0.06*h1(floor(vW.xy*0.5));
+  diffuseColor.rgb *= 0.97 + 0.03*h1(floor(vW.xy*0.2));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), uSnow*0.9);
 }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
@@ -155,7 +161,7 @@ function buildChunkBuildings(list, G, near){
     else if (area < 260 && h <= 13){ type = "house"; style = 0.1; }
     else if (h >= 15 && area > 900 && r2 < 0.5){ type = "modern"; style = 0.6; }
     else { type = "block"; style = 0.35; }
-    let wall = b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : pick(PAL[type], r1);
+    let wall = b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : cpick(PAL[type], r1);
     const hipOK = near && rings.length === 1 && outer.length <= 14 && mh === 0 &&
                   (type === "house" || (type === "block" && h <= 24 && area < 1800 && r2 > 0.35));
     let roofTop = null, rh = 0;
@@ -181,7 +187,7 @@ function buildChunkBuildings(list, G, near){
     }
     if (roofTop){
       // hip roof: sloped sides up to a smaller top
-      const roof = pick(PAL.roofT, r2);
+      const roof = cpick(PAL.roofT, r2);
       const n = outer.length;
       for (let i = 0; i < n; i++){
         const a = outer[i], c = outer[(i+1)%n], ta = roofTop[i], tc = roofTop[(i+1)%n];
@@ -198,7 +204,7 @@ function buildChunkBuildings(list, G, near){
         tri(q[0], q[1], q[2], roof, [0, 9, 0, 3], [0, 9, 0, 3], [0, 9, 0, 3]);
       }
     } else {
-      const roof = pick(PAL.roofF, r2);
+      const roof = cpick(PAL.roofF, r2);
       const holes = rings.slice(1);
       const t = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])),
                                                   holes.map(hr => hr.map(p => new THREE.Vector2(p[0], p[1]))));
@@ -273,7 +279,7 @@ if (vS.w > 0.5 && vS.w < 2.5){
   mat.customProgramCacheKey = () => "city-street-1";
   return mat;
 }
-const ST_COL = {asphalt:[0.47,0.49,0.52], asphaltMajor:[0.43,0.45,0.48], walk:[0.80,0.79,0.76], path:[0.84,0.79,0.70]};
+const ST_COL = {asphalt:[0.40,0.42,0.45], asphaltMajor:[0.36,0.38,0.41], walk:[0.76,0.75,0.72], path:[0.80,0.75,0.66]};
 function buildChunkStreets(list, G){
   const P = [], C = [], S = [], lanes = [];
   const toLocal = ([lon, lat]) => {
@@ -395,9 +401,11 @@ const cityBuildingsLayer = {
   render(gl, matrix){
     if (!state.opts.buildings3d) return;
     applyAtmosphereToScene(this);
-    this.amb.intensity *= 1.02;
+    this.amb.intensity *= 0.86; this.sun.intensity *= 1.05;      // a little more contrast between the walls
     const u = this.mat.userData.u;
     u.uNight.value = atm.windows; u.uSnow.value = atm.snow ? 1 : 0;
+    const tr = map.transform, cz = map.getCenter();
+    u.uPxPerM.value = (tr.cameraToCenterDistance || 1000)*512*Math.pow(2, map.getZoom())/(40075016*Math.cos(cz.lat*Math.PI/180));
     const phone = phoneish();
     cityChunks(CITYLOOK.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 900 : 1500, budget: phone ? 5 : 8,
                         featFn:cityBuildingFeatures, buildFn:buildChunkBuildings, layer:this, material:this.mat});
