@@ -853,9 +853,10 @@ const LAYOUT = {
    Trams, S-Bahn trains and buses are lifted onto them (and tilt on the ramps). */
 const BRIDGES = {items:null, grid:new Map(), O:null, built:false};
 const BR_G = 40;                                   // metres per lookup cell
-const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.70,0.72,0.75], path:[0.70,0.66,0.60]};
+const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.86,0.87,0.89], path:[0.74,0.70,0.64]};   // roads match the map's light streets
 const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
-      BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53];
+      BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53],
+      BR_WATER = [0.42,0.62,0.78], BR_BANKWALL = [0.55,0.53,0.49];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
   BRIDGES.items = d.items; brIndex(); repaint();
@@ -870,7 +871,7 @@ function brIndex(){
   BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
     it.xy = it.p.map(p => brXY(p[0], p[1]));
-    if (it.k === "path") continue;                 // nobody rides on footbridges
+    if (it.k === "path" || it.b >= 3) continue;    // nobody rides on footbridges; ground pieces and rivers stay at 0
     const pad = it.k === "road" ? it.w/2 + 2 : 3;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
@@ -922,7 +923,7 @@ function buildBridgeMesh(L){
     const h = it.w/2, top = BR_TOP[it.k] || BR_TOP.road;
     const off = (i, s, z) => [pts[i][0] + nor[i][0]*s, pts[i][1] + nor[i][1]*s, z];
     const rails = it.k === "tram" || it.k === "rail";
-    if (it.b){
+    if (it.b === 1){
       const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8, rh = it.k === "rail" ? 0.7 : 0.9;
       for (let i = 0; i < n - 1; i++){
         const z0 = pts[i][2], z1 = pts[i+1][2];
@@ -959,6 +960,24 @@ function buildBridgeMesh(L){
         }
         run += sl;
       }
+    } else if (it.b === 3){
+      // the roads and tracks around a bridge, at ground level, so the ramps and decks join a real surface
+      const zt = it.k === "road" ? 0.07 : 0.05;
+      for (let i = 0; i < n - 1; i++){
+        quad(off(i, h, zt), off(i, -h, zt), off(i+1, -h, zt), off(i+1, h, zt), top);
+        if (rails) for (const r of [0.72, -0.72]){
+          quad(off(i, r + 0.05, zt + 0.02), off(i, r - 0.05, zt + 0.02), off(i+1, r - 0.05, zt + 0.02), off(i+1, r + 0.05, zt + 0.02), BR_STEEL);
+        }
+      }
+    } else if (it.b === 4){
+      // the river below a bridge: water lower than the street, between stone banks
+      for (let i = 0; i < n - 1; i++){
+        const z0 = pts[i][2], z1 = pts[i+1][2];
+        quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), BR_WATER);
+        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, 0.05), off(i, h, 0.05), BR_BANKWALL);
+        quad(off(i, -h, z0), off(i, -h, 0.05), off(i+1, -h, 0.05), off(i+1, -h, z1), BR_BANKWALL);
+      }
+      for (const i of [0, n - 1]) quad(off(i, h, pts[i][2]), off(i, -h, pts[i][2]), off(i, -h, 0.05), off(i, h, 0.05), BR_BANKWALL);
     } else if (it.b === 2){
       // trench: the line goes down into a cutting under a road-level bridge (concrete walls, track bed)
       const hw = h + 0.4;
