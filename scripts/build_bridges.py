@@ -202,7 +202,8 @@ def main():
         # and the line below goes down into a trench instead.
         emb = any(m["emb"] for m in ch["members"]) or ch.get("emb_app")
         ch["mode"] = "raised"
-        if tags and tags <= {"water", "stream"} and not emb and not any(m["viaduct"] for m in ch["members"]):
+        if tags and tags <= {"water", "stream", "path"} and not emb and not any(m["viaduct"] for m in ch["members"]):
+            # over water or a footpath underpass: the bridge stays at road level
             ch["mode"] = "flush"
         elif any(uw["cut"] and uw["k"] in ("rail", "tram", "road") for uw, _, _ in ch["unders"]) and not emb:
             ch["mode"] = "flush"; ch["cut"] = True
