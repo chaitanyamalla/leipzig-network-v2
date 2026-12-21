@@ -871,7 +871,7 @@ function brIndex(){
   BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
     it.xy = it.p.map(p => brXY(p[0], p[1]));
-    if (it.k === "path" || it.b >= 3) continue;    // nobody rides on footbridges; ground pieces and rivers stay at 0
+    if (it.b >= 3) continue;                       // rivers stay low
     const pad = it.k === "road" ? it.w/2 + 2 : 3;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
@@ -999,9 +999,20 @@ function buildBridgeMesh(L){
         const z0 = pts[i][2], z1 = pts[i+1][2];
         if (z0 < 0.05 && z1 < 0.05) continue;
         quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);
-        const s0 = h + z0*1.1, s1 = h + z1*1.1;
-        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, s1, 0), off(i, s0, 0), BR_BANK);
-        quad(off(i, -h, z0), off(i, -s0, 0), off(i+1, -s1, 0), off(i+1, -h, z1), BR_BANK);
+        if (it.k === "rail"){
+          // railway embankment: green slopes
+          const s0 = h + z0*1.1, s1 = h + z1*1.1;
+          quad(off(i, h, z0), off(i+1, h, z1), off(i+1, s1, 0), off(i, s0, 0), BR_BANK);
+          quad(off(i, -h, z0), off(i, -s0, 0), off(i+1, -s1, 0), off(i+1, -h, z1), BR_BANK);
+        } else {
+          // in the city: straight retaining walls, and a railing once it is high enough to fall
+          quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, 0), off(i, h, 0), BR_WALL);
+          quad(off(i, -h, z0), off(i, -h, 0), off(i+1, -h, 0), off(i+1, -h, z1), BR_WALL);
+          if (z0 > 1.2 && z1 > 1.2){
+            quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 + 0.9), off(i, h, z0 + 0.9), BR_RAIL);
+            quad(off(i, -h, z0), off(i, -h, z0 + 0.9), off(i+1, -h, z1 + 0.9), off(i+1, -h, z1), BR_RAIL);
+          }
+        }
         if (rails) for (const r of [0.72, -0.72]){
           quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
         }
@@ -1074,7 +1085,7 @@ function surfaceZ(x, y, lon, lat, brg, kinds){
 function lineOverlayGeom(lines, mpp){
   const P = [], C = [], O = BRIDGES.O;
   for (const L of lines){
-    const col = new THREE.Color(L.color), wm = L.px*mpp/2, lift = L.lift || 0.12;
+    const col = new THREE.Color(L.color), wm = L.px*mpp/2, lift = L.lift || 0.22;     // above the street surface
     const c = L.coords;
     for (let i = 0; i + 1 < c.length; i++){
       const a = brXY(c[i][0], c[i][1]), b = brXY(c[i+1][0], c[i+1][1]);
@@ -1134,8 +1145,8 @@ function placeLines3D(L, o, m0, on){
     }
     if (LINES3D.sel){
       const s = LINES3D.sel, kinds = s.type === 0 ? ["tram"] : s.type === 2 ? ["rail"] : ["road"];
-      LINES3D.route = mk(lineOverlayGeom([{coords:s.coords, color:"#ffffff", px:7, kinds, lift:0.14},
-                                          {coords:s.coords, color:s.color, px:4.5, kinds, lift:0.17}], mpp), 7);
+      LINES3D.route = mk(lineOverlayGeom([{coords:s.coords, color:"#ffffff", px:7, kinds, lift:0.24},
+                                          {coords:s.coords, color:s.color, px:4.5, kinds, lift:0.27}], mpp), 7);
     }
   }
   const O = BRIDGES.O, k = O.m/m0;

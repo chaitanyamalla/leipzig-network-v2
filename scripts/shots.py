@@ -7,12 +7,12 @@ out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 srv = subprocess.Popen([sys.executable, "-m", "http.server", "8099", "-d", "public"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.5)
 VIEWS = [  # name, lon, lat, zoom, pitch, bearing, light, city on
-  ("innenstadt", 12.3755, 51.3395, 16.6, 60, -25, "day", True),
-  ("thomaskirche", 12.3727, 51.3390, 17.6, 58, 30, "day", True),
-  ("hbf", 12.3815, 51.3448, 16.9, 55, -10, "day", True),
-  ("voelki", 12.4132, 51.3118, 17.0, 52, 0, "day", True),
-  ("suedvorstadt", 12.3742, 51.3215, 17.4, 55, 20, "day", True),
-  ("night", 12.3790, 51.3420, 16.6, 60, 10, "night", True),
+  ("br_road", 12.38590, 51.32075, 17.4, 58, 40, "day", True),
+  ("br_hbfeast", 12.38650, 51.35290, 17.3, 58, -30, "day", True),
+  ("br_railtrench", 12.39310, 51.35030, 17.3, 58, 20, "day", True),
+  ("br_tram", 12.41790, 51.34710, 17.3, 58, 60, "day", True),
+  ("br_clara", 12.35600, 51.33050, 17.2, 58, 0, "day", True),
+  ("br_sportforum", 12.34890, 51.33940, 17.3, 58, -20, "day", True),
 ]
 logs = []
 try:
@@ -20,7 +20,7 @@ try:
         b = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         for phone in (True, False):
             for name, lon, lat, z, pitch, brg, light, city in VIEWS:
-                if phone and name not in ("suedvorstadt", "thomaskirche", "innenstadt"): continue
+                if phone and name not in ("br_road",): continue
                 ctx = b.new_context(viewport={"width":390, "height":780} if phone else {"width":1280, "height":800},
                                     device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
                 pg = ctx.new_page()
@@ -38,14 +38,14 @@ try:
                 info = pg.evaluate("""(() => ({b:CITYLOOK.b.chunks.size, s:CITYLOOK.s.chunks.size, cars:CITYLOOK.traffic.cars.length,
                     peds:CITYLOOK.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
                 logs.append(f"{name} {'phone' if phone else 'desk'} {json.dumps(info)}")
-                if name == VIEWS[0][0] and not phone:
+                if False:
                     order = pg.evaluate("""(() => { const ids = map.style._order.map(id => id + ':' + map.getLayer(id).type);
                       const ours = new Set(['streets-3d','city-3d','vehicles-3d','tram-lines','sbahn-lines','city-boundary','route-line','stops','outside-city','city-wall','tint-night','tint-warm','tint-weather','water-colour','stop-names','tunnel-line']);
                       return ids.map((x, i) => [i, x]).filter(([i, x]) => ours.has(x.split(':')[0]) || x.endsWith(':symbol') && (i % 6 === 0)).map(([i, x]) => i + '=' + x).concat(['total=' + ids.length]); })()""")
                     logs.append("ORDER " + " | ".join(order))
                     logs.append("TRAMVIS " + json.dumps(pg.evaluate("[map.getLayoutProperty('tram-lines','visibility'), map.getPaintProperty('tram-lines','line-opacity'), map.getPaintProperty('tram-lines','line-width'), map.getLayer('tram-lines') && map.getLayer('tram-lines').minzoom, map.getLayer('tram-lines') && map.getLayer('tram-lines').maxzoom]")))
                 pg.screenshot(path=f"{out}/{'phone' if phone else 'desk'}_{name}.png")
-                if phone and name == "suedvorstadt":
+                if False:
                     pg.click("#searchBtn"); pg.wait_for_timeout(400)
                     pg.fill("#searchInput", "Karl-Liebknecht-Straße 50"); pg.wait_for_timeout(3500)
                     logs.append("SEARCH " + pg.evaluate("[...document.querySelectorAll('#searchList li .t1, #searchList .msg')].map(e => e.textContent).join(' | ')"))

@@ -411,7 +411,7 @@ function cityStreetFeatures(){
   const S = CITYLOOK.s, idx = new Map(), seen = new Set();
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
     const pr = f.properties || {};
-    if (pr.brunnel === "bridge" || pr.brunnel === "tunnel") continue;   // bridges are the 3D bridges' job
+    if (pr.brunnel === "tunnel") continue;          // bridges are drawn at deck height (heights from bridges.json)
     const cls = pr.class;
     let kind;
     if (ST_W[cls]) kind = "road";
@@ -459,13 +459,35 @@ if (vS.w > 0.5 && vS.w < 2.5){
   mat.customProgramCacheKey = () => "city-street-1";
   return mat;
 }
+// heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
+function streetHeights(ln, kind){
+  const ready = typeof BRIDGES !== "undefined" && BRIDGES.O;
+  if (!ready) return ln.map(p => [p[0], p[1], 0]);
+  const near = (lon, lat) => { const [x, y] = brXY(lon, lat);
+    const cx = Math.floor(x/BR_G), cy = Math.floor(y/BR_G);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (BRIDGES.grid.has((cx + i) + "," + (cy + j))) return true;
+    return false; };
+  const out = [];
+  for (let i = 0; i + 1 < ln.length; i++){
+    const a = ln[i], b = ln[i+1];
+    const dx = (b[0] - a[0])*C_KX, dy = (b[1] - a[1])*C_KY, d = Math.hypot(dx, dy);
+    const brg = Math.atan2(dx, dy)*180/Math.PI;
+    const n = near(a[0], a[1]) || near(b[0], b[1]) ? Math.max(1, Math.ceil(d/5)) : 1;
+    for (let k = 0; k < n; k++){
+      const lon = a[0] + (b[0] - a[0])*k/n, lat = a[1] + (b[1] - a[1])*k/n;
+      out.push([lon, lat, n > 1 || near(lon, lat) ? bridgeZ(lon, lat, brg, kind) : 0]);
+    }
+    if (i + 2 === ln.length) out.push([b[0], b[1], near(b[0], b[1]) ? bridgeZ(b[0], b[1], brg, kind) : 0]);
+  }
+  return out;
+}
 const ST_COL = {asphalt:[0.40,0.42,0.45], asphaltMajor:[0.36,0.38,0.41], walk:[0.76,0.75,0.72], path:[0.80,0.75,0.66]};
 function buildChunkStreets(list, G){
   const P = [], C = [], S = [], E = [], lanes = [];
   let total = 0;
-  const toLocal = ([lon, lat]) => {
+  const toLocal = ([lon, lat, z]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
-    return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m];
+    return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0];
   };
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
@@ -474,7 +496,7 @@ function buildChunkStreets(list, G){
       const a = pts[i], b = pts[i+1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (L < 0.05) continue;
       const nx = -(b[1] - a[1])/L, ny = (b[0] - a[0])/L;
-      const q = (p, o) => [p[0] + nx*o, p[1] + ny*o, z];
+      const q = (p, o) => [p[0] + nx*o, p[1] + ny*o, p[2] + z];
       const v = [q(a, off0), q(b, off0), q(b, off1), q(a, off1)];
       const s = [[u, off0 - centreOff, halfW, kindW], [u + L, off0 - centreOff, halfW, kindW],
                  [u + L, off1 - centreOff, halfW, kindW], [u, off1 - centreOff, halfW, kindW]];
@@ -488,13 +510,14 @@ function buildChunkStreets(list, G){
     for (const p of pts){
       for (let k = 0; k < nseg; k++){
         const a0 = k/nseg*2*Math.PI, a1 = (k + 1)/nseg*2*Math.PI;
-        const v = [[p[0], p[1], z], [p[0] + Math.cos(a0)*rad, p[1] + Math.sin(a0)*rad, z], [p[0] + Math.cos(a1)*rad, p[1] + Math.sin(a1)*rad, z]];
+        const zz = p[2] + z;
+        const v = [[p[0], p[1], zz], [p[0] + Math.cos(a0)*rad, p[1] + Math.sin(a0)*rad, zz], [p[0] + Math.cos(a1)*rad, p[1] + Math.sin(a1)*rad, zz]];
         for (const q of v){ P.push(...q); C.push(...col); S.push(0, 0, rad, kindW); E.push(0); }
       }
     }
   };
   for (const r of list){
-    const pts = r.ln.map(toLocal), hw = r.w/2;
+    const pts = streetHeights(r.ln, r.kind === "path" ? "path" : "road").map(toLocal), hw = r.w/2;
     let len = 0; for (let i = 0; i + 1 < pts.length; i++) len += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
     total = len;
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); continue; }
@@ -677,12 +700,12 @@ function lanePoint(ln, s, off){
     const a = ln.pts[i], b = ln.pts[i+1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (acc + L >= s){
       const t = (s - acc)/L, dx = (b[0] - a[0])/L, dy = (b[1] - a[1])/L;
-      return [a[0] + dx*L*t - dy*off, a[1] + dy*L*t + dx*off, Math.atan2(dy, dx)];
+      return [a[0] + dx*L*t - dy*off, a[1] + dy*L*t + dx*off, Math.atan2(dy, dx), a[2] + (b[2] - a[2])*t];
     }
     acc += L;
   }
   const a = ln.pts[ln.pts.length-2], b = ln.pts[ln.pts.length-1];
-  return [b[0], b[1], Math.atan2(b[1] - a[1], b[0] - a[0])];
+  return [b[0], b[1], Math.atan2(b[1] - a[1], b[0] - a[0]), b[2]];
 }
 const cityStreetsLayer = {
   id:"streets-3d", type:"custom", renderingMode:"3d",
@@ -709,6 +732,7 @@ const cityStreetsLayer = {
     applyAtmosphereToScene(this);
     this.mat.userData.u.uNight.value = atm.night;
     const phone = phoneish();
+    if (!CITYLOOK.s.brReady && typeof BRIDGES !== "undefined" && BRIDGES.O){ CITYLOOK.s.brReady = true; CITYLOOK.s.ver++; }
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
@@ -725,9 +749,9 @@ const cityStreetsLayer = {
       for (const c of T.cars){
         c.s += c.dir*c.v*dt*moving;
         if (c.s > c.ln.len) c.s -= c.ln.len; else if (c.s < 0) c.s += c.ln.len;
-        const [x, y, a] = lanePoint(c.ln, c.s, -c.dir*c.lane);
+        const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane);
         this.q.setFromAxisAngle(this.ax, a + (c.dir < 0 ? Math.PI : 0));
-        this.v.set(gx + x*k, gy + y*k, 0.13*k); this.sc.set(k, k, k);
+        this.v.set(gx + x*k, gy + y*k, (0.13 + zz)*k); this.sc.set(k, k, k);
         this.m4.compose(this.v, this.q, this.sc);
         this.cars.setMatrixAt(nc, this.m4);
         this.cars.instanceColor.setXYZ(nc, c.col[0]*(1 - 0.4*lightsK), c.col[1]*(1 - 0.4*lightsK), c.col[2]*(1 - 0.4*lightsK));
@@ -736,9 +760,9 @@ const cityStreetsLayer = {
       for (const p of T.peds){
         p.s += p.dir*p.v*dt*moving;
         if (p.s > p.ln.len) p.s -= p.ln.len; else if (p.s < 0) p.s += p.ln.len;
-        const [x, y, a] = lanePoint(p.ln, p.s, p.off);
+        const [x, y, a, zz] = lanePoint(p.ln, p.s, p.off);
         this.q.setFromAxisAngle(this.ax, a);
-        this.v.set(gx + x*k, gy + y*k, 0.1*k); this.sc.set(k, k, k);
+        this.v.set(gx + x*k, gy + y*k, (0.1 + zz)*k); this.sc.set(k, k, k);
         this.m4.compose(this.v, this.q, this.sc);
         this.peds.setMatrixAt(np, this.m4);
         this.peds.instanceColor.setXYZ(np, p.col[0], p.col[1], p.col[2]);
