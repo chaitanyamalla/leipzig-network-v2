@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-12-18T10:43:00.641Z",
+ "updated": "2026-12-21T05:27:55.841Z",
  "sections": {
   "0|12.26591,51.30717>12.27107,51.30881": {
    "pts": [
@@ -47,7 +47,7 @@
    ],
    "line": "1",
    "from": "Zschampertaue",
-   "to": "Krakauer Stra\u00dfe",
+   "to": "Krakauer Straße",
    "updated": "2026-12-18T09:31:54.415Z"
   },
   "0|12.27107,51.30881>12.28261,51.31166": {
@@ -114,7 +114,7 @@
     ]
    ],
    "line": "1",
-   "from": "Krakauer Stra\u00dfe",
+   "from": "Krakauer Straße",
    "to": "Ratzelbogen",
    "updated": "2026-12-18T09:21:54.537Z"
   },
@@ -166,8 +166,8 @@
     ]
    ],
    "line": "1",
-   "from": "R\u00f6delstra\u00dfe",
-   "to": "Stieglitzstra\u00dfe",
+   "from": "Rödelstraße",
+   "to": "Stieglitzstraße",
    "updated": "2026-12-18T09:33:20.309Z"
   },
   "0|12.34345,51.32452>12.34632,51.32864": {
@@ -206,8 +206,8 @@
     ]
    ],
    "line": "1",
-   "from": "Stieglitzstra\u00dfe",
-   "to": "Holbeinstra\u00dfe",
+   "from": "Stieglitzstraße",
+   "to": "Holbeinstraße",
    "updated": "2026-12-18T09:33:53.787Z"
   },
   "0|12.37355,51.34418>12.38093,51.34370": {
@@ -367,7 +367,7 @@
    ],
    "line": "1",
    "from": "Hauptbahnhof (Steig B)",
-   "to": "Hofmeisterstra\u00dfe",
+   "to": "Hofmeisterstraße",
    "updated": "2026-12-18T09:37:22.593Z"
   },
   "0|12.41058,51.35421>12.41579,51.35643": {
@@ -398,8 +398,8 @@
     ]
    ],
    "line": "1",
-   "from": "St\u00f6ckelstra\u00dfe",
-   "to": "L\u00f6bauer Stra\u00dfe",
+   "from": "Stöckelstraße",
+   "to": "Löbauer Straße",
    "updated": "2026-12-18T09:38:07.092Z"
   },
   "0|12.41579,51.35643>12.41681,51.35935": {
@@ -498,8 +498,8 @@
     ]
    ],
    "line": "1",
-   "from": "L\u00f6bauer Stra\u00dfe",
-   "to": "Ossietzky-/Gorkistra\u00dfe",
+   "from": "Löbauer Straße",
+   "to": "Ossietzky-/Gorkistraße",
    "updated": "2026-12-18T09:39:00.159Z"
   },
   "0|12.37984,51.34428>12.37353,51.34423": {
@@ -647,7 +647,7 @@
    ],
    "line": "1",
    "from": "Goerdelerring (Steig C)",
-   "to": "Gottschedstra\u00dfe",
+   "to": "Gottschedstraße",
    "updated": "2026-12-18T09:42:37.377Z"
   },
   "0|12.36290,51.33908>12.35747,51.33589": {
@@ -703,7 +703,7 @@
    ],
    "line": "1",
    "from": "Westplatz, Stadthafen",
-   "to": "Marschnerstra\u00dfe",
+   "to": "Marschnerstraße",
    "updated": "2026-12-18T09:43:12.811Z"
   },
   "0|12.34280,51.32447>12.34119,51.31896": {
@@ -750,8 +750,8 @@
     ]
    ],
    "line": "1",
-   "from": "Stieglitzstra\u00dfe",
-   "to": "R\u00f6delstra\u00dfe",
+   "from": "Stieglitzstraße",
+   "to": "Rödelstraße",
    "updated": "2026-12-18T09:43:51.830Z"
   },
   "0|12.34119,51.31896>12.33059,51.32018": {
@@ -862,7 +862,7 @@
     ]
    ],
    "line": "1",
-   "from": "R\u00f6delstra\u00dfe",
+   "from": "Rödelstraße",
    "to": "Adler",
    "updated": "2026-12-18T09:44:19.543Z"
   },
@@ -942,8 +942,8 @@
     ]
    ],
    "line": "1",
-   "from": "Diezmannstra\u00dfe",
-   "to": "Kurt-Kresse-Stra\u00dfe",
+   "from": "Diezmannstraße",
+   "to": "Kurt-Kresse-Straße",
    "updated": "2026-12-18T09:44:46.546Z"
   },
   "0|12.26528,51.30709>12.26003,51.30642": {
@@ -1351,7 +1351,7 @@
    ],
    "line": "2",
    "from": "Ratzelbogen",
-   "to": "Gr\u00fcnau-S\u00fcd",
+   "to": "Grünau-Süd",
    "updated": "2026-12-18T09:55:44.088Z"
   },
   "0|12.33894,51.33275>12.33751,51.32897": {
@@ -1463,7 +1463,7 @@
    ],
    "line": "2",
    "from": "Deutsche Nationalbibliothek",
-   "to": "Curiestra\u00dfe",
+   "to": "Curiestraße",
    "updated": "2026-12-18T10:26:51.945Z"
   },
   "0|12.38933,51.32698>12.39515,51.32313": {
@@ -1623,7 +1623,7 @@
    ],
    "line": "S2",
    "from": "Leipzig Nord",
-   "to": "Leipzig Essener Stra\u00dfe",
+   "to": "Leipzig Essener Straße",
    "updated": "2026-12-18T10:31:43.145Z"
   },
   "2|12.37227,51.36347>12.38043,51.34569": {
@@ -2206,7 +2206,7 @@
     ]
    ],
    "line": "3",
-   "from": "Hofmeisterstra\u00dfe",
+   "from": "Hofmeisterstraße",
    "to": "Hauptbahnhof (Steig C)",
    "updated": "2026-12-18T10:41:06.226Z"
   },
@@ -2350,8 +2350,8 @@
     ]
    ],
    "line": "3",
-   "from": "Sportforum S\u00fcd",
-   "to": "Angerbr\u00fccke, Stra\u00dfenbahnhof",
+   "from": "Sportforum Süd",
+   "to": "Angerbrücke, Straßenbahnhof",
    "updated": "2026-12-18T10:42:25.126Z"
   },
   "0|12.34042,51.33747>12.33894,51.33275": {
@@ -2466,9 +2466,125 @@
     ]
    ],
    "line": "3",
-   "from": "Angerbr\u00fccke, Stra\u00dfenbahnhof",
+   "from": "Angerbrücke, Straßenbahnhof",
    "to": "Felsenkeller",
    "updated": "2026-12-18T10:42:57.326Z"
+  },
+  "0|12.36550,51.36277>12.36230,51.35940": {
+   "pts": [
+    [
+     12.365518,
+     51.36277
+    ],
+    [
+     12.365434,
+     51.362449
+    ],
+    [
+     12.36541,
+     51.362312
+    ],
+    [
+     12.365217,
+     51.361519
+    ],
+    [
+     12.365197,
+     51.361465
+    ],
+    [
+     12.365135,
+     51.361394
+    ],
+    [
+     12.365095,
+     51.361368
+    ],
+    [
+     12.365039,
+     51.361342
+    ],
+    [
+     12.364974,
+     51.36132
+    ],
+    [
+     12.364853,
+     51.361296
+    ],
+    [
+     12.364791,
+     51.361293
+    ],
+    [
+     12.362724,
+     51.361533
+    ],
+    [
+     12.362646,
+     51.361539
+    ],
+    [
+     12.362573,
+     51.361536
+    ],
+    [
+     12.362509,
+     51.361527
+    ],
+    [
+     12.362448,
+     51.36151
+    ],
+    [
+     12.362405,
+     51.361492
+    ],
+    [
+     12.362339,
+     51.361444
+    ],
+    [
+     12.362311,
+     51.361415
+    ],
+    [
+     12.362285,
+     51.361376
+    ],
+    [
+     12.362048,
+     51.360674
+    ],
+    [
+     12.362007,
+     51.360569
+    ],
+    [
+     12.361939,
+     51.360437
+    ],
+    [
+     12.361918,
+     51.360357
+    ],
+    [
+     12.361922,
+     51.360289
+    ],
+    [
+     12.361981,
+     51.360142
+    ],
+    [
+     12.362302,
+     51.3594
+    ]
+   ],
+   "line": "4",
+   "from": "G.-Schumann-/Lindenthaler Str.",
+   "to": "Menckestraße",
+   "updated": "2026-12-21T05:27:51.743Z"
   }
  }
 }
