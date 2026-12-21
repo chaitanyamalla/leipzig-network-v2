@@ -39,7 +39,7 @@ try:
                     peds:CITYLOOK.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
                 logs.append(f"{name} {'phone' if phone else 'desk'} {json.dumps(info)}")
                 if name == VIEWS[0][0] and not phone:
-                    order = pg.evaluate("""(() => { const ids = map.getStyle().layers.map(l => l.id + ':' + l.type);
+                    order = pg.evaluate("""(() => { const ids = map.style._order.map(id => id + ':' + map.getLayer(id).type);
                       const ours = new Set(['streets-3d','city-3d','vehicles-3d','tram-lines','sbahn-lines','city-boundary','route-line','stops','outside-city','city-wall','tint-night','tint-warm','tint-weather','water-colour','stop-names','tunnel-line']);
                       return ids.map((x, i) => [i, x]).filter(([i, x]) => ours.has(x.split(':')[0]) || x.endsWith(':symbol') && (i % 6 === 0)).map(([i, x]) => i + '=' + x).concat(['total=' + ids.length]); })()""")
                     logs.append("ORDER " + " | ".join(order))
