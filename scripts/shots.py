@@ -38,6 +38,11 @@ try:
                 info = pg.evaluate("""(() => ({b:CITYLOOK.b.chunks.size, s:CITYLOOK.s.chunks.size, cars:CITYLOOK.traffic.cars.length,
                     peds:CITYLOOK.traffic.peds.length, layer:!!map.getLayer('city-3d'), src:vectorSrc}))()""")
                 logs.append(f"{name} {'phone' if phone else 'desk'} {json.dumps(info)}")
+                if name == VIEWS[0][0] and not phone:
+                    order = pg.evaluate("""(() => { const ids = map.getStyle().layers.map(l => l.id + ':' + l.type);
+                      const i = ids.findIndex(x => x.startsWith('streets-3d')); return ids.slice(Math.max(0, i - 3)); })()""")
+                    logs.append("ORDER " + " | ".join(order))
+                    logs.append("TRAMVIS " + json.dumps(pg.evaluate("[map.getLayoutProperty('tram-lines','visibility'), map.getPaintProperty('tram-lines','line-opacity'), map.getPaintProperty('tram-lines','line-width'), map.getLayer('tram-lines') && map.getLayer('tram-lines').minzoom, map.getLayer('tram-lines') && map.getLayer('tram-lines').maxzoom]")))
                 pg.screenshot(path=f"{out}/{'phone' if phone else 'desk'}_{name}.png")
                 ctx.close()
         b.close()
