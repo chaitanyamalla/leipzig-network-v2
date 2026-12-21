@@ -38,7 +38,7 @@ const PAL = {
 };
 // window style ids (shader): 0 house, 1 old block, 2 modern, 3 works (none), 4 glass tower, 5 church,
 // 6 historic/station, 7 monument (stone), 8 shed (none), 9 office (ribbon windows)
-const TYPE_STYLE = {house:0, block:1, modern:2, works:3, tower:4, church:5, tower_spire:5, historic:6, station:6,
+const TYPE_STYLE = {house:0, block:1, modern:2, works:3, tower:4, church:5, tower_spire:5, historic:6, station:10,
                     monument:7, shed:8, office:9};
 const cpick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r*arr.length))];
 
@@ -73,11 +73,19 @@ if (kind > 0.5 && kind < 1.5){
   else if (sid < 6.5){ fh = 5.0; cw = 4.0; wx = 0.30; y0 = 0.18; y1 = 0.84; litP = 0.3; arch = 1.0; }
   else if (sid < 7.5){ has = 0.0; }
   else if (sid < 8.5){ has = 0.0; }
-  else { fh = 3.5; cw = 2.0; wx = 0.02; y0 = 0.34; y1 = 0.82; litP = 0.55; }
+  else if (sid < 9.5){ fh = 3.5; cw = 2.0; wx = 0.02; y0 = 0.34; y1 = 0.82; litP = 0.55; }
+  else { fh = 1000.0; cw = 6.5; wx = 0.24; litP = 0.8; arch = 1.0; }
   vec2 c = vec2(vW.x/cw, (vW.y - 0.6)/fh);
   vec2 f = fract(c), id = floor(c);
   float win;
-  if (sid > 4.5 && sid < 5.5){
+  if (sid > 9.5){
+    // station: one row of tall arched openings at street level, plain stone above
+    float inX = step(wx, f.x)*step(f.x, 1.0 - wx);
+    float r = (0.5 - wx)*cw, cy = 7.0 - r;
+    float dx = (f.x - 0.5)*cw;
+    win = inX*step(1.0, vW.y)*step(vW.y, cy) + step(length(vec2(dx, vW.y - cy)), r)*step(cy, vW.y);
+    win *= step(9.0, vW.z);
+  } else if (sid > 4.5 && sid < 5.5){
     // tall church windows with a round top, from 2.5 m up to 3 m under the eaves
     float top = vW.z - 3.0, bot = 2.5;
     float inX = step(wx, f.x)*step(f.x, 1.0 - wx);
@@ -94,7 +102,7 @@ if (kind > 0.5 && kind < 1.5){
   }
   win *= has;
   diffuseColor.rgb *= 0.86 + 0.14*smoothstep(0.0, 6.0, vW.y);
-  if (sid > 6.5 && sid < 7.5){             // stone blocks
+  if ((sid > 6.5 && sid < 7.5) || sid > 9.5){   // stone blocks (monument; station above the arcade)
     float row = floor(vW.y/0.9);
     float jy = step(0.92, fract(vW.y/0.9)), jx = step(0.95, fract(vW.x/1.8 + 0.5*mod(row, 2.0)));
     diffuseColor.rgb *= 1.0 - 0.12*max(jx, jy);
@@ -180,7 +188,7 @@ function cityContext(){
     if (/Rathaus|Gewandhaus|Oper\b|Opernhaus|Museum|Reichsgericht|Bundesverwaltungsgericht|Augusteum|Paulinum/.test(name)) t = t || "historic";
     if (!t) continue;
     const [x, y] = f.geometry.coordinates;
-    const p = {x, y, t, name};
+    const p = {x, y, t, name, big:/Hauptbahnhof|Leipzig Hbf|Völkerschlachtdenkmal|Bayerischer Bahnhof/.test(name)};
     pois.push(p);
     const k = cell(x, y); let a = pg.get(k); if (!a) pg.set(k, a = []); a.push(p);
   }
@@ -199,15 +207,19 @@ function classify(ctx, ring, cx, cy, area, h){
   // a point of interest inside the outline
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [x, y] of ring){ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  let hit = null, nearChurch = false;
-  for (let gx = Math.floor((x0 - 0.0006)/ctx.G); gx <= Math.floor((x1 + 0.0006)/ctx.G); gx++)
-    for (let gy = Math.floor((y0 - 0.0006)/ctx.G); gy <= Math.floor((y1 + 0.0006)/ctx.G); gy++)
+  let hit = null, nearChurch = false, near = null;
+  const RAD = {station:200, monument:100};          // big landmarks are mapped as several building parts
+  for (let gx = Math.floor((x0 - 0.003)/ctx.G); gx <= Math.floor((x1 + 0.003)/ctx.G); gx++)
+    for (let gy = Math.floor((y0 - 0.002)/ctx.G); gy <= Math.floor((y1 + 0.002)/ctx.G); gy++)
       for (const p of ctx.pg.get(gx + "," + gy) || []){
+        const d = Math.hypot((p.x - cx)*C_KX, (p.y - cy)*C_KY);
         if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && pointInRing(p.x, p.y, ring)) hit = p;
-        else if (p.t === "church" && Math.hypot((p.x - cx)*C_KX, (p.y - cy)*C_KY) < 45) nearChurch = true;
+        else if (p.t === "church" && d < 45) nearChurch = true;
+        else if (p.big && RAD[p.t] && d < RAD[p.t] && (!near || d < near.d)) near = {t:p.t, d};
       }
   if (hit) return hit.t === "church" && area < 260 && h >= 22 ? "tower_spire" : hit.t;
   if (nearChurch && area < 260 && h >= 22) return "tower_spire";
+  if (near && (near.t === "monument" || (area > 400 && h < 40))) return near.t;
   for (const l of ctx.lus)
     if (cx >= l.x0 && cx <= l.x1 && cy >= l.y0 && cy <= l.y1 && pointInRing(cx, cy, l.r)) return l.t;
   return null;
