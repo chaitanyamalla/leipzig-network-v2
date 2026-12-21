@@ -165,7 +165,7 @@ function insetRing(r, d){                              // r counter-clockwise, w
 // no point) by their location; r = metres around them that belong to the landmark (they are mapped in parts).
 const LM = (name, lon, lat, r, type, wall, roof, spire, dome) => ({name, lon, lat, r, type,
   wall:hexRGB(wall), roof:roof && hexRGB(roof), spire:spire && hexRGB(spire), dome});
-const LANDMARKS = [
+const CITY_LANDMARKS = [
   LM(/Völkerschlachtdenkmal|Voelkerschlachtdenkmal/, 12.41325, 51.31226, 95, "monument", "#7d756b", "#6f685f", null),
   LM(/Hauptbahnhof|Leipzig Hbf/, 12.38215, 51.34560, 210, "station", "#ddd0b0", "#b7bdc3", null),
   LM(/Thomaskirche/, 12.37255, 51.33918, 45, "church", "#ebe4d2", "#4f555c", "#5f8d7a"),
@@ -182,8 +182,8 @@ const LANDMARKS = [
   LM(/Bayerischer Bahnhof/, 12.38145, 51.32995, 40, "station", "#d9c8a2", "#8d8f90", null),
 ];
 function landmarkFor(name, x, y){
-  if (name) for (const L of LANDMARKS) if (L.name.test(name)) return L;
-  for (const L of LANDMARKS) if (Math.hypot((L.lon - x)*C_KX, (L.lat - y)*C_KY) < Math.min(L.r, 60)) return L;
+  if (name) for (const L of CITY_LANDMARKS) if (L.name.test(name)) return L;
+  for (const L of CITY_LANDMARKS) if (Math.hypot((L.lon - x)*C_KX, (L.lat - y)*C_KY) < Math.min(L.r, 60)) return L;
   return null;
 }
 
@@ -244,7 +244,7 @@ function classify(ctx, ring, cx, cy, area, h){
         else if (p.t === "church" && d < 45) nearChurch = true;
       }
   // landmarks: every part of them (also where the map has no point for it)
-  for (const L of LANDMARKS){
+  for (const L of CITY_LANDMARKS){
     const d = Math.hypot((L.lon - cx)*C_KX, (L.lat - cy)*C_KY);
     if (d < L.r && (!near || d < near.d)) near = {L, d};
   }
