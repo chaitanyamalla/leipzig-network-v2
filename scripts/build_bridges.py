@@ -446,7 +446,7 @@ def main():
         cx, cy = int(math.floor(x/CG)), int(math.floor(y/CG))
         return any((cx+i, cy+j) in near for i in range(-r, r+1) for j in range(-r, r+1))
     # river channels under the bridges (only waterway lines crossing a bridge)
-    WW_W = {"river": 16.0, "canal": 12.0, "stream": 3.5, "ditch": 2.5, "drain": 2.5}
+    WW_W = {"river": 30.0, "canal": 16.0, "stream": 4.0, "ditch": 2.5, "drain": 2.5}
     bridge_pts = defaultdict(list)
     for it in items:
         if it["b"] == 1:
@@ -469,7 +469,7 @@ def main():
         for i in range(len(Q) - 1):
             a, b = Q[i], Q[i+1]; mx, my = (a[0]+b[0])/2, (a[1]+b[1])/2
             cx, cy = int(mx//CG), int(my//CG)
-            ok = any(math.dist((mx, my), q) < 45 + wd/2 for i2 in (-2, -1, 0, 1, 2) for j2 in (-2, -1, 0, 1, 2) for q in bridge_pts.get((cx+i2, cy+j2), ()))
+            ok = any(math.dist((mx, my), q) < 25 + wd/2 for i2 in (-2, -1, 0, 1, 2) for j2 in (-2, -1, 0, 1, 2) for q in bridge_pts.get((cx+i2, cy+j2), ()))
             if ok:
                 if not run: run.append(a)
                 run.append(b)
