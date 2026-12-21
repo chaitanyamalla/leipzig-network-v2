@@ -510,6 +510,8 @@ function buildChunkStreets(list, G){
     for (let pi = 0; pi < pts.length; pi++){
       const p = pts[pi];
       if (!p[3]) continue;                       // only at real corners and ends, not at the height steps
+      const pa = pts[Math.max(0, pi - 1)], pb = pts[Math.min(pts.length - 1, pi + 1)];
+      if (Math.abs(p[2]) > 0.02 || Math.abs(pa[2]) > 0.02 || Math.abs(pb[2]) > 0.02) continue;   // on bridges/ramps: none
       // tilt the patch with the road's slope (on ramps), so it lies in the road surface
       const a = pts[Math.max(0, pi - 1)], b = pts[Math.min(pts.length - 1, pi + 1)];
       const ddx = b[0] - a[0], ddy = b[1] - a[1], dl = Math.hypot(ddx, ddy) || 1;
