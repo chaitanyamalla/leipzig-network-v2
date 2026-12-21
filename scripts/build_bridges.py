@@ -21,6 +21,17 @@ PATHS = {"footway", "cycleway", "path", "pedestrian", "bridleway", "track"}
 ROAD_W = {"motorway": 12, "trunk": 12, "primary": 12, "secondary": 10, "tertiary": 9, "unclassified": 7,
           "residential": 7, "living_street": 6, "service": 5, "road": 7, "busway": 7}
 KIND_W = {"tram": 3.0, "rail": 4.4, "path": 3.2}
+# road widths as the page's streets layer draws them (OpenMapTiles classes): asphalt + pavements both sides
+OMT = {"motorway": "motorway", "motorway_link": "motorway", "trunk": "trunk", "trunk_link": "trunk",
+       "primary": "primary", "primary_link": "primary", "secondary": "secondary", "secondary_link": "secondary",
+       "tertiary": "tertiary", "tertiary_link": "tertiary", "residential": "minor", "unclassified": "minor",
+       "living_street": "minor", "road": "minor", "service": "service", "busway": "busway"}
+ST_W = {"motorway": 13, "trunk": 12, "primary": 11, "secondary": 9.5, "tertiary": 8, "minor": 6.5, "service": 4.2, "busway": 6.5}
+ST_WALK = {"primary": 2.8, "secondary": 2.6, "tertiary": 2.4, "minor": 2.1}
+def road_width(hw):
+    c = OMT.get(hw or "", "minor")
+    return ST_W[c] + 2*ST_WALK.get(c, 0)
+MAXGRADE = {"tram": 0.08, "rail": 0.04, "road": 0.10, "path": 0.5}     # steepest ramp we accept (path: stairs)
 GRADE = {"tram": 0.06, "rail": 0.03, "road": 0.06, "path": 0.08}
 MAXRAMP = {"tram": 110, "rail": 200, "road": 120, "path": 60}
 WATERWAYS_BIG = {"river", "canal"}
@@ -213,12 +224,7 @@ def main():
         if ch["k"] == "path": best = min(best, 7.5)
         ch["h"] = 0.35 if ch["mode"] == "flush" else round(min(best, 16.0), 1)
         m0 = ch["members"][0]
-        if ch["k"] == "road":
-            w = ROAD_W.get((m0["hw"] or "").replace("_link", ""), 7)
-            try: w = float(str(m0["width"]).split()[0]) if m0["width"] else (float(m0["lanes"])*3.2 + 1.5 if m0["lanes"] else w)
-            except ValueError: pass
-            ch["w"] = max(4.0, min(w, 24.0))
-        else: ch["w"] = KIND_W[ch["k"]]
+        ch["w"] = road_width(m0["hw"]) if ch["k"] == "road" else KIND_W[ch["k"]]
         ch["len"] = L
 
     # ---- ramps / links along the real lines
@@ -236,13 +242,19 @@ def main():
     linked = set()
     USED = set()                      # (way id, segment index) already drawn as ramp / trench
 
-    def walk(ci, end_i):
+    def degree(k, node):
+        d = 0
+        for w, i in adj[(k, node)]:
+            d += 1 if i in (0, len(w["n"]) - 1) else 2
+        return d
+
+    def paths_from(ci, end_i):
+        """the lines leaving a bridge end: [{pts, cum, hit (other bridge), jd (first junction distance)}]"""
         ch = chains[ci]; k = ch["k"]
         start = ch["nodes"][0 if end_i == 0 else -1]
         prev_dir = (math.atan2(ch["xy"][0][1]-ch["xy"][1][1], ch["xy"][0][0]-ch["xy"][1][0]) if end_i == 0 else
                     math.atan2(ch["xy"][-1][1]-ch["xy"][-2][1], ch["xy"][-1][0]-ch["xy"][-2][0]))
-        L1 = min(ch["h"]/GRADE[k], MAXRAMP[k])
-        search = L1 + MAXRAMP[k]
+        search = MAXRAMP[k]*2
         branches = []
         for w, i in adj[(k, start)]:
             if w["bridge"] and set(w["n"]) <= chain_nodes[ci]: continue
@@ -252,12 +264,15 @@ def main():
                 d0 = math.atan2(w["xy"][j][1]-w["xy"][i][1], w["xy"][j][0]-w["xy"][i][0])
                 if abs((d0 - prev_dir + math.pi) % (2*math.pi) - math.pi) > 1.2: continue
                 branches.append((w, i, dirn))
+        junctions = k in ("road", "path")
+        out = []
+        start_j = junctions and degree(k, start) >= 4          # the bridge ends right at a crossing
         for w, i, dirn in branches[:3]:
-            pts = [w["xy"][i]]; segs = []; dist = 0.0; cw, cidx, cd = w, i, dirn; hit = None; visited = {(w["id"], i)}
+            pts = [w["xy"][i]]; segs = []; dist = 0.0; cw, cidx, cd = w, i, dirn; hit = None
+            visited = {(w["id"], i)}; jd = 0.0 if start_j else float("inf")
             while dist < search:
                 j = cidx + cd
                 if not 0 <= j < len(cw["n"]):
-                    # continue on the straightest way at this node
                     node = cw["n"][cidx]
                     if (k, node) in chain_at and chain_at[(k, node)] != ci: hit = chain_at[(k, node)]; break
                     hd = math.atan2(pts[-1][1]-pts[-2][1], pts[-1][0]-pts[-2][0]) if len(pts) > 1 else prev_dir
@@ -274,37 +289,113 @@ def main():
                 node = cw["n"][j]
                 if cw["bridge"] and (k, node) in chain_at and chain_at[(k, node)] != ci:
                     pts.append(cw["xy"][j]); segs.append((cw["id"], min(cidx, j))); hit = chain_at[(k, node)]; break
-                if cw["bridge"]: break                 # ran onto some other bridge piece
+                if cw["bridge"]: break
                 visited.add((cw["id"], j)); segs.append((cw["id"], min(cidx, j)))
                 dist += math.dist(pts[-1], cw["xy"][j]); pts.append(cw["xy"][j]); cidx = j
+                if junctions and jd == float("inf") and degree(k, node) >= 3: jd = dist
                 if (k, node) in chain_at and chain_at[(k, node)] != ci: hit = chain_at[(k, node)]; break
             if len(pts) < 2: continue
             cum = [0.0]
             for a, b in zip(pts, pts[1:]): cum.append(cum[-1] + math.dist(a, b))
-            if hit is not None:
-                ch2 = chains[hit]; L2 = min(ch2["h"]/GRADE[k], MAXRAMP[k])
-                if cum[-1] <= L1 + L2:
-                    key = (min(ci, hit), max(ci, hit))
-                    if key in linked: continue
-                    linked.add(key)
-                    z = [ch["h"] + (ch2["h"] - ch["h"])*c/max(cum[-1], 1e-6) for c in cum]
-                    USED.update(segs)
-                    items.append({"k": k, "b": 0, "w": ch["w"], "xy": pts, "z": z}); continue
-            # plain ramp: cut at L1
-            P, Z = [pts[0]], [ch["h"]]
-            for si, (a, b, c0, c1) in enumerate(zip(pts, pts[1:], cum, cum[1:])):
-                if c1 >= L1:
-                    t = (L1 - c0)/max(c1 - c0, 1e-6)
-                    P.append((a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t)); Z.append(0.0); break
-                P.append(b); Z.append(ch["h"]*(1 - c1/L1)); USED.add(segs[si])
-            else:
-                Z[-1] = 0.0
-            if len(P) >= 2: items.append({"k": k, "b": 0, "w": ch["w"], "xy": P, "z": Z})
+            out.append({"pts": pts, "cum": cum, "hit": hit, "jd": jd, "segs": segs})
+        return out
 
+    def ramp_len(ch, p):
+        """length of the ramp this path allows, or None (no room before a junction / dead end)"""
+        k = ch["k"]; want = min(ch["h"]/GRADE[k], MAXRAMP[k]); least = ch["h"]/MAXGRADE[k]
+        if p["hit"] is not None and chains[p["hit"]]["mode"] == "raised":
+            L2 = min(chains[p["hit"]]["h"]/GRADE[k], MAXRAMP[k])
+            if p["cum"][-1] <= want + L2: return "link"
+        room = min(p["cum"][-1], p["jd"] - 2.0)
+        if room >= want: return want
+        if room >= least: return room
+        return None
+
+    # 1. bridges side by side (both tracks, both carriageways, a tram on a road bridge) decide together
+    parent = list(range(len(chains)))
+    def find(a):
+        while parent[a] != a: parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    def mid_dir(ch):
+        P = ch["xy"]; m = P[len(P)//2]; a, b = P[0], P[-1]
+        L = math.dist(a, b) or 1
+        return m, ((b[0]-a[0])/L, (b[1]-a[1])/L)
+    md = [mid_dir(ch) for ch in chains]
+    near_grid = defaultdict(list)
+    for ci, (m, _) in enumerate(md): near_grid[(int(m[0]//40), int(m[1]//40))].append(ci)
     for ci, ch in enumerate(chains):
-        if ch["k"] == "path" and ch["len"] < 8: continue
-        if ch["mode"] == "flush": continue          # at road level: no ramps
-        walk(ci, 0); walk(ci, 1)
+        (m, d) = md[ci]
+        for gx in (-1, 0, 1):
+            for gy in (-1, 0, 1):
+                for cj in near_grid.get((int(m[0]//40)+gx, int(m[1]//40)+gy), ()):
+                    if cj <= ci: continue
+                    k1, k2 = ch["k"], chains[cj]["k"]
+                    if (k1 == "rail") != (k2 == "rail") or "path" in (k1, k2) and k1 != k2: continue
+                    m2, d2 = md[cj]
+                    if math.dist(m, m2) < 35 and abs(d[0]*d2[0] + d[1]*d2[1]) > 0.9:
+                        parent[find(ci)] = find(cj)
+    groups = defaultdict(list)
+    for ci in range(len(chains)): groups[find(ci)].append(ci)
+    for g in groups.values():
+        if any(chains[c]["mode"] != "raised" for c in g):
+            # one of them is at road level (river, cutting): all of them
+            for c in g:
+                ch = chains[c]
+                if ch["mode"] == "raised": ch["mode"] = "flush"; ch["h"] = 0.35
+            continue
+        hmax = max(chains[c]["h"] for c in g)
+        for c in g: chains[c]["h"] = hmax
+
+    # 2. every raised group needs proper ramps at both ends of each bridge - otherwise it stays at road level
+    #    and what passes below goes down into a trench (typical in the city), or (over water) simply level
+    plans = {}
+    for _ in range(2):
+        for g in groups.values():
+            if chains[g[0]]["mode"] != "raised": continue
+            ok = True
+            for c in g:
+                ch = chains[c]
+                if ch["k"] == "path" and ch["len"] < 8: continue
+                for e in (0, 1):
+                    ps = paths_from(c, e)
+                    lens = [ramp_len(ch, p) for p in ps]
+                    plans[(c, e)] = list(zip(ps, lens))
+                    if not any(l is not None for l in lens): ok = False
+            if not ok:
+                for c in g:
+                    ch = chains[c]
+                    under_lines = [uw for uw, _, _ in ch.get("unders", []) if uw["k"] in ("rail", "tram", "road")]
+                    ch["mode"] = "flush"; ch["h"] = 0.35
+                    if under_lines: ch["cut"] = True
+    for ci, ch in enumerate(chains):
+        items[ci]["z"] = [ch["h"]]*len(ch["xy"])
+    from collections import Counter
+    print("decided", Counter((c["k"], c["mode"], bool(c.get("cut"))) for c in chains))
+
+    # 3. ramps and links
+    for ci, ch in enumerate(chains):
+        if ch["mode"] != "raised": continue
+        k = ch["k"]
+        for e in (0, 1):
+            for p, L in plans.get((ci, e), []):
+                if L is None: continue
+                pts, cum = p["pts"], p["cum"]
+                if L == "link":
+                    hit = p["hit"]; key = (min(ci, hit), max(ci, hit))
+                    if key in linked: continue
+                    linked.add(key); ch2 = chains[hit]
+                    z = [ch["h"] + (ch2["h"] - ch["h"])*c/max(cum[-1], 1e-6) for c in cum]
+                    USED.update(p["segs"])
+                    items.append({"k": k, "b": 0, "w": ch["w"], "xy": pts, "z": z}); continue
+                P, Z = [pts[0]], [ch["h"]]
+                for si, (a, b, c0, c1) in enumerate(zip(pts, pts[1:], cum, cum[1:])):
+                    if c1 >= L:
+                        t = (L - c0)/max(c1 - c0, 1e-6)
+                        P.append((a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t)); Z.append(0.0); break
+                    P.append(b); Z.append(ch["h"]*(1 - c1/L)); USED.add(p["segs"][si])
+                else:
+                    Z[-1] = 0.0
+                if len(P) >= 2: items.append({"k": k, "b": 0, "w": ch["w"], "xy": P, "z": Z})
 
     # ---- trenches: the line below a road-level bridge goes down into a cutting
     def trace(w, i, dirn, maxlen):
@@ -333,7 +424,7 @@ def main():
     for ch in chains:
         if not ch.get("cut"): continue
         for uw, us, (cx, cy, _) in ch["unders"]:
-            if uw["k"] not in DEPTH or not uw["cut"] or (uw["id"], ch["nodes"][0]) in done_cut: continue
+            if uw["k"] not in DEPTH or (uw["id"], ch["nodes"][0]) in done_cut: continue
             done_cut.add((uw["id"], ch["nodes"][0]))
             d = DEPTH[uw["k"]]; flat = ch["w"]/2 + 8; ramp = min(d/GRADE[uw["k"]], MAXRAMP[uw["k"]])
             fwd = trace(uw, us + 1, 1, flat + ramp); back = trace(uw, us, -1, flat + ramp)
@@ -344,40 +435,16 @@ def main():
             for a, b in zip(line, line[1:]): cum.append(cum[-1] + math.dist(a, b))
             c0 = cum[len(back)]
             z = [-d*max(0.0, min(1.0, (flat + ramp - abs(c - c0))/ramp)) for c in cum]
-            w = KIND_W.get(uw["k"], 7.0) if uw["k"] != "road" else ROAD_W.get((uw["hw"] or "").replace("_link", ""), 7)
+            w = KIND_W.get(uw["k"], 7.0) if uw["k"] != "road" else road_width(uw["hw"])
             items.append({"k": uw["k"], "b": 2, "w": w, "xy": line, "z": z})
 
-    # ---- surroundings: nearby roads/tracks at ground level (b=3) and the river channel under bridges (b=4)
+    # ---- the river channel under bridges (b=4)
     CG = 30.0; near = set()
     for it in items:
         for x, y in it["xy"]: near.add((int(math.floor(x/CG)), int(math.floor(y/CG))))
     def is_near(x, y, r=2):
         cx, cy = int(math.floor(x/CG)), int(math.floor(y/CG))
         return any((cx+i, cy+j) in near for i in range(-r, r+1) for j in range(-r, r+1))
-    ctx = 0
-    for w in ways:
-        if w["bridge"] or w["tunnel"]: continue
-        if w["k"] != "road" or w["hw"] in ("track", "service"): continue     # roads only: tracks are drawn by the map
-        run = []
-        def flush():
-            global_ctx = None
-            if len(run) >= 2:
-                if w["k"] == "road":
-                    wd = ROAD_W.get((w["hw"] or "").replace("_link", ""), 7)
-                    try: wd = float(str(w["width"]).split()[0]) if w["width"] else wd
-                    except ValueError: pass
-                else: wd = KIND_W[w["k"]]
-                items.append({"k": w["k"], "b": 3, "w": max(2.5, min(wd, 24.0)), "xy": list(run), "z": [0.0]*len(run)})
-        for i in range(len(w["xy"]) - 1):
-            a, b = w["xy"][i], w["xy"][i+1]
-            mx, my = (a[0]+b[0])/2, (a[1]+b[1])/2
-            ok = (w["id"], i) not in USED and is_near(mx, my, 2 if w["k"] != "path" else 1)
-            if ok:
-                if not run: run.append(a)
-                run.append(b)
-            else:
-                flush(); run = []
-        flush()
     # river channels under the bridges (only waterway lines crossing a bridge)
     WW_W = {"river": 16.0, "canal": 12.0, "stream": 3.5, "ditch": 2.5, "drain": 2.5}
     bridge_pts = defaultdict(list)
