@@ -35,7 +35,7 @@ body.dark #searchPanel li:hover,body.dark #searchPanel li.on{background:#26344a}
 
   const panel = document.createElement("div");
   panel.id = "searchPanel";
-  panel.innerHTML = `<div class="row"><span>🔍</span><input id="searchInput" type="search" autocomplete="off" enterkeyhint="search">
+  panel.innerHTML = `<div class="row"><span>🔍</span><input id="searchInput" type="text" autocomplete="off" enterkeyhint="search" spellcheck="false">
     <button class="x" id="searchClose" aria-label="Close">×</button></div><ul id="searchList"></ul>`;
   document.body.appendChild(panel);
   const input = panel.querySelector("#searchInput"), list = panel.querySelector("#searchList");
@@ -116,7 +116,12 @@ body.dark #searchPanel li:hover,body.dark #searchPanel li.on{background:#26344a}
     timer = setTimeout(async () => {
       const places = await placesFor(q, my);
       if (places === null || my !== seq) return;
-      const all = stops.concat(places);
+      const names = new Set(stops.map(s => s.t1)), seenP = new Set();
+      const all = stops.concat(places.filter(p => {                 // one entry per name (stops first)
+        if (names.has(p.t1) && !p.house) return false;
+        const k = p.t1 + (p.house ? "|" + p.t2 : "");
+        if (seenP.has(k)) return false; seenP.add(k); return true;
+      }));
       render(all, T("Nothing found in Leipzig", "Nichts in Leipzig gefunden"));
     }, 280);
   });
