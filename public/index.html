@@ -856,7 +856,7 @@ const BR_G = 40;                                   // metres per lookup cell
 const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.86,0.87,0.89], path:[0.74,0.70,0.64]};   // roads match the map's light streets
 const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
       BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53],
-      BR_WATER = [0.42,0.62,0.78], BR_BANKWALL = [0.55,0.53,0.49];
+      BR_WATER = [0.50,0.72,0.86], BR_BANKWALL = [0.62,0.60,0.56];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
   BRIDGES.items = d.items; brIndex(); repaint();

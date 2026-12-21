@@ -462,7 +462,7 @@ if (vS.w > 0.5 && vS.w < 2.5){
 // heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
 function streetHeights(ln, kind){
   const ready = typeof BRIDGES !== "undefined" && BRIDGES.O;
-  if (!ready) return ln.map(p => [p[0], p[1], 0]);
+  if (!ready) return ln.map(p => [p[0], p[1], 0, 1]);
   const near = (lon, lat) => { const [x, y] = brXY(lon, lat);
     const cx = Math.floor(x/BR_G), cy = Math.floor(y/BR_G);
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (BRIDGES.grid.has((cx + i) + "," + (cy + j))) return true;
@@ -475,9 +475,9 @@ function streetHeights(ln, kind){
     const n = near(a[0], a[1]) || near(b[0], b[1]) ? Math.max(1, Math.ceil(d/5)) : 1;
     for (let k = 0; k < n; k++){
       const lon = a[0] + (b[0] - a[0])*k/n, lat = a[1] + (b[1] - a[1])*k/n;
-      out.push([lon, lat, n > 1 || near(lon, lat) ? bridgeZ(lon, lat, brg, kind) : 0]);
+      out.push([lon, lat, n > 1 || near(lon, lat) ? bridgeZ(lon, lat, brg, kind) : 0, k === 0 ? 1 : 0]);   // 4th: a real corner
     }
-    if (i + 2 === ln.length) out.push([b[0], b[1], near(b[0], b[1]) ? bridgeZ(b[0], b[1], brg, kind) : 0]);
+    if (i + 2 === ln.length) out.push([b[0], b[1], near(b[0], b[1]) ? bridgeZ(b[0], b[1], brg, kind) : 0, 1]);
   }
   return out;
 }
@@ -485,9 +485,9 @@ const ST_COL = {asphalt:[0.40,0.42,0.45], asphaltMajor:[0.36,0.38,0.41], walk:[0
 function buildChunkStreets(list, G){
   const P = [], C = [], S = [], E = [], lanes = [];
   let total = 0;
-  const toLocal = ([lon, lat, z]) => {
+  const toLocal = ([lon, lat, z, corner]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
-    return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0];
+    return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0, corner ?? 1];
   };
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
@@ -508,6 +508,7 @@ function buildChunkStreets(list, G){
   const joins = (pts, rad, z, col, kindW) => {
     const nseg = rad > 4 ? 12 : 8;
     for (const p of pts){
+      if (!p[3]) continue;                       // only at real corners and ends, not at the height steps
       for (let k = 0; k < nseg; k++){
         const a0 = k/nseg*2*Math.PI, a1 = (k + 1)/nseg*2*Math.PI;
         const zz = p[2] + z;
