@@ -161,6 +161,32 @@ function insetRing(r, d){                              // r counter-clockwise, w
 }
 
 /* ---------------- buildings ---------------- */
+// Leipzig landmarks in their real colours. Found by the name of a point of interest, or (when the map data has
+// no point) by their location; r = metres around them that belong to the landmark (they are mapped in parts).
+const LM = (name, lon, lat, r, type, wall, roof, spire, dome) => ({name, lon, lat, r, type,
+  wall:hexRGB(wall), roof:roof && hexRGB(roof), spire:spire && hexRGB(spire), dome});
+const LANDMARKS = [
+  LM(/Völkerschlachtdenkmal|Voelkerschlachtdenkmal/, 12.41325, 51.31226, 95, "monument", "#7d756b", "#6f685f", null),
+  LM(/Hauptbahnhof|Leipzig Hbf/, 12.38215, 51.34560, 210, "station", "#ddd0b0", "#b7bdc3", null),
+  LM(/Thomaskirche/, 12.37255, 51.33918, 45, "church", "#ebe4d2", "#4f555c", "#5f8d7a"),
+  LM(/Nikolaikirche/, 12.37795, 51.34045, 45, "church", "#ddd6c6", "#565c63", "#5a6067"),
+  LM(/Altes Rathaus/, 12.37525, 51.34055, 45, "historic", "#efe7d3", "#8e4232", "#6e9a86"),
+  LM(/Neues Rathaus/, 12.37125, 51.33545, 85, "historic", "#d2c7ae", "#5d7f70", "#5f8b78"),
+  LM(/Alte Börse/, 12.37545, 51.34130, 25, "historic", "#e6b9a4", "#7a3c30", "#6e9a86"),
+  LM(/Russische Gedächtniskirche|Russisch-Orthodoxe|St\.-Alexi/, 12.38965, 51.32390, 35, "church", "#f3efe6", "#d6a93b", "#d6a93b", "onion"),
+  LM(/Bundesverwaltungsgericht|Reichsgericht/, 12.36780, 51.33275, 70, "historic", "#d8c8a3", "#6a9884", "#6a9884", "dome"),
+  LM(/Oper Leipzig|Opernhaus/, 12.38120, 51.34085, 50, "historic", "#e2d6ba", "#9b9a95", null),
+  LM(/Gewandhaus/, 12.38075, 51.33835, 45, "office", "#d9d3c6", "#a2a19c", null),
+  LM(/Paulinum|Augusteum|Universitätskirche/, 12.37925, 51.33855, 40, "office", "#f0efea", "#d8d8d4", null),
+  LM(/Grassi/, 12.38815, 51.33585, 60, "historic", "#c9a36a", "#5f6a70", null),
+  LM(/Bayerischer Bahnhof/, 12.38145, 51.32995, 40, "station", "#d9c8a2", "#8d8f90", null),
+];
+function landmarkFor(name, x, y){
+  if (name) for (const L of LANDMARKS) if (L.name.test(name)) return L;
+  for (const L of LANDMARKS) if (Math.hypot((L.lon - x)*C_KX, (L.lat - y)*C_KY) < Math.min(L.r, 60)) return L;
+  return null;
+}
+
 // what a building is, from a point of interest inside it or the land use around it
 const POI_TYPE = {place_of_worship:"church", castle:"historic", monument:"monument", museum:"historic", town_hall:"historic",
                   theatre:"historic", library:"historic", attraction:"historic", palace:"historic", railway:"station",
@@ -180,15 +206,17 @@ function cityContext(){
   const pg = new Map();
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"poi"})){
     if (f.geometry.type !== "Point") continue;
-    const pr = f.properties || {}, name = pr["name:de"] || pr.name || "";
+    const pr = f.properties || {}, name = String(pr["name:de"] || pr.name_de || pr.name || "").normalize("NFC");
     let t = POI_TYPE[pr.class];
     if (pr.class === "railway" && pr.subclass !== "station") t = null;
     if (/Völkerschlachtdenkmal/.test(name)) t = "monument";
     if (/Hauptbahnhof|Leipzig Hbf/.test(name)) t = "station";
     if (/Rathaus|Gewandhaus|Oper\b|Opernhaus|Museum|Reichsgericht|Bundesverwaltungsgericht|Augusteum|Paulinum/.test(name)) t = t || "historic";
-    if (!t) continue;
     const [x, y] = f.geometry.coordinates;
-    const p = {x, y, t, name, big:/Hauptbahnhof|Leipzig Hbf|Völkerschlachtdenkmal|Bayerischer Bahnhof/.test(name)};
+    if (!t && !landmarkFor(name, x, y)) continue;
+    const lm = landmarkFor(name, x, y);
+    if (lm) t = lm.type;
+    const p = {x, y, t, name, lm};
     pois.push(p);
     const k = cell(x, y); let a = pg.get(k); if (!a) pg.set(k, a = []); a.push(p);
   }
@@ -208,21 +236,29 @@ function classify(ctx, ring, cx, cy, area, h){
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [x, y] of ring){ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   let hit = null, nearChurch = false, near = null;
-  const RAD = {station:200, monument:100};          // big landmarks are mapped as several building parts
   for (let gx = Math.floor((x0 - 0.003)/ctx.G); gx <= Math.floor((x1 + 0.003)/ctx.G); gx++)
     for (let gy = Math.floor((y0 - 0.002)/ctx.G); gy <= Math.floor((y1 + 0.002)/ctx.G); gy++)
       for (const p of ctx.pg.get(gx + "," + gy) || []){
         const d = Math.hypot((p.x - cx)*C_KX, (p.y - cy)*C_KY);
         if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && pointInRing(p.x, p.y, ring)) hit = p;
         else if (p.t === "church" && d < 45) nearChurch = true;
-        else if (p.big && RAD[p.t] && d < RAD[p.t] && (!near || d < near.d)) near = {t:p.t, d};
       }
-  if (hit) return hit.t === "church" && area < 260 && h >= 22 ? "tower_spire" : hit.t;
-  if (nearChurch && area < 260 && h >= 22) return "tower_spire";
-  if (near && (near.t === "monument" || (area > 400 && h < 40))) return near.t;
+  // landmarks: every part of them (also where the map has no point for it)
+  for (const L of LANDMARKS){
+    const d = Math.hypot((L.lon - cx)*C_KX, (L.lat - cy)*C_KY);
+    if (d < L.r && (!near || d < near.d)) near = {L, d};
+  }
+  if (hit && hit.lm) near = {L:hit.lm, d:0};
+  if (near){
+    const L = near.L, tall = area < 300 && h >= 22;
+    if (L.type === "church" || L.type === "historic") return {t: tall ? "tower_spire" : L.type, lm:L};
+    if (L.type === "monument" || area > 250) return {t:L.type, lm:L};
+  }
+  if (hit) return {t: hit.t === "church" && area < 260 && h >= 22 ? "tower_spire" : hit.t};
+  if (nearChurch && area < 260 && h >= 22) return {t:"tower_spire"};
   for (const l of ctx.lus)
-    if (cx >= l.x0 && cx <= l.x1 && cy >= l.y0 && cy <= l.y1 && pointInRing(cx, cy, l.r)) return l.t;
-  return null;
+    if (cx >= l.x0 && cx <= l.x1 && cy >= l.y0 && cy <= l.y1 && pointInRing(cx, cy, l.r)) return {t:l.t};
+  return {t:null};
 }
 function cityBuildingFeatures(){
   const B = CITYLOOK.b, idx = new Map(), seen = new Set(), ctx = cityContext();
@@ -244,7 +280,8 @@ function cityBuildingFeatures(){
       // rough footprint area in m2, for the type guess
       let ar = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) ar += (ring[j][0] - ring[i][0])*C_KX*(ring[j][1] + ring[i][1])*C_KY;
       ar = Math.abs(ar/2);
-      l.push({poly, h, mh:+(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:classify(ctx, ring, sx, sy, ar, h)});
+      const c = classify(ctx, ring, sx, sy, ar, h);
+      l.push({poly, h, mh:+(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:c.t, lm:c.lm || null});
     }
   }
   B.idx = idx; B.ver++; B.featDirty = false; B.featAt = performance.now();
@@ -281,7 +318,7 @@ function buildChunkBuildings(list, G, near){
     }
     const style = TYPE_STYLE[type] ?? 1;
     const palette = PAL[type === "tower_spire" ? "church" : type] || PAL.block;
-    let wall = b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : cpick(palette, r1);
+    let wall = b.lm ? b.lm.wall : b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : cpick(palette, r1);
     const steep = type === "church" || type === "historic" || type === "tower_spire";
     const hipOK = near && rings.length === 1 && outer.length <= (steep ? 24 : 14) && mh === 0 &&
                   (type === "house" || steep || (type === "block" && h <= 24 && area < 1800 && r2 > 0.35));
@@ -289,13 +326,14 @@ function buildChunkBuildings(list, G, near){
     if (type === "tower_spire" && near && rings.length === 1){
       // a church tower: a tall pointed spire
       let cx = 0, cy = 0; for (const q of outer){ cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
-      rh = clamp(h*0.42, 6, 45); roofTop = [[cx, cy]]; roofCol = cpick(r2 < 0.6 ? PAL.copper : PAL.slate, r1);
+      rh = clamp(h*0.42, 6, 45); roofTop = [[cx, cy]]; roofCol = b.lm?.spire || cpick(r2 < 0.6 ? PAL.copper : PAL.slate, r1);
+      if (b.lm?.dome) rh = Math.min(rh, Math.sqrt(area)*0.9);
     } else if (hipOK){
       const d = clamp(0.72*2*area/per, 1.2, steep ? 9 : type === "house" ? 4.5 : 5.5);
       rh = Math.min((steep ? 1.5 : 0.75)*d, h*(steep ? 0.5 : 0.4));
       roofTop = insetRing(outer, d);
       if (!roofTop) rh = 0;
-      if (steep) roofCol = cpick(type === "church" ? PAL.slate : (r2 < 0.5 ? PAL.roofT : PAL.slate), r1);
+      if (steep) roofCol = b.lm?.roof || cpick(type === "church" ? PAL.slate : (r2 < 0.5 ? PAL.roofT : PAL.slate), r1);
     }
     const eave = h - rh;
     // walls (every ring); x = metres along the wall, y = metres above ground, z = eave height
@@ -315,6 +353,22 @@ function buildChunkBuildings(list, G, near){
       // hip roof (sloped sides up to a smaller top) or a spire (up to one point)
       const roof = roofCol || cpick(PAL.roofT, r2);
       const n = outer.length;
+      if (roofTop.length === 1 && b.lm?.dome){
+        // a dome (or onion dome): rings that shrink towards the top
+        const [cx, cy] = roofTop[0], steps = 7, onion = b.lm.dome === "onion";
+        const prof = k => { const a = k/steps*Math.PI/2;
+          return onion ? [Math.min(1.25, Math.sin(Math.PI*k/steps*0.95 + 0.25)*1.3)*(1 - k/steps)**0.6, k/steps] : [Math.cos(a), Math.sin(a)]; };
+        for (let k = 0; k < steps; k++){
+          const [s0, z0] = prof(k), [s1, z1] = prof(k + 1);
+          for (let i = 0; i < n; i++){
+            const a = outer[i], c = outer[(i+1)%n];
+            const P0 = [cx + (a[0] - cx)*s0, cy + (a[1] - cy)*s0, eave + rh*z0], P1 = [cx + (c[0] - cx)*s0, cy + (c[1] - cy)*s0, eave + rh*z0];
+            const Q0 = [cx + (a[0] - cx)*s1, cy + (a[1] - cy)*s1, eave + rh*z1], Q1 = [cx + (c[0] - cx)*s1, cy + (c[1] - cy)*s1, eave + rh*z1];
+            tri(P0, P1, Q1, roof, [0, 9, 0, 2], [0, 9, 0, 2], [0, 9, 0, 2]);
+            tri(P0, Q1, Q0, roof, [0, 9, 0, 2], [0, 9, 0, 2], [0, 9, 0, 2]);
+          }
+        }
+      } else
       for (let i = 0; i < n; i++){
         const a = outer[i], c = outer[(i+1)%n], ta = roofTop[roofTop.length === 1 ? 0 : i], tc = roofTop[roofTop.length === 1 ? 0 : (i+1)%n];
         const A = [a[0], a[1], eave], Cc = [c[0], c[1], eave], TA = [ta[0], ta[1], h], TC = [tc[0], tc[1], h];
@@ -330,7 +384,7 @@ function buildChunkBuildings(list, G, near){
         tri(q[0], q[1], q[2], roof, [0, 9, 0, 3], [0, 9, 0, 3], [0, 9, 0, 3]);
       }
     } else {
-      const roof = type === "station" ? cpick(PAL.copper, r2) : type === "monument" ? wall : cpick(PAL.roofF, r2);
+      const roof = b.lm?.roof || (type === "station" ? cpick(PAL.copper, r2) : type === "monument" ? wall : cpick(PAL.roofF, r2));
       const holes = rings.slice(1);
       const t = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])),
                                                   holes.map(hr => hr.map(p => new THREE.Vector2(p[0], p[1]))));

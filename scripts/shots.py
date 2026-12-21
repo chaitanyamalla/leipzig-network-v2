@@ -45,6 +45,17 @@ try:
                     logs.append("ORDER " + " | ".join(order))
                     logs.append("TRAMVIS " + json.dumps(pg.evaluate("[map.getLayoutProperty('tram-lines','visibility'), map.getPaintProperty('tram-lines','line-opacity'), map.getPaintProperty('tram-lines','line-width'), map.getLayer('tram-lines') && map.getLayer('tram-lines').minzoom, map.getLayer('tram-lines') && map.getLayer('tram-lines').maxzoom]")))
                 pg.screenshot(path=f"{out}/{'phone' if phone else 'desk'}_{name}.png")
+                if phone and name == "suedvorstadt":
+                    pg.click("#searchBtn"); pg.wait_for_timeout(400)
+                    pg.fill("#searchInput", "Karl-Liebknecht-Straße 50"); pg.wait_for_timeout(3500)
+                    logs.append("SEARCH " + pg.evaluate("[...document.querySelectorAll('#searchList li .t1, #searchList .msg')].map(e => e.textContent).join(' | ')"))
+                    pg.screenshot(path=f"{out}/phone_search.png")
+                    pg.keyboard.press("Enter"); pg.wait_for_timeout(6000)
+                    logs.append("AFTER " + json.dumps(pg.evaluate("[map.getCenter().lng, map.getCenter().lat, map.getZoom()]")))
+                    pg.screenshot(path=f"{out}/phone_search_done.png")
+                    pg.click("#searchBtn"); pg.wait_for_timeout(400)
+                    pg.fill("#searchInput", "Augustus"); pg.wait_for_timeout(3500)
+                    logs.append("SEARCH2 " + pg.evaluate("[...document.querySelectorAll('#searchList li .t1')].map(e => e.textContent).join(' | ')"))
                 ctx.close()
         b.close()
 finally:
