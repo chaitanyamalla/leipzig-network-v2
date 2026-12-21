@@ -3128,6 +3128,7 @@ const GROUND_LAYERS = ["city-boundary","tunnel-line","sbahn-tunnel-tracks","sbah
 function sinkUnderBuildings(){
   const under = map.getLayer(buildLayer) ? buildLayer : (map.getLayer("vehicles-3d") ? "vehicles-3d" : undefined);
   for (const id of GROUND_LAYERS) if (map.getLayer(id)) map.moveLayer(id, under);
+  if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
 const OUR_LAYERS = new Set(["city-wall","outside-city","water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",

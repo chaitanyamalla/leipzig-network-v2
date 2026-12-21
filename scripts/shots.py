@@ -8,11 +8,11 @@ srv = subprocess.Popen([sys.executable, "-m", "http.server", "8099", "-d", "publ
 time.sleep(1.5)
 VIEWS = [  # name, lon, lat, zoom, pitch, bearing, light, city on
   ("innenstadt", 12.3755, 51.3395, 16.6, 60, -25, "day", True),
-  ("innenstadt_plain", 12.3755, 51.3395, 16.6, 60, -25, "day", False),
-  ("suedvorstadt", 12.3742, 51.3215, 17.0, 55, 20, "day", True),
-  ("plagwitz", 12.3380, 51.3290, 16.8, 58, -40, "day", True),
-  ("night", 12.3790, 51.3420, 16.4, 60, 10, "night", True),
-  ("wide", 12.3740, 51.3380, 15.2, 50, 0, "day", True),
+  ("thomaskirche", 12.3727, 51.3390, 17.6, 58, 30, "day", True),
+  ("hbf", 12.3815, 51.3448, 16.9, 55, -10, "day", True),
+  ("voelki", 12.4132, 51.3118, 17.0, 52, 0, "day", True),
+  ("suedvorstadt", 12.3742, 51.3215, 17.4, 55, 20, "day", True),
+  ("night", 12.3790, 51.3420, 16.6, 60, 10, "night", True),
 ]
 logs = []
 try:
@@ -20,7 +20,7 @@ try:
         b = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         for phone in (True, False):
             for name, lon, lat, z, pitch, brg, light, city in VIEWS:
-                if phone and name in ("innenstadt_plain", "wide"): continue
+                if phone and name not in ("suedvorstadt", "thomaskirche", "innenstadt"): continue
                 ctx = b.new_context(viewport={"width":390, "height":780} if phone else {"width":1280, "height":800},
                                     device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
                 pg = ctx.new_page()
