@@ -1034,7 +1034,7 @@ function placeBridges(L, o, m0, castShadows){
   if (!BRIDGES.built){ if (BRIDGES.items && BRIDGES.O) buildBridgeMesh(L); else return; }
   const on = state.opts.buildings3d !== false && map.getZoom() >= 13;
   const O = BRIDGES.O, k = O.m/m0;
-  L.bridge.visible = on;
+  L.bridge.visible = on && !window.BR_HIDE;          // BR_HIDE: debugging aid
   L.bridge.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
   L.bridgeShadow.visible = on && castShadows;
   placeLines3D(L, o, m0, on);
