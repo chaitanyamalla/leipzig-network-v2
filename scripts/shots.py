@@ -7,8 +7,12 @@ out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 srv = subprocess.Popen([sys.executable, "-m", "http.server", "8099", "-d", "public"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(1.5)
 VIEWS = [  # name, lon, lat, zoom, pitch, bearing, light, city on
-  ("cres_a", 12.38560, 51.32040, 18.6, 45, 40, "day", True),
-  ("cres_b", 12.38560, 51.32040, 18.6, 45, 40, "day", True),
+  ("br_road", 12.38590, 51.32075, 17.4, 58, 40, "day", True),
+  ("br_hbfeast", 12.38650, 51.35290, 17.6, 58, -30, "day", True),
+  ("br_railtrench", 12.39310, 51.35030, 17.6, 58, 20, "day", True),
+  ("br_tram", 12.41790, 51.34710, 17.8, 58, 60, "day", True),
+  ("br_clara", 12.35600, 51.33050, 17.6, 58, 0, "day", True),
+  ("br_sportforum", 12.34890, 51.33940, 17.6, 58, -20, "day", True),
 ]
 logs = []
 try:
@@ -16,7 +20,7 @@ try:
         b = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
         for phone in (True, False):
             for name, lon, lat, z, pitch, brg, light, city in VIEWS:
-                if phone: continue
+                if phone and name not in ("br_road", "br_railtrench"): continue
                 ctx = b.new_context(viewport={"width":390, "height":780} if phone else {"width":1280, "height":800},
                                     device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
                 pg = ctx.new_page()
