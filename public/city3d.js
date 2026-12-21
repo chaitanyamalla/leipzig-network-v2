@@ -507,12 +507,17 @@ function buildChunkStreets(list, G){
   // a round patch at every bend and at both ends: no gaps at corners, junctions close up
   const joins = (pts, rad, z, col, kindW) => {
     const nseg = rad > 4 ? 12 : 8;
-    for (const p of pts){
+    for (let pi = 0; pi < pts.length; pi++){
+      const p = pts[pi];
       if (!p[3]) continue;                       // only at real corners and ends, not at the height steps
+      // tilt the patch with the road's slope (on ramps), so it lies in the road surface
+      const a = pts[Math.max(0, pi - 1)], b = pts[Math.min(pts.length - 1, pi + 1)];
+      const ddx = b[0] - a[0], ddy = b[1] - a[1], dl = Math.hypot(ddx, ddy) || 1;
+      const gx = (b[2] - a[2])/dl*ddx/dl, gy = (b[2] - a[2])/dl*ddy/dl;
       for (let k = 0; k < nseg; k++){
         const a0 = k/nseg*2*Math.PI, a1 = (k + 1)/nseg*2*Math.PI;
-        const zz = p[2] + z;
-        const v = [[p[0], p[1], zz], [p[0] + Math.cos(a0)*rad, p[1] + Math.sin(a0)*rad, zz], [p[0] + Math.cos(a1)*rad, p[1] + Math.sin(a1)*rad, zz]];
+        const zz = p[2] + z, c0 = Math.cos(a0)*rad, s0 = Math.sin(a0)*rad, c1 = Math.cos(a1)*rad, s1 = Math.sin(a1)*rad;
+        const v = [[p[0], p[1], zz], [p[0] + c0, p[1] + s0, zz + gx*c0 + gy*s0], [p[0] + c1, p[1] + s1, zz + gx*c1 + gy*s1]];
         for (const q of v){ P.push(...q); C.push(...col); S.push(0, 0, rad, kindW); E.push(0); }
       }
     }
