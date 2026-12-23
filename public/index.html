@@ -1211,6 +1211,9 @@ const vehicleLayer = {
     this.map = map;
   },
   render(gl, matrix){
+    try { this.renderSafe(gl, matrix); } catch (e){ console.warn("3d layer", e); }
+  },
+  renderSafe(gl, matrix){
     const now = performance.now();
     const dtR = this.lastNow ? Math.min(0.25, (now - this.lastNow)/1000) : 0;
     this.lastNow = now;
@@ -3185,11 +3188,20 @@ function berlinNow(){
   return {date:`${p.year}-${p.month}-${p.day}`, t, midnightMs: Date.now() - t*1000};
 }
 function addDays(iso, n){ const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+async function fetchWithTimeout(url, ms, opts = {}){
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, {...opts, signal:ac.signal}); } finally { clearTimeout(t); }
+}
 async function fetchDay(date){
-  try {
-    const r = await fetch(DAYS_BASE + date + ".json", {cache:"no-cache"});
-    if (r.ok) return await r.json();
-  } catch (e) {}
+  // a stuck download must not leave the page waiting forever: time limit, then try again
+  for (let attempt = 0; attempt < 3; attempt++){
+    try {
+      const r = await fetchWithTimeout(DAYS_BASE + date + ".json" + (attempt ? "?r=" + Date.now() : ""), 20000, {cache:"no-cache"});
+      if (r.ok) return await r.json();
+      if (r.status === 404) return null;
+    } catch (e) {}
+    await new Promise(res => setTimeout(res, 1000*(attempt + 1)));
+  }
   return null;
 }
 // live = the replay is locked to the wall clock (1x, today's file)
@@ -3257,12 +3269,28 @@ async function rollOver(){            // 24:00 reached: next day starts
   state.playing = wasPlaying; rolling = false;
   $("slider").value = Math.floor(state.t); drawHistogram(); repaint();
 }
+setTimeout(() => {
+  const el = $("loading");
+  if (!el || el.querySelector(".retry")) return;
+  const b = document.createElement("button");
+  b.className = "retry"; b.textContent = LANG === "de" ? "Dauert zu lange – neu laden" : "Taking too long – reload";
+  b.style.cssText = "margin-top:14px;padding:10px 16px;border-radius:12px;border:0;background:#1f6feb;color:#fff;font-size:15px;cursor:pointer";
+  b.onclick = () => location.reload();
+  el.appendChild(b);
+}, 25000);
 map.on("load", async () => {
   addMapLayers();
   await loadOverrides();
   await loadDay(berlinNow().date, true);
   $("loading").remove();
   goLive();
+  // back after an automatic reload (graphics were lost): same replay time and speed
+  const v = window.__lnrResume;
+  if (v && typeof v.t === "number" && Math.abs(v.t - state.t) > 5){
+    stopLive(); state.t = v.t; state.speed = v.speed || 1; $("speed").value = String(state.speed);
+    state.playing = !!v.playing; $("play").textContent = state.playing ? "❚❚" : "▶";
+    $("slider").value = Math.floor(state.t); repaint();
+  }
   requestAnimationFrame(tick);
   // the line editor: /admin (or ?admin)
   if (/[?&]admin\b/.test(location.search) || location.hash === "#admin"){
@@ -3407,7 +3435,7 @@ function secPts(trip, j){
 function clearPathCaches(){ for (const t of state.data?.trips || []) t._segs = null; }
 async function loadOverrides(){
   try {
-    const r = await fetch("overrides.json", {cache:"no-cache"}); if (!r.ok) return;
+    const r = await fetchWithTimeout("overrides.json", 8000, {cache:"no-cache"}); if (!r.ok) return;
     const j = await r.json(); OVR.base = j;
     for (const [k, v] of Object.entries(j.sections || {})) if (v?.pts?.length >= 2) OVR.sections.set(k, v);
     clearPathCaches();
@@ -4214,7 +4242,46 @@ function colorOf(trip){
 
 let followFrom = 0, lastAtm = 0, atmDirty = true;
 let lastTs = null, lastFollow = 0, lastRiver = 0, lastVehRender = 0;
+let tickAt = 0;
 function tick(ts){
+  requestAnimationFrame(tick);              // the next frame first: an error below must not stop the replay
+  tickAt = performance.now();
+  try { tickBody(ts); } catch (e){ console.warn("tick", e); }
+}
+// watchdog: if the frame loop ever stops while the page is visible, start it again
+setInterval(() => {
+  if (document.visibilityState === "visible" && tickAt && performance.now() - tickAt > 3000){ tickAt = performance.now(); requestAnimationFrame(tick); }
+}, 2000);
+// When the phone takes the graphics away (low memory, tab long in the background), the map cannot draw
+// any more: reload the page and come back to the same place, zoom, tilt and time.
+(function(){
+  try {
+    const v = JSON.parse(sessionStorage.getItem("lnr-view") || "null");
+    sessionStorage.removeItem("lnr-view");
+    if (v && Date.now() - v.at < 120000){
+      map.once("load", () => { map.jumpTo({center:v.c, zoom:v.z, pitch:v.p, bearing:v.b}); });
+      window.__lnrResume = v;
+    }
+  } catch (e) {}
+  let reloading = false;
+  const reload = () => {
+    if (reloading) return; reloading = true;
+    try {
+      const c = map.getCenter();
+      sessionStorage.setItem("lnr-view", JSON.stringify({c:[c.lng, c.lat], z:map.getZoom(), p:map.getPitch(),
+        b:map.getBearing(), t:state.t, playing:state.playing, speed:state.speed, at:Date.now()}));
+    } catch (e) {}
+    location.reload();
+  };
+  map.getCanvas().addEventListener("webglcontextlost", e => {
+    e.preventDefault();
+    // give the browser a moment to hand it back; if the tab is hidden, wait until it is shown
+    const go = () => setTimeout(reload, 600);
+    if (document.visibilityState === "visible") go();
+    else document.addEventListener("visibilitychange", function f(){ if (document.visibilityState === "visible"){ document.removeEventListener("visibilitychange", f); go(); } });
+  }, false);
+})();
+function tickBody(ts){
   if (lastTs === null) lastTs = ts;
   const dt = Math.min(0.1, (ts-lastTs)/1000); lastTs = ts;
   if (state.playing){
@@ -4250,7 +4317,7 @@ function tick(ts){
   }
   drawWeather(ts, dt);
   exStep(dt);
-  requestAnimationFrame(tick);
+
 }
 
 function renderVehicles(ts, dt){

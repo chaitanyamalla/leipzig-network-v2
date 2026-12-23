@@ -626,6 +626,9 @@ const cityBuildingsLayer = {
     this.renderer.autoClear = false;
   },
   render(gl, matrix){
+    try { this.renderSafe(gl, matrix); } catch (e){ console.warn(this.id, e); }
+  },
+  renderSafe(gl, matrix){
     if (!state.opts.buildings3d) return;
     applyAtmosphereToScene(this);
     this.amb.intensity *= 0.86; this.sun.intensity *= 1.05;      // a little more contrast between the walls
@@ -736,6 +739,9 @@ const cityStreetsLayer = {
     this.ax = new THREE.Vector3(0, 0, 1);
   },
   render(gl, matrix){
+    try { this.renderSafe(gl, matrix); } catch (e){ console.warn(this.id, e); }
+  },
+  renderSafe(gl, matrix){
     const z = map.getZoom();
     applyAtmosphereToScene(this);
     this.mat.userData.u.uNight.value = atm.night;
