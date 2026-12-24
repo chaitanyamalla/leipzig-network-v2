@@ -42,11 +42,15 @@ timetable's stops, and water below street level with ripples and sky reflection.
 fronts are generated (the map data has only outlines and heights); landmarks have their own colours.
 `?city=0` shows the plain map look, `?ui=classic` the old panels.
 
-**Bridges, cuttings and the City Tunnel:** `scripts/refine_bridges.py` runs after `build_bridges.py` and must be given
-that script's own output, not an already refined file. It gives every tram and S-Bahn track one smooth height, merges
-neighbouring trenches into one cutting and street bridges over it into one slab; road underpasses get the same treatment. Vehicles, the ride view and the drawn
-tracks share these heights (`bridgeZ`, `tripZ`). The tunnel tube, its stations and the S-Bahn platforms are modelled
-along the real tracks and simplified.
+**Bridges, cuttings, embankments and the City Tunnel:** `public/bridges.json` is built in two steps from measured heights.
+`scripts/build_heights.py` takes the state's laser-scanned terrain (DGM1, ground without bridges, and DOM1, surface with
+bridges; GeoSN, dl-de/by-2-0) and the Overture Maps transportation segments (ODbL) and works out how far every track, street and
+path lies above or below the streets around it. `scripts/build_structures.py heights.json scripts/water.json
+public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls and tunnel mouths.
+Streets themselves stay at height 0, because the city on the page is flat. The two north ramps of the City Tunnel are corrected by hand
+(see the script), because the terrain model has filled one of them in. Vehicles, the ride view and the drawn tracks
+share these heights (`bridgeZ`, `tripZ`, `groundZ`). The weekly job "Build 3D bridges (OSM)" only refreshes `scripts/water.json`.
+The tunnel tube, its stations and the S-Bahn platforms are modelled along the real tracks and simplified.
 
 **Trees:** `public/trees.json` holds the 57,000 trees mapped in OpenStreetMap inside the city, built by
 `scripts/build_trees.py` from the Overture Maps "land" data (ODbL). Woods, and parks without mapped trees, are

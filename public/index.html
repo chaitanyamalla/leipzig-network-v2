@@ -622,7 +622,7 @@ function aboutHTML(o){
   <div class="maker"><b>Gemacht von Malla</b><br>Ideen, Feedback oder Zusammenarbeit:<br>${mail}</div>
   <h3>Quellen &amp; Dank</h3>
   <p class="credits">Fahrplan: DELFI e.V. über gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland.
-    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL). Kartenkacheln: OpenFreeMap, OpenMapTiles.
+    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen von Gleisen und Brücken: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
     Gebaut mit MapLibre GL und three.js. Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
   return `
   <h2>Leipzig Network Replay</h2>
@@ -655,7 +655,7 @@ function aboutHTML(o){
   <div class="maker"><b>Made by Malla</b><br>Ideas, feedback or collaboration:<br>${mail}</div>
   <h3>Credits</h3>
   <p class="credits">Timetable: DELFI e.V. via gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland.
-    Map data: © OpenStreetMap contributors (ODbL). Map tiles: OpenFreeMap, OpenMapTiles.
+    Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights of tracks and bridges: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
     Built with MapLibre GL and three.js. Operator names only identify the lines. Vehicle models are simplified.</p>`;
 }
 function renderDataTexts(){
@@ -955,31 +955,41 @@ const LAYOUT = {
   2: {cars:[["sbEnd", 21.4, false], ["sbMid", 0, false], ["sbEnd", -21.4, true]], joints:[10.08, -10.08], half:8.0, nose:32.85,
       extras:[["sbPant", 0], ["sbGear", 14.5], ["sbGear", -14.5]]},
 };
-/* ---------- 3D bridges (from OpenStreetMap, public/bridges.json) ----------
+/* ---------- 3D bridges, cuttings and embankments (public/bridges.json: OpenStreetMap network, measured heights by GeoSN) ----------
    Decks with railings and piers, ramps as embankments along the real tracks/roads.
    Trams, S-Bahn trains and buses are lifted onto them (and tilt on the ramps). */
 const BRIDGES = {items:null, grid:new Map(), O:null, built:false};
 const BR_G = 40;                                   // metres per lookup cell
 const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.86,0.87,0.89], path:[0.74,0.70,0.64]};   // roads match the map's light streets
-const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
-      BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53],
+const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0.59,0.60], BR_BANK = [0.52,0.64,0.44],
+      BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.52,0.48,0.43], BR_WALL = [0.74,0.70,0.63],
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
-  BRIDGES.items = d.items; brIndex(); repaint();
+  brDecode(d.items); BRIDGES.items = d.items; brIndex(); repaint();
 }).catch(() => {});
 function brXY(lon, lat){                           // local metres around the bridges' origin (x east, y north)
   const O = BRIDGES.O, mx = (lon + 180)/360, s = Math.sin(lat*Math.PI/180);
   const my = 0.5 - 0.25*Math.log((1 + s)/(1 - s))/Math.PI;
   return [(mx - O.x)/O.m, -(my - O.y)/O.m];
 }
+// the file holds points as differences, in 1e-6 degrees and 2 cm (scripts/build_structures.py)
+function brDecode(items){
+  const pts = q => { const o = []; let a = 0, b = 0, c = 0; for (let i = 0; i < q.length; i += 3){ a += q[i]; b += q[i+1]; c += q[i+2]; o.push([a/1e6, b/1e6, c/50]); } return o; };
+  for (const it of items){
+    if (it.q){ it.p = pts(it.q); it.q = null; }
+    if (it.e) it.e = it.e.map(pts);
+    if (it.t){ let p = 0; for (let i = 0; i < it.t.length; i += 3){ p += it.t[i]; it.t[i] = p; it.t[i+1] += p; it.t[i+2] += p; } }
+  }
+}
 function brIndex(){
   const c = maplibregl.MercatorCoordinate.fromLngLat([12.37, 51.34], 0);
   BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
+    if (it.b === 11){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
     it.xy = it.p.map(p => brXY(p[0], p[1]));
     if (it.b >= 3 && it.b !== 8) continue;         // rivers stay low
-    const pad = it.k === "road" ? it.w/2 + 2 : 3;
+    const pad = it.k === "road" ? it.w/2 + 2 : 4;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
@@ -993,38 +1003,67 @@ function brIndex(){
   }
 }
 // height (m) of the deck/ramp under a vehicle of this kind at lon/lat heading brg; 0 on the ground
-function bridgeZ(lon, lat, brgDeg, kind){
+function bridgeZ(lon, lat, brgDeg, kind, all){             // all: a list that takes every track in reach as [distance, height]
   if (!BRIDGES.O) return 0;
   const [x, y] = brXY(lon, lat), a = BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G));
   if (!a) return 0;
   const hx = Math.sin(brgDeg*Math.PI/180), hy = Math.cos(brgDeg*Math.PI/180);
-  let best = Infinity, z = 0, prof = false;
-  for (const s of a){
-    if (s.k !== kind || prof && !s.prof) continue;
-    const road = s.prof && kind === "road"; if (Math.abs(s.dx*hx + s.dy*hy) < (road ? 0.93 : 0.8)) continue;          // crossing underneath, not riding on it
-    const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
-    const d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y);
-    const tol = road ? 2.6 : kind === "road" ? s.w/2 + 1 : s.prof ? (kind === "rail" ? 3.6 : 3.4) : 2.4;
-    if (s.prof){ if (d < tol && (!prof || d < best)){ prof = true; best = d; z = s.az + (s.bz - s.az)*t/s.len; } continue; }   // the track's own height: the nearest one
-    if (d < tol){ const zz = s.az + (s.bz - s.az)*t/s.len; if (Math.abs(zz) > Math.abs(z)) z = zz; best = Math.min(best, d); }   // overlapping pieces: the higher/deeper one
+  let best = Infinity, z = 0; if (all) all.length = 0;
+  const tol = kind === "rail" ? 3.6 : kind === "tram" ? 3.4 : kind === "path" ? 2.4 : 6;
+  for (const s of a){                                          // the nearest line of this kind that runs this way
+    if (s.k !== kind || !s.prof || Math.abs(s.dx*hx + s.dy*hy) < (kind === "road" ? 0.88 : 0.8)) continue;       // crossing underneath, not riding on it
+    const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy)), d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y);
+    if (all && d < tol){ const h = s.az + (s.bz - s.az)*t/s.len, e = all.find(q => Math.abs(q[1] - h) < 0.12); if (!e) all.push([d, h]); else if (d < e[0]){ e[0] = d; e[1] = h; } }
+    if (d < tol && d < best){ best = d; z = s.az + (s.bz - s.az)*t/s.len; }
   }
+  if (kind === "tram" && best === Infinity)                   // a tram track without a height of its own lies in the raised street around it
+    for (const s of a) if (s.k === "road" && s.prof && Math.abs(s.dx*hx + s.dy*hy) > 0.88){
+      const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy)), d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y), h = s.az + (s.bz - s.az)*t/s.len;
+      if (h > 0.2 && d < 5 && d < best){ best = d; z = h; if (all) all[0] = [d, h]; }
+    }
   return z;
 }
 // is this point over a cutting (an opening in the ground)?
-function inOpening(lon, lat, pad = 0){ return inTris(9, lon, lat, pad); }
-const onSlab = (lon, lat) => inTris(7, lon, lat, 0);           // on the street-level slab over a cutting?
+const inOpening = (lon, lat, pad = 0) => { const g = d => { const z = groundZ(lon + d[0]/C_KX, lat + d[1]/C_KY); return z !== null && z < -0.02; };
+  return g([0, 0]) || pad > 0 && [[pad, 0], [-pad, 0], [0, pad], [0, -pad]].some(g); };
+const onSlab = (lon, lat) => triZ(7, lon, lat) !== null;       // on the street-level slab over a cutting?
+// height of the shaped ground (floor of a cutting, slope, embankment) here; null: plain street level
+const groundZ = (lon, lat) => triZ(11, lon, lat);
+function triZ(b, lon, lat, all){                     // all: a list that takes every level found here (tracks can lie above each other)
+  if (!BRIDGES.O) return null;
+  const T3 = BRIDGES.tris || (BRIDGES.tris = {}), S = 24;
+  if (!T3[b]){                                    // plain number arrays (there are some 300,000 triangles): v = corners, head/next/tri = the triangles of each 24 m square
+    let n = 0; for (const it of BRIDGES.items) if (it.b === b) n += it.t.length/3;
+    const v = new Float32Array(n*9), head = new Map(); let next = new Int32Array(n*2 + 64), tri = new Int32Array(n*2 + 64), m = 0, t = 0;
+    for (const it of BRIDGES.items) if (it.b === b) for (let i = 0; i < it.t.length; i += 3, t++){
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let k = 0; k < 3; k++){ const q = it.t[i+k], X = it.xy[q][0], Y = it.xy[q][1]; v[t*9+k*3] = X; v[t*9+k*3+1] = Y; v[t*9+k*3+2] = it.p[q][2]; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); }
+      for (let a = Math.floor(x0/S); a <= Math.floor(x1/S); a++) for (let c = Math.floor(y0/S); c <= Math.floor(y1/S); c++){
+        if (m === tri.length){ const g = q => { const o = new Int32Array(q.length*2); o.set(q); return o; }; next = g(next); tri = g(tri); }
+        const k = a*1e5 + c; tri[m] = t; next[m] = head.get(k) ?? -1; head.set(k, m++);
+      }
+    }
+    T3[b] = {v, head, next, tri};
+  }
+  const [x, y] = brXY(lon, lat), {v:V, head, next, tri} = T3[b];
+  for (let m = head.get(Math.floor(x/S)*1e5 + Math.floor(y/S)) ?? -1; m >= 0; m = next[m]){
+    const o = tri[m]*9, ax = V[o] - V[o+6], ay = V[o+1] - V[o+7], bx = V[o+3] - V[o+6], by = V[o+4] - V[o+7], px = x - V[o+6], py = y - V[o+7];
+    const d = by*ax - bx*ay; if (Math.abs(d) < 1e-6) continue;
+    const u = (by*px - bx*py)/d, w = (ax*py - ay*px)/d, c = 1 - u - w;
+    if (u >= -1e-3 && w >= -1e-3 && c >= -1e-3){ const z = u*V[o+2] + w*V[o+5] + c*V[o+8]; if (!all) return z; if (!all.some(q => Math.abs(q - z) < 0.05)) all.push(z); }
+  }
+  return null;
+}
 // the level a person or car stands on: street, bridge, or the floor of a cutting. was: the height a moment ago (null: just arrived)
 function exGround(lon, lat, hdg, was){
   if (!BRIDGES.O) return 0;
-  if (!inOpening(lon, lat)) return Math.max(0, bridgeZ(lon, lat, hdg, "road"));
-  const [x, y] = brXY(lon, lat); let low = null, best = 9, top = onSlab(lon, lat) ? 0.04 : null;
+  const [x, y] = brXY(lon, lat), L = []; triZ(11, lon, lat, L); if (!L.length) L.push(0); if (onSlab(lon, lat)) L.push(0.04);
   for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){
-    if (!s.prof && s.it.b > 1) continue;
-    const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy)), d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y), z = s.az + (s.bz - s.az)*t/s.len;
-    if (s.prof){ if (d < best){ best = d; low = z; } } else if (d < s.w/2 + 0.3 && (top === null || z > top)) top = z;
+    if (s.prof || s.it.b !== 1) continue;
+    const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t < -0.6 || t > s.len + 0.6 || Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) > s.w/2 + 0.3) continue;
+    L.push(s.az + (s.bz - s.az)*Math.max(0, Math.min(1, t/s.len)));
   }
-  if (low === null || top === null) return low ?? top ?? 0;
-  return was === null || was === undefined || Math.abs(was - top) <= Math.abs(was - low) ? top : low;
+  return was === null || was === undefined ? Math.max(...L) : L.reduce((a, b) => Math.abs(b - was) < Math.abs(a - was) ? b : a);
 }
 function exZ(){
   const k = EX.lon + "," + EX.lat; if (EX.zk === k && EX.z !== undefined) return EX.z;
@@ -1033,22 +1072,10 @@ function exZ(){
 }
 // the walls and railings of a cutting: you get in only over its ramp
 function exLedge(lon, lat, ahead){
-  if (!inOpening(lon, lat) && !inOpening(EX.lon, EX.lat)) return false;
+  if (groundZ(lon, lat) === null && groundZ(EX.lon, EX.lat) === null && Math.abs(exZ()) < 0.5) return false;
   const z = exZ(), off = (lo, la) => Math.abs(exGround(lo, la, EX.heading, z) - z); if (off(lon, lat) > 0.9) return true;
   if (!ahead) return false;
   const h = EX.heading*Math.PI/180, a = Math.sign(EX.speed || 1)*ahead, dx = Math.sin(h)*a/C_KX, dy = Math.cos(h)*a/C_KY; return off(lon + dx, lat + dy) > 0.9 && off(EX.lon + dx, EX.lat + dy) <= 0.9;
-}
-function inTris(b, lon, lat, pad){
-  if (!BRIDGES.O) return false;
-  const T3 = BRIDGES.tris || (BRIDGES.tris = {});
-  if (!T3[b]){
-    const M = T3[b] = new Map();
-    for (const it of BRIDGES.items) if (it.b === b){ const v = it.v.map(q => brXY(q[0], q[1]));
-      for (let i = 0; i < it.t.length; i += 3){ const T = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]], X = T.map(q => q[0]), Y = T.map(q => q[1]);
-        for (let a = Math.floor(Math.min(...X)/BR_G); a <= Math.floor(Math.max(...X)/BR_G); a++) for (let b = Math.floor(Math.min(...Y)/BR_G); b <= Math.floor(Math.max(...Y)/BR_G); b++){ const k = a + "," + b; if (!M.has(k)) M.set(k, []); M.get(k).push(T); } } }
-  }
-  const [x0, y0] = brXY(lon, lat), hit = (x, y) => (T3[b].get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(([a, b, c]) => { const s = (p, q) => (q[0] - p[0])*(y - p[1]) - (q[1] - p[1])*(x - p[0]), u = s(a, b), v = s(b, c), w = s(c, a); return u >= 0 && v >= 0 && w >= 0 || u <= 0 && v <= 0 && w <= 0; });
-  return hit(x0, y0) || pad > 0 && (hit(x0 + pad, y0) || hit(x0 - pad, y0) || hit(x0, y0 + pad) || hit(x0, y0 - pad));
 }
 // is there another deck at this point and height? (then no railing goes across it)
 function deckBeside(x, y, z, it){
@@ -1059,7 +1086,7 @@ function deckBeside(x, y, z, it){
   }
   return false;
 }
-function buildBridgeMesh(L){
+function buildBridgeMesh(L, list){
   const P = [], C = [];
   const tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...col); };
   const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
@@ -1072,18 +1099,31 @@ function buildBridgeMesh(L){
       quad([p[0] - ux, p[1] - uy, p[2]], [p[0] + ux, p[1] + uy, p[2]], [p[0] + ux, p[1] + uy, p[2] + h], [p[0] - ux, p[1] - uy, p[2] + h], BR_RAIL);
     }
   };
-  const BED = {rail:[0.43,0.40,0.37], tram:[0.45,0.44,0.42], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.82);
-  for (const it of BRIDGES.items){
-    if (it.b === 8 || it.b === 9 || it.h) continue;                 // heights only, or part of a slab
-    if (it.b === 5){                                               // the floor of a cutting, one strip per track
-      const l = it.l.map(q => brXY(q[0], q[1])), r = it.r.map(q => brXY(q[0], q[1]));
-      for (let i = 0; i + 1 < l.length; i++){
-        const dz = it.k === "road" ? 0.12 : 0, z0 = it.p[i][2] - dz, z1 = it.p[i+1][2] - dz; quad([...l[i], z0], [...r[i], z0], [...r[i+1], z1], [...l[i+1], z1], BED[it.k]);
-        const wide = (a, b) => { const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, e = 1.4/d; return [a[0] + (a[0] - b[0])*e, a[1] + (a[1] - b[1])*e]; };             // a little lower and wider: closes the slits to the next track
-        quad([...wide(l[i], r[i]), z0 - 0.2], [...wide(r[i], l[i]), z0 - 0.2], [...wide(r[i+1], l[i+1]), z1 - 0.2], [...wide(l[i+1], r[i+1]), z1 - 0.2], BED[it.k]);
-        if (it.rail){ const a = it.xy[i], b = it.xy[i+1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
-          for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
-      }
+  const BED = {rail:[0.52,0.48,0.43], tram:[0.54,0.51,0.47], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.92);
+  const GROUND = {rail:BED.rail, road:BED.road, path:[0.86,0.81,0.71], bank:[0.57,0.68,0.47]}, PAVE2 = [0.80,0.79,0.76];
+  for (const it of list){
+    if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
+      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
+        for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
+      continue;
+    }
+    if (it.b === 8 || it.h) continue;                              // heights only, or part of a slab
+    if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
+      const col = GROUND[it.c], high = it.c === "road" && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
+      for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? PAVE2 : col);
+      continue;
+    }
+    if (it.b === 12){                                              // piers
+      const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
+      it.xy.forEach(([x, y], i) => { const z = it.p[i][2] - t + 0.05, z0 = it.d[i]/50 - 0.2, a = it.a[i], c = Math.cos(a)*0.45, s = Math.sin(a)*0.45, w = it.w/2*0.7, vx = -Math.sin(a), vy = Math.cos(a), one = it.w < 5;
+        for (const m of one ? [0] : w > 5 ? [-0.8, 0, 0.8] : [-0.65, 0.65]){ const cx = x + vx*w*m, cy = y + vy*w*m, e = one ? w*0.8 : 0.5, q = [[cx + c + vx*e, cy + s + vy*e], [cx - c + vx*e, cy - s + vy*e], [cx - c - vx*e, cy - s - vy*e], [cx + c - vx*e, cy + s - vy*e]];
+          for (let k = 0; k < 4; k++) quad([...q[k], z0], [...q[(k+1) % 4], z0], [...q[(k+1) % 4], z], [...q[k], z], BR_SIDE); }
+        if (!one){ const e = w + 0.5, q = [[x + c + vx*e, y + s + vy*e], [x - c + vx*e, y - s + vy*e], [x - c - vx*e, y - s - vy*e], [x + c - vx*e, y + s - vy*e]]; for (let k = 0; k < 4; k++) quad([...q[k], z - 0.7], [...q[(k+1) % 4], z - 0.7], [...q[(k+1) % 4], z], [...q[k], z], BR_SIDE); }          // the beam across
+      });
+      continue;
+    }
+    if (it.b === 6 && it.f){                                       // retaining wall of an embankment
+      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2]; quad([...a, -0.05], [...b, -0.05], [...b, z1 - 0.12], [...a, z0 - 0.12], BR_WALL); if (it.f[i] && it.k !== "rail") fence([...a, z0 - 0.1], [...b, z1 - 0.1], 1); }
       continue;
     }
     if (it.b === 6){                                               // its walls: darker at the foot, a parapet and a railing on top
@@ -1100,19 +1140,19 @@ function buildBridgeMesh(L){
       continue;
     }
     if (it.b === 7){                                               // street-level slab over a cutting: a whole junction in one piece
-      const v = it.v.map(q => brXY(q[0], q[1])), Z = 0.04, U = -0.95, PAVE = [0.80,0.79,0.76];
+      const v = it.xy, Z = 0.04, U = -0.95, PAVE = [0.80,0.79,0.76];
       for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]]; tri([...a, Z], [...b, Z], [...c, Z], PAVE); tri([...a, U], [...c, U], [...b, U], BR_UNDER); }
       it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])); for (let i = 0; i + 1 < q.length; i++){ quad([...q[i], U], [...q[i+1], U], [...q[i+1], Z], [...q[i], Z], BR_SIDE); if (it.f[k][i]) fence([...q[i], Z], [...q[i+1], Z], 1.05); } });
       continue;
     }
     if (it.b === 10){                                              // tunnel mouth: a dark opening in a concrete frame
-      const [x, y] = it.xy[0], z = it.p[0][2], c = Math.cos(it.a), s = Math.sin(it.a), P3 = (u, w, h) => [x + c*u - s*w, y + s*u + c*w, z + h];
-      for (const u of [-0.3, 0.3]){ quad(P3(u, -2.3, 0), P3(u, 2.3, 0), P3(u, 2.3, 5.2), P3(u, -2.3, 5.2), [0.03,0.03,0.04]); const o = u*1.1;
-        for (const [w0, w1, h0, h1] of [[-2.8, -2.3, 0, 5.7], [2.3, 2.8, 0, 5.7], [-2.3, 2.3, 5.2, 5.7]]) quad(P3(o, w0, h0), P3(o, w1, h0), P3(o, w1, h1), P3(o, w0, h1), BR_SIDE); }
+      const [x, y] = it.xy[0], z = it.p[0][2], c = Math.cos(it.a), s = Math.sin(it.a), M = it.w/2, T = Math.min(it.k === "rail" ? 5.2 : 2.6, Math.max(2, -z - 0.7)), P3 = (u, w, h) => [x + c*u - s*w, y + s*u + c*w, z + h];
+      for (const u of [-0.3, 0.3]){ quad(P3(u, -M, 0), P3(u, M, 0), P3(u, M, T), P3(u, -M, T), [0.03,0.03,0.04]); const o = u*1.1;
+        for (const [w0, w1, h0, h1] of [[-M - 0.5, -M, 0, T + 0.5], [M, M + 0.5, 0, T + 0.5], [-M, M, T, T + 0.5]]) quad(P3(o, w0, h0), P3(o, w1, h0), P3(o, w1, h1), P3(o, w0, h1), BR_SIDE); }
       continue;
     }
     const n = it.xy.length; if (n < 2) continue;
-    const pts = it.xy.map((q, i) => [q[0], q[1], it.p[i][2]]);
+    const sink = it.b === 1 ? 0.13 : 0, pts = it.xy.map((q, i) => [q[0], q[1], it.p[i][2] - sink]);       // the streets drawn on it lie on top
     // per-vertex side normals (mitred, capped)
     const nor = pts.map((q, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
@@ -1144,34 +1184,6 @@ function buildBridgeMesh(L){
         const z = pts[i][2];
         quad(off(i, h, z), off(i, -h, z), off(i, -h, z - t), off(i, h, z - t), BR_SIDE);
       }
-      // piers every ~24 m (walls across the deck), standing on the ground
-      let run = 0, next = 12;
-      const len = pts.slice(1).reduce((s, q, i) => s + Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]), 0);
-      if (len > 22 && pts[0][2] > 1.5) for (let i = 0; i < n - 1; i++){
-        const sl = Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
-        while (next <= run + sl && next < len - 8){
-          const f = (next - run)/sl, cx = pts[i][0] + (pts[i+1][0] - pts[i][0])*f, cy = pts[i][1] + (pts[i+1][1] - pts[i][1])*f;
-          const zt = pts[i][2] + (pts[i+1][2] - pts[i][2])*f - t;
-          const ux = (pts[i+1][0] - pts[i][0])/sl*0.6, uy = (pts[i+1][1] - pts[i][1])/sl*0.6, w = h*0.7;
-          const vx = nor[i][0]*w, vy = nor[i][1]*w;
-          const c = [[cx + ux + vx, cy + uy + vy], [cx - ux + vx, cy - uy + vy], [cx - ux - vx, cy - uy - vy], [cx + ux - vx, cy + uy - vy]];
-          for (let k = 0; k < 4; k++){
-            const a = c[k], b = c[(k + 1) % 4];
-            quad([a[0], a[1], 0], [b[0], b[1], 0], [b[0], b[1], zt], [a[0], a[1], zt], BR_SIDE);
-          }
-          next += 24;
-        }
-        run += sl;
-      }
-    } else if (it.b === 3){
-      // the roads and tracks around a bridge, at ground level, so the ramps and decks join a real surface
-      const zt = it.k === "road" ? 0.07 : 0.05;
-      for (let i = 0; i < n - 1; i++){
-        quad(off(i, h, zt), off(i, -h, zt), off(i+1, -h, zt), off(i+1, h, zt), top);
-        if (rails) for (const r of [0.72, -0.72]){
-          quad(off(i, r + 0.05, zt + 0.02), off(i, r - 0.05, zt + 0.02), off(i+1, r - 0.05, zt + 0.02), off(i+1, r + 0.05, zt + 0.02), BR_STEEL);
-        }
-      }
     } else if (it.b === 4){
       if (map.getLayer("water-3d")) continue;            // scene3d.js draws all the water below street level
       // the river below a bridge: water lower than the street, between stone banks
@@ -1182,69 +1194,38 @@ function buildBridgeMesh(L){
         quad(off(i, -h, z0), off(i, -h, 0.05), off(i+1, -h, 0.05), off(i+1, -h, z1), BR_BANKWALL);
       }
       for (const i of [0, n - 1]) quad(off(i, h, pts[i][2]), off(i, -h, pts[i][2]), off(i, -h, 0.05), off(i, h, 0.05), BR_BANKWALL);
-    } else if (it.b === 2){
-      // trench: the line goes down into a cutting under a road-level bridge (concrete walls, track bed)
-      const hw = h + 0.4;
-      for (let i = 0; i < n - 1; i++){
-        const z0 = pts[i][2], z1 = pts[i+1][2];
-        if (z0 > -0.05 && z1 > -0.05) continue;
-        quad(off(i, hw, z0), off(i, -hw, z0), off(i+1, -hw, z1), off(i+1, hw, z1), BR_TRENCH);                  // floor
-        quad(off(i, hw, z0), off(i+1, hw, z1), off(i+1, hw, 0.6), off(i, hw, 0.6), BR_WALL);                      // walls up to a low parapet
-        quad(off(i, -hw, z0), off(i, -hw, 0.6), off(i+1, -hw, 0.6), off(i+1, -hw, z1), BR_WALL);
-        quad(off(i, hw, 0.6), off(i+1, hw, 0.6), off(i+1, hw + 0.35, 0.6), off(i, hw + 0.35, 0.6), BR_SIDE);    // wall tops
-        quad(off(i, -hw, 0.6), off(i, -hw - 0.35, 0.6), off(i+1, -hw - 0.35, 0.6), off(i+1, -hw, 0.6), BR_SIDE);
-        if (rails) for (const r of [0.72, -0.72]){
-          quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
-        }
-      }
-    } else {
-      // ramp / link: an embankment with sloping green sides
-      for (let i = 0; i < n - 1; i++){
-        const z0 = pts[i][2], z1 = pts[i+1][2];
-        if (z0 < 0.05 && z1 < 0.05) continue;
-        quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);
-        if (it.k === "rail"){
-          // railway embankment: green slopes
-          const s0 = h + z0*1.1, s1 = h + z1*1.1;
-          quad(off(i, h, z0), off(i+1, h, z1), off(i+1, s1, 0), off(i, s0, 0), BR_BANK);
-          quad(off(i, -h, z0), off(i, -s0, 0), off(i+1, -s1, 0), off(i+1, -h, z1), BR_BANK);
-        } else {
-          // in the city: straight retaining walls, and a railing once it is high enough to fall
-          quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, 0), off(i, h, 0), BR_WALL);
-          quad(off(i, -h, z0), off(i, -h, 0), off(i+1, -h, 0), off(i+1, -h, z1), BR_WALL);
-          if (z0 > 1.2 && z1 > 1.2){
-            fence(off(i, h, z0), off(i+1, h, z1), 1, it); fence(off(i, -h, z0), off(i+1, -h, z1), 1, it);
-          }
-        }
-        if (rails) for (const r of [0.72, -0.72]){
-          quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
-        }
-      }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
   g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}));
+  const mesh = new THREE.Mesh(g, L.bridgeMat || (L.bridgeMat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide})));
   mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.matrixAutoUpdate = false;
   // only what stands above the street throws a shadow on it, not the floor and walls of a cutting
   const SP = []; for (let i = 0; i < P.length; i += 9) if (Math.max(P[i+2], P[i+5], P[i+8]) > 0.4) for (let q = 0; q < 9; q++) SP.push(q % 3 === 2 ? Math.max(0, P[i+q]) : P[i+q]);
   const gs = new THREE.BufferGeometry(); gs.setAttribute("position", new THREE.Float32BufferAttribute(SP, 3));
   const sh = new THREE.Mesh(gs, L.shadowMat);
   sh.frustumCulled = false; sh.renderOrder = 1; sh.matrixAutoUpdate = false;
-  L.scene.add(mesh); L.scene.add(sh);
-  L.bridge = mesh; L.bridgeShadow = sh; BRIDGES.built = true;
+  L.scene.add(mesh); L.scene.add(sh); return [mesh, sh];
 }
 function placeBridges(L, o, m0, castShadows){
-  if (!BRIDGES.built){ if (BRIDGES.items && BRIDGES.O) buildBridgeMesh(L); else return; }
-  const on = state.opts.buildings3d !== false && map.getZoom() >= 13.8;
-  const O = BRIDGES.O, k = O.m/m0;
-  L.bridge.visible = on && !window.BR_HIDE;          // BR_HIDE: debugging aid
-  L.bridge.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
-  L.bridgeShadow.visible = on && castShadows;
+  if (!BRIDGES.items || !BRIDGES.O) return;
+  const S = 1000;
+  if (!BRIDGES.cells){                                           // squares of 1 km, built when the camera comes near
+    BRIDGES.cells = new Map(); BRIDGES.built = true;
+    for (const it of BRIDGES.items){ const [x, y] = it.xy[it.xy.length >> 1], k = Math.floor(x/S) + "," + Math.floor(y/S); let c = BRIDGES.cells.get(k); if (!c) BRIDGES.cells.set(k, c = {x:(Math.floor(x/S) + 0.5)*S, y:(Math.floor(y/S) + 0.5)*S, list:[]}); c.list.push(it); }
+  }
+  const on = state.opts.buildings3d !== false && map.getZoom() >= 13.8 && !window.BR_HIDE;          // BR_HIDE: debugging aid
+  const O = BRIDGES.O, k = O.m/m0, cx = (o.x - O.x)/O.m, cy = -(o.y - O.y)/O.m, z = map.getZoom(), R = (z > 16 ? 1900 : z > 15 ? 3000 : 5000)*(phoneish() ? 0.8 : 1) + 700; let made = 0;
+  for (const c of BRIDGES.cells.values()){
+    const near = on && Math.hypot(c.x - cx, c.y - cy) < R;
+    if (near && !c.mesh){ if (made++ > 1){ repaint(); continue; } [c.mesh, c.sh] = buildBridgeMesh(L, c.list); }
+    if (!c.mesh) continue;
+    c.mesh.visible = near; c.sh.visible = near && castShadows;
+    if (near){ c.mesh.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0); if (castShadows) c.sh.matrix.copy(c.mesh.matrix).premultiply(L.P); }
+  }
   placeLines3D(L, o, m0, on);
-  if (L.bridgeShadow.visible) L.bridgeShadow.matrix.copy(L.bridge.matrix).premultiply(L.P);
 }
 
 /* ---------- line colours on top of the 3D bridges, ramps, trenches and road surfaces ----------
@@ -1254,7 +1235,7 @@ const LINES3D = {key:"", net:null, route:null, sel:null, cov:null};
 function brCoverIndex(){                       // road surfaces of any direction (decks, ramps, ground pieces)
   const cov = new Map();
   for (const it of BRIDGES.items){
-    if (it.k !== "road" || it.b === 2 || it.b > 3) continue;
+    if (it.k !== "road" || it.b > 1) continue;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
@@ -2638,7 +2619,7 @@ function packTrees(trees){
 function offRoad(list){
   if (typeof segAt !== "function" || !CITYLOOK.s.seg) return list;
   return list.filter(t => {
-    if (inOpening(t.lon, t.lat, 2)) return false;
+    if (Math.abs(groundZ(t.lon, t.lat) || 0) > 0.4 || inOpening(t.lon, t.lat, 2)) return false;
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
     x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path")) return false;
@@ -4444,7 +4425,9 @@ function tripTunnel(trip){
   if (!SNAP.ready || !BRIDGES.O) return {cum:null, R, sta};
   for (let i = 0; i + 1 < st.length; i++){
     const seg = tripSeg(trip, i), a = TUNNEL_STOPS.has(st[i][4]), b = TUNNEL_STOPS.has(st[i+1][4]), D = cum[i];
-    for (const [p, q] of a && b ? [[0, seg.total]] : a || b ? tunnelSpans(seg) : []){ const l = R[R.length - 1]; if (l && D + p - l[1] < 25) l[1] = D + q; else R.push([D + p, D + q]); }
+    let sp = a && b ? [[0, seg.total]] : a || b ? tunnelSpans(seg) : [];
+    if (sp.length > 1 && !(a && b)) sp = [[Math.min(...sp.map(q => q[0])), Math.max(...sp.map(q => q[1]))]];        // one tunnel, even where the search above missed a bit
+    for (const [p, q] of sp){ const l = R[R.length - 1]; if (l && D + p - l[1] < 25) l[1] = D + q; else R.push([D + p, D + q]); }
     cum.push(D + seg.total);
   }
   // the search above goes in steps of 10 m: move each end to where the cutting outside really starts
@@ -4467,7 +4450,17 @@ function tripZ(veh, off, p, brg, kind){
   if (!seg.zs || seg.zk !== kind){                             // the heights along this section once, without steps: no slope steeper than a real one
     const n = Math.ceil((seg.total + 2*ZM)/ZS) + 1, v = {trip:veh.trip, type:veh.type, si:veh.si ?? 0, dist:0}, z = new Float32Array(n), g = ZG[kind]*ZS;
     let a = pointOnTrip(v, -ZM - 4), b = pointOnTrip(v, -ZM);
-    for (let i = 0; i < n; i++){ const c = pointOnTrip(v, -ZM + (i + 1)*ZS); z[i] = tripZ0(v, -ZM + i*ZS, b, bearingOf([a.lon, a.lat], [c.lon, c.lat]), kind); a = b; b = c; }
+    // Every point has the tracks in reach as candidates; the chain with the least sideways distance and no jumps in
+    // height wins. So a train stays on its own level where tracks cross or run above each other.
+    const cs = [], from = [], ALL = []; let cost = null;
+    for (let i = 0; i < n; i++){
+      const off = -ZM + i*ZS, c = pointOnTrip(v, off + ZS), br = bearingOf([a.lon, a.lat], [c.lon, c.lat]); let l;
+      if (veh.type === 2 && underTrip(v, off)) l = [[0, TUNNEL_Z]];
+      else { ALL.length = 0; bridgeZ(b.lon, b.lat, br, kind, ALL); l = ALL.map(q => [q[0], q[1]]); if (!l.length) l = [[0, 0]]; else if (!l.some(q => Math.abs(q[1]) < 0.3)) l.push([3.2, 0]); }
+      const f = [], k = l.map(([d, h]) => { let m = Infinity, w = 0; if (!cost) m = 0; else cs[i-1].forEach((q, j) => { const e = cost[j] + 6*Math.max(0, Math.abs(h - q[1]) - g*1.5); if (e < m){ m = e; w = j; } }); f.push(w); return m + d; });
+      cs.push(l); from.push(f); cost = k; a = b; b = c;
+    }
+    for (let i = n - 1, j = cost.indexOf(Math.min(...cost)); i >= 0; j = from[i][j], i--) z[i] = cs[i][j][1];
     for (let i = 1; i < n - 1; i++) if (Math.abs(z[i]) < 0.3 && Math.abs(z[i-1]) > 2){          // back to 0 in the middle of a bridge, too short to be real: a hole in the data
       let j = i; while (j < n - 1 && Math.abs(z[j]) < 0.3) j++;
       const a = z[i-1], b = z[j]; if (a*b > 0 && Math.abs(b) > 0.5 && (Math.abs(a) + Math.abs(b))/g > j - i) for (let q = i; q < j; q++) z[q] = a + (b - a)*(q - i + 1)/(j - i + 1);
@@ -4489,7 +4482,7 @@ function tunnelSpans(seg){
   for (let d = 0; d <= seg.total + 5; d += 10){
     const q = pointAtDist(seg, Math.min(d, seg.total), 0);
     const near = snapAll("rail", q.lon*SNAP_KX, q.lat*SNAP_KY, 6).sort((a, b) => a.d - b.d)[0];
-    const under = !!near && SNAP.lines[near.id].tunnel;
+    const under = !!near && (SNAP.lines[near.id].tunnel || snapAll("rail", q.lon*SNAP_KX, q.lat*SNAP_KY, 2.5).some(c => SNAP.lines[c.id].tunnel));      // tracks of the station above can lie nearer
     if (under && start === null) start = d;
     if (!under && start !== null){ spans.push([start, d - 5]); start = null; }
   }

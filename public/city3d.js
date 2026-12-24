@@ -649,7 +649,7 @@ const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
 const nodeKey = p => p[0].toFixed(5) + "," + p[1].toFixed(5);
 function cityStreetFeatures(){
   const S = CITYLOOK.s, before = S.reg, R = registry(S, 90000);
-  if (S.reg !== before){ S.nodes = new Map(); S.seg = new Map(); S.tracks = false; }
+  if (S.reg !== before){ S.nodes = new Map(); S.seg = new Map(); S.reach = new Map(); S.tracks = false; }
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
     if (!R.take(f)) continue;
     const pr = f.properties || {};
@@ -671,6 +671,10 @@ function cityStreetFeatures(){
         const n = nodeKey(q); S.nodes.set(n, (S.nodes.get(n) || 0) + (i === 0 || i === ln.length - 1 ? 1 : 2)); });
       const e = {ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls], bridge:pr.brunnel === "bridge"};
       R.add(k, key, e); segAdd(S, e);
+      // a long road is filed under the square of its middle: every other square it runs through remembers that one
+      for (let i = 0; i + 1 < ln.length; i++){ const a = ln[i], b = ln[i+1], n = Math.max(1, Math.ceil(Math.hypot((b[0] - a[0])*C_KX, (b[1] - a[1])*C_KY)/80));
+        for (let j = 0; j <= n; j++){ const q = Math.floor((a[0] + (b[0] - a[0])*j/n)*C_KX/C_CHUNK) + "," + Math.floor((a[1] + (b[1] - a[1])*j/n)*C_KY/C_CHUNK);
+          if (q !== k){ let h = S.reach.get(q); if (!h) S.reach.set(q, h = new Set()); h.add(k); } } }
     }
   }
   // tram and railway tracks, from the page's own track data, in pieces that fit the squares
@@ -783,7 +787,9 @@ function streetHeights(ln, kind){
   for (let i = 0; i + 1 < ln.length; i++){
     const a = ln[i], b = ln[i+1];
     const dx = (b[0] - a[0])*C_KX, dy = (b[1] - a[1])*C_KY, d = Math.hypot(dx, dy);
-    const brg = Math.atan2(dx, dy)*180/Math.PI;
+    let ex = dx, ey = dy;                                          // a tiny piece (tile edges) has no direction of its own: look further along the line
+    for (let r = 1; Math.hypot(ex, ey) < 2 && r < ln.length; r++){ const p = ln[Math.max(0, i - r)], q = ln[Math.min(ln.length - 1, i + 1 + r)]; ex = (q[0] - p[0])*C_KX; ey = (q[1] - p[1])*C_KY; }
+    const brg = Math.atan2(ex, ey)*180/Math.PI;
     const n = near(a[0], a[1]) || near(b[0], b[1]) ? Math.max(1, Math.ceil(d/5)) : 1;
     for (let k = 0; k < n; k++){
       const lon = a[0] + (b[0] - a[0])*k/n, lat = a[1] + (b[1] - a[1])*k/n;
@@ -791,7 +797,21 @@ function streetHeights(ln, kind){
     }
     if (i + 2 === ln.length) out.push([b[0], b[1], near(b[0], b[1]) ? bridgeZ(b[0], b[1], brg, kind) : 0, 1]);
   }
-  return out;
+  // points almost on top of each other make crooked corners: keep one of them
+  const O = out.filter((p, i) => i === 0 || i === out.length - 1 && out.length < 3 || Math.hypot((p[0] - out[i-1][0])*C_KX, (p[1] - out[i-1][1])*C_KY) > 0.9 || i === out.length - 1);
+  // the same at the end: a last bit shorter than that would turn the end of the road across the lanes
+  const nO = O.length; if (nO > 2 && Math.hypot((O[nO-1][0] - O[nO-2][0])*C_KX, (O[nO-1][1] - O[nO-2][1])*C_KY) < 0.9) O.splice(nO - 2, 1);
+  // between two corners only the points where the slope changes are needed
+  const res = [O[0]];
+  for (let a = 0; a + 1 < O.length; ){
+    let b = a + 1;
+    for (let c = b + 1; c < O.length && !O[c-1][3]; c++){
+      let ok = true; for (let k = a + 1; k < c && ok; k++) ok = Math.abs(O[a][2] + (O[c][2] - O[a][2])*(k - a)/(c - a) - O[k][2]) < 0.025;
+      if (!ok) break; b = c;
+    }
+    res.push(O[b]); a = b;
+  }
+  return O.length ? res : O;
 }
 const ST_COL = {asphalt:[0.47,0.49,0.52], asphaltMajor:[0.42,0.44,0.48], walk:[0.86,0.84,0.79], path:[0.90,0.84,0.72],
                 tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
@@ -835,12 +855,15 @@ function buildChunkStreets(list, G){
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
     let u = uStart;
+    const N = pts.map((p, i) => {                                  // direction across at every point: at a bend both pieces share it, so no gap opens
+      const d = (a, b) => { const x = b[0] - a[0], y = b[1] - a[1], l = Math.hypot(x, y); return l < 0.05 ? null : [-y/l, x/l]; }, A = i ? d(pts[i-1], p) : null, B = i + 1 < pts.length ? d(p, pts[i+1]) : null;
+      if (!A || !B) return A || B; const c = 1 + A[0]*B[0] + A[1]*B[1]; return c < 0.9 ? null : [(A[0] + B[0])/c, (A[1] + B[1])/c]; });
     for (let i = 0; i + 1 < pts.length; i++){
       const a = pts[i], b = pts[i+1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (L < 0.05) continue;
       const nx = -(b[1] - a[1])/L, ny = (b[0] - a[0])/L;
-      const q = (p, o) => [p[0] + nx*o, p[1] + ny*o, p[2] + z];
-      const v = [q(a, off0), q(b, off0), q(b, off1), q(a, off1)];
+      const m = L > 1.5*Math.max(Math.abs(off0), Math.abs(off1)) || Math.abs(a[2]) + Math.abs(b[2]) > 0.3, na = m && N[i] || [nx, ny], nb = m && N[i+1] || [nx, ny], q = (p, n, o) => [p[0] + n[0]*o, p[1] + n[1]*o, p[2] + z];
+      const v = [q(a, na, off0), q(b, nb, off0), q(b, nb, off1), q(a, na, off1)];
       const s = [[u, off0 - centreOff, halfW, kindW], [u + L, off0 - centreOff, halfW, kindW],
                  [u + L, off1 - centreOff, halfW, kindW], [u, off1 - centreOff, halfW, kindW]];
       for (const k of [0, 1, 2, 0, 2, 3]){ P.push(...v[k]); C.push(...col); S.push(...s[k]); E.push(total, j0, j1, ex); }
@@ -854,7 +877,8 @@ function buildChunkStreets(list, G){
       const p = pts[pi];
       if (!p[3]) continue;                       // only at real corners and ends, not at the height steps
       const pa = pts[Math.max(0, pi - 1)], pb = pts[Math.min(pts.length - 1, pi + 1)];
-      if (Math.abs(p[2]) > 0.6 || Math.abs(pa[2] - p[2]) > 0.06 || Math.abs(pb[2] - p[2]) > 0.06) continue;   // on high bridges and ramps: none
+      const end = pi === 0 || pi === pts.length - 1;                             // on bridges and ramps the bends are closed already: only the ends of the asphalt need a patch
+      if ((!end || kindW !== 5) && (Math.abs(p[2]) > 0.3 || Math.abs(pa[2]) + Math.abs(pb[2]) > 0.3)) continue;
       // tilt the patch with the road's slope (on ramps), so it lies in the road surface
       const a = pts[Math.max(0, pi - 1)], b = pts[Math.min(pts.length - 1, pi + 1)];
       const ddx = b[0] - a[0], ddy = b[1] - a[1], dl = Math.hypot(ddx, ddy) || 1;
@@ -937,6 +961,8 @@ function cityChunks(D, opts){
     }
   want.sort((a, b) => a.d - b.d);
   const wanted = new Set(want.map(w => w.k));
+  if (D.reach) for (const w of want.slice()) for (const k of D.reach.get(w.k) || []) if (!wanted.has(k)){ wanted.add(k); want.push({k, d:w.d}); }
+  if (D.reach) want.sort((a, b) => a.d - b.d);
   for (const w of want){
     let ch = D.chunks.get(w.k);
     // the detail level has slack at its limit and does not change during a zoom: no popping

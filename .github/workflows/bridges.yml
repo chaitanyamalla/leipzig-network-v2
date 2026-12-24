@@ -1,5 +1,6 @@
 name: Build 3D bridges (OSM)
-# Rebuilds public/bridges.json (bridge decks, ramps and trenches for the 3D view) and commits it to main.
+# Refreshes scripts/water.json (rivers under bridges, input for scripts/build_structures.py) and commits it to main.
+# public/bridges.json itself is built by build_heights.py and build_structures.py from measured heights: do not overwrite it here.
 on:
   schedule:
     - cron: "17 4 * * 1"
@@ -22,14 +23,15 @@ jobs:
           pip install -q osmium
           curl -sSfL --max-time 300 -o city.osm.pbf https://download.bbbike.org/osm/bbbike/Leipzig/Leipzig.osm.pbf \
             || curl -sSfL --max-time 600 -o city.osm.pbf https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf
-      - name: Build public/bridges.json
+      - name: Build scripts/water.json
         run: |
           if [ "$GITHUB_REF_NAME" = "build-bridges" ]; then git fetch -q origin build-bridges && git checkout origin/build-bridges -- scripts/build_bridges.py .github/workflows/bridges.yml; fi
-          python3 scripts/build_bridges.py city.osm.pbf scripts/leipzig_boundary.json public/bridges.json
-          ls -la public/bridges.json
+          python3 scripts/build_bridges.py city.osm.pbf scripts/leipzig_boundary.json /tmp/bridges.json
+          python3 -c "import json; d = json.load(open('/tmp/bridges.json')); d['items'] = [i for i in d['items'] if i['b'] == 4]; assert d['items']; json.dump(d, open('scripts/water.json', 'w'), separators=(',', ':'))"
+          ls -la scripts/water.json
       - name: Commit to main
         run: |
           git config user.name "github-actions"; git config user.email "actions@github.com"
-          git add public/bridges.json scripts/build_bridges.py .github/workflows/bridges.yml
-          git commit -m "3D bridges rebuilt from OpenStreetMap" || exit 0
+          git add scripts/water.json scripts/build_bridges.py .github/workflows/bridges.yml
+          git commit -m "Water under bridges refreshed from OpenStreetMap" || exit 0
           git pull -q --rebase origin main && git push origin HEAD:main

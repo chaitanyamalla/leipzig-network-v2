@@ -372,14 +372,12 @@ function placePlatforms(L, o, m0){
 function placeGround(L, o, m0){
   if (typeof BRIDGES === "undefined" || !BRIDGES.O) return;
   if (!L.ground){
-    const open = [], cells = new Set(), mark = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cells.add((Math.floor(x/40) + i) + "," + (Math.floor(y/40) + j)); };
+    const open = [], cells = new Set();
     for (const it of BRIDGES.items){
-      if (it.b === 9){ const v = it.v.map(q => brXY(q[0], q[1])); for (const i of it.t) open.push(v[i][0], v[i][1], 0); }
-      else if (it.b === 5) it.xy.forEach(q => mark(...q));
-      else if (it.b === 2) for (let i = 0; i + 1 < it.xy.length; i++){
-        if (it.p[i][2] > -0.05 && it.p[i+1][2] > -0.05) continue;
-        const a = it.xy[i], b = it.xy[i+1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = it.w/2 + 0.75, ux = (b[0] - a[0])/d*0.4, uy = (b[1] - a[1])/d*0.4, nx = -uy/0.4*w, ny = ux/0.4*w; mark(...a); mark(...b);
-        const q = [[a[0] - ux + nx, a[1] - uy + ny], [a[0] - ux - nx, a[1] - uy - ny], [b[0] + ux - nx, b[1] + uy - ny], [b[0] + ux + nx, b[1] + uy + ny]]; for (const k of [0, 1, 2, 0, 2, 3]) open.push(q[k][0], q[k][1], 0);
+      if (it.b !== 11 || !it.p.some(q => q[2] < -0.05)) continue;
+      for (let i = 0; i < it.t.length; i += 3){
+        const T = [0, 1, 2].map(k => it.xy[it.t[i+k]]); for (const q of T) open.push(q[0], q[1], 0);
+        const X = T.map(q => q[0]), Y = T.map(q => q[1]); for (let a = Math.floor(Math.min(...X)/40) - 1; a <= Math.floor(Math.max(...X)/40) + 1; a++) for (let b = Math.floor(Math.min(...Y)/40) - 1; b <= Math.floor(Math.max(...Y)/40) + 1; b++) cells.add(a + "," + b);
       }
     }
     const lid = []; for (const c of cells){ const [i, j] = c.split(",").map(Number), x = i*40, y = j*40; for (const [u, v] of [[0, 0], [40, 0], [40, 40], [0, 0], [40, 40], [0, 40]]) lid.push(x + u, y + v, -0.04); }
