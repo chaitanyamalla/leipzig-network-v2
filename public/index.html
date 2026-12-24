@@ -335,6 +335,7 @@
   body.glass .maplibregl-ctrl-group{border-radius:12px;box-shadow:var(--g-shadow)!important}
   body.glass .landmark .pin{background:#14213a;width:7px;height:7px}
   body.glass .landmark .name{color:#14213a;font-weight:650}
+  @media(min-width:701px) and (max-width:1500px){ body.glass #controls{bottom:34px} }      /* room for the map credits */
   @media(max-width:700px){
     body.glass #head{width:auto;padding:7px;display:flex;align-items:center;gap:6px;border-radius:15px}
     body.glass #head .brand{display:contents}
@@ -3098,9 +3099,9 @@ function addMapLayers(){
   // Our water colour and flowing rivers sit just above the map's own water and below
   // its roads and bridges (so bridges stay on top of the river). Raster maps already
   // contain bridges in the image, so the water overlay is skipped there.
-  const rasterBase = base.some(l => l.type === "raster");
+  const rasterBase = base.some(l => l.type === "raster" && l.id !== "natural_earth");     // (Liberty's own relief picture does not count)
   const waterBefore = base.find(l => ["transportation","transportation_name","building","aeroway","housenumber","poi"]
-                                       .includes(l["source-layer"]) || /road|bridge|tunnel|highway|rail/i.test(l.id))?.id || labelLayer;
+                                       .includes(l["source-layer"]) || (/road|bridge|tunnel|highway|rail/i.test(l.id) && !/^water/.test(l.id)))?.id || labelLayer;
   if (hasVector && !rasterBase && state.opts.water && !map.getLayer("water-colour")){
     map.addLayer({id:"water-colour", type:"fill", source:vectorSrc,
       "source-layer":"water",
