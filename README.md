@@ -42,6 +42,12 @@ timetable's stops, and water below street level with ripples and sky reflection.
 fronts are generated (the map data has only outlines and heights); landmarks have their own colours.
 `?city=0` shows the plain map look, `?ui=classic` the old panels.
 
+**Bridges, cuttings and the City Tunnel:** `scripts/refine_bridges.py` runs after `build_bridges.py` and must be given
+that script's own output, not an already refined file. It gives every tram and S-Bahn track one smooth height, merges
+neighbouring trenches into one cutting and street bridges over it into one slab. Vehicles, the ride view and the drawn
+tracks share these heights (`bridgeZ`, `tripZ`). The tunnel tube, its stations and the S-Bahn platforms are modelled
+along the real tracks and simplified.
+
 **Trees:** `public/trees.json` holds the 57,000 trees mapped in OpenStreetMap inside the city, built by
 `scripts/build_trees.py` from the Overture Maps "land" data (ODbL). Woods, and parks without mapped trees, are
 filled in from the land cover.

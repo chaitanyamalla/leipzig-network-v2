@@ -13,14 +13,18 @@ const FOV0 = 36.86989764584402;
 // a camera at a point (metres above the ground), looking along bearing; pitch 90 = level (the map allows up to 85)
 // up: how far to look above the horizon (degrees). The map cannot tilt past level, so the picture is shifted instead, like a shift lens
 function povCamera(lon, lat, z, bearing, pitch, fov, up = 0){
-  z = Math.max(0.6, z);
+  const low = Math.max(0, 0.6 - z); z += low;                     // in a cutting: the map's own camera stays above the ground, ours goes down (povMatrix)
   const tr = map.transform, H = tr.height, p = clamp(pitch, 5, 84.8)*Math.PI/180, b = bearing*Math.PI/180;
   if (!POV.on){ POV.on = true; document.body.classList.add("pov"); map.setMaxPitch(85); map.setMaxZoom(24.5);
     if (innerWidth <= 700){ const a = document.querySelector(".maplibregl-ctrl-attrib"); if (a){ a.classList.remove("maplibregl-compact-show"); a.removeAttribute("open"); } } }      // the credits fold into their (i) button
-  if (Math.abs(tr.fov - fov) > 0.01) tr.fov = fov;
+  if (Math.abs(tr.fov - fov) > 0.01){
+    tr.fov = Math.min(fov, 60);                                   // the map allows at most 60 degrees; phones held upright need more
+    if (fov > 60 && typeof tr._fov === "number" && tr._calcMatrices){ tr._fov = fov*Math.PI/180; tr._calcMatrices(); }
+  }
+  fov = tr.fov;                                                    // what the map really uses, or the camera would stand in the wrong place
   const d = z/Math.cos(p), ppm = 0.5/Math.tan(fov*Math.PI/360)*H/d, k = exK(lat);
   const zoom = Math.log2(ppm*40075016.686*Math.cos(lat*Math.PI/180)/512), g = d*Math.sin(p);
-  Object.assign(POV, {lon, lat, z, dx:Math.sin(b), dy:Math.cos(b), ppm, fov, pitch:clamp(pitch, 5, 84.8), H});
+  Object.assign(POV, {low, lon, lat, z:z - low, dx:Math.sin(b), dy:Math.cos(b), ppm, fov, pitch:clamp(pitch, 5, 84.8), H});
   POV.shift = clamp(Math.tan(clamp(up, 0, 45)*Math.PI/180)/Math.tan(fov*Math.PI/360)*0.5, 0, 0.46);                      // share of the height
   map.jumpTo({center:[lon + Math.sin(b)*g/k[0], lat + Math.cos(b)*g/k[1]], zoom, bearing, pitch:POV.pitch, padding:{top:2*POV.shift*H, bottom:0, left:0, right:0}});
   povSky();
@@ -34,7 +38,8 @@ function povOff(){
 // our 3D layers see from arm's length to the horizon (the map itself would cut off after a few hundred metres)
 function povMatrix(m){
   if (!POV.on) return m;
-  const o = Array.from(m), n = POV.near*POV.ppm, f = 3200*POV.ppm, A = (f + n)/(f - n), B = -2*f*n/(f - n);
+  const o = Array.from(m); if (POV.low){ const s = POV.low*maplibregl.MercatorCoordinate.fromLngLat([POV.lon, POV.lat], 0).meterInMercatorCoordinateUnits(); for (let i = 0; i < 4; i++) o[12 + i] += m[8 + i]*s; }
+  const n = POV.near*POV.ppm, f = 3200*POV.ppm, A = (f + n)/(f - n), B = -2*f*n/(f - n);
   for (let i = 0; i < 4; i++) o[i*4 + 2] = A*o[i*4 + 3];
   o[14] += B; return o;
 }
@@ -59,7 +64,7 @@ const camZ = () => EX.on ? CAMX.vz : map.getZoom();
 function exCamera(dt, view){
   if (FZ.target !== null){ FZ.target = clamp(FZ.target, ...camRange()); CAMX.vz += (FZ.target - CAMX.vz)*Math.min(1, dt*10); if (Math.abs(FZ.target - CAMX.vz) < 0.004){ CAMX.vz = FZ.target; FZ.target = null; } }
   const sit = !!EX.sit, dist = exBaseDist()*2**(20 - CAMX.vz), b = view*Math.PI/180, k = exK(EX.lat), head = sit ? 1.05 : EX.mode === "walk" ? 1.55 : 1.2;
-  const elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch, 2, 74)*Math.PI/180, zb = bridgeZ(EX.lon, EX.lat, EX.heading, "road");
+  const elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch, 2, 74)*Math.PI/180, zb = Math.max(0, bridgeZ(EX.lon, EX.lat, EX.heading, "road")) + wetZ();
   // keep the camera out of the walls behind us
   let back = dist*Math.cos(elev);
   if (back < 40) for (let d = 0.8; d < back; d += 0.5){
@@ -171,7 +176,7 @@ function waitFor(dep){ standUp(); EX.selfie = false; const i = Math.max(0, stopI
 function skipWait(){ const w = EX.wait; if (!w) return; const s = w.trip.stops[w.i]; stopLive(); state.t = Math.max(state.t, s[0] - (w.i ? 9 : 0)); if (state.speed > 5){ state.speed = 1; $("speed").value = "1"; } state.playing = true; drawHistogram(); repaint(); }
 function board(trip){
   standUp(); EX.wait = null; EX.speed = 0; EX.selfie = false; EX.sight = null;
-  EX.ride = {trip, seat:"right", yaw:0, brg:null, since:performance.now(), out:false}; EX.look.brg = EX.look.pitch = 0; EX.look.releasedAt = 0;
+  EX.ride = {trip, seat:routeOf(trip).type === 2 ? "left" : "right", yaw:0, brg:null, since:performance.now(), out:false}; EX.look.brg = EX.look.pitch = 0; EX.look.releasedAt = 0;
   if (state.speed > 5){ stopLive(); state.speed = 1; $("speed").value = "1"; }
   document.body.classList.add("riding"); updateExHUD(); EX.panelAt = 0; repaint();
 }
@@ -185,8 +190,7 @@ function leaveRide(quick){
 // where a car of the ridden vehicle is: the same two points on the track as the outside model uses
 function carPose(veh, centre, half, flip){
   const f = pointOnTrip(veh, centre + half), r = pointOnTrip(veh, centre - half), brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]), kind = {0:"tram", 2:"rail", 3:"road"}[veh.type];
-  const zf = bridgeZ(f.lon, f.lat, brg, kind), zr = bridgeZ(r.lon, r.lat, brg, kind); let dz = zf - zr, z = (zf + zr)/2; if (Math.abs(dz) > half/2){ z = Math.abs(zf) > Math.abs(zr) ? zf : zr; dz = 0; }
-  if (z < 0){ z = 0; dz = 0; }                                    // on the ramps to the City Tunnel: the camera cannot go below the map
+  const zf = tripZ(veh, centre + half, f, brg, kind), zr = tripZ(veh, centre - half, r, brg, kind); let dz = zf - zr, z = (zf + zr)/2; if (Math.abs(dz) > half/2){ z = Math.abs(zf) > Math.abs(zr) ? zf : zr; dz = 0; }
   return {lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg:flip ? (brg + 180) % 360 : brg, z, pitch:Math.max(-0.12, Math.min(0.12, Math.atan2(flip ? -dz : dz, 2*half)))};
 }
 function rideVehicle(){
@@ -197,8 +201,8 @@ const interiors = {};
 const interiorOf = key => interiors[key] || (interiors[key] = interiorGeometry(key));
 function rideStep(dt){
   const R = EX.ride, veh = rideVehicle(); if (!veh){ leaveRide(); return; }
-  R.veh = veh; POV.tunnel = !!veh.pos.tunnel;                    // the inside is drawn for exactly this moment, or it would shake against the camera
-  const lay = LAYOUT[veh.type] || LAYOUT[3], n = R.seat === "front" ? 0 : Math.min(1, lay.cars.length - 1), [key, centre, flip] = lay.cars[n], c = carPose(veh, centre, lay.half, flip), V = VEH3[key], I = interiorOf(key).userData;
+  R.veh = veh;                    // the inside is drawn for exactly this moment, or it would shake against the camera
+  const lay = LAYOUT[veh.type] || LAYOUT[3], n = R.seat === "front" ? 0 : Math.min(1, lay.cars.length - 1), [key, centre, flip] = lay.cars[n], c = carPose(veh, centre, lay.half, flip), V = VEH3[key], I = interiorOf(key).userData; POV.tunnel = underTrip(veh, centre);
   if (R.brg === null) R.brg = c.brg; R.brg = (R.brg + (((c.brg - R.brg + 540) % 360) - 180)*Math.min(1, dt*9) + 360) % 360;
   let x, y, z, yaw, tilt = 83;
   if (R.seat === "front"){ x = I.x1 - (veh.type === 2 ? 0.1 : 0.25); y = veh.type === 3 ? -0.35 : 0; z = V.floor + (veh.type === 2 ? 1.75 : 1.68); yaw = 0; }
@@ -218,20 +222,108 @@ function rideStep(dt){
   // arrived at the last stop
   const st = R.trip.stops; if (state.t >= st[st.length - 1][0] - 0.5 && state.t < st[st.length - 1][0] + 60) leaveRide();
 }
+/* ---------------- the City Tunnel: a tube along the real track, with its underground stations ----------------
+   Trains keep right, the platform lies between the two tracks, so it is on the left. */
+const STATION_LOOK = {hbf:{wall:[0.70,0.72,0.74], col:[0.46,0.49,0.53], floor:[0.62,0.62,0.61], en:"grey"}, markt:{wall:[0.80,0.62,0.42], col:[0.56,0.36,0.24], floor:[0.70,0.66,0.60]},
+                      platz:{wall:[0.93,0.96,0.97], col:[0.78,0.82,0.85], floor:[0.60,0.62,0.64], glass:true}, bayer:{wall:[0.88,0.87,0.83], col:[0.90,0.48,0.16], floor:[0.66,0.64,0.60]}};
+const stationLook = n => STATION_LOOK[/Hbf|Hauptb/.test(n) ? "hbf" : /Markt/.test(n) ? "markt" : /Leuschner/.test(n) ? "platz" : "bayer"];
+function stationSign(L, name){
+  const S = L.tun.signs; if (S[name]) return S[name];
+  const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 160; const c = cv.getContext("2d"); c.fillStyle = "#14328c"; c.fillRect(0, 0, 1024, 160); c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle";
+  const txt = name.replace(/ \(tief\)/, ""); let px = 96; do c.font = `700 ${px}px Inter, Arial, sans-serif`; while (c.measureText(txt).width > 960 && (px -= 4) > 30); c.fillText(txt, 512, 84);
+  const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv), side:THREE.DoubleSide})); m.frustumCulled = false; m.renderOrder = 1; L.tun.g.add(m); return (S[name] = m);
+}
+const tunPeople = {};
+function tunPerson(i){                                     // a few standing people as plain triangles
+  if (tunPeople[i]) return tunPeople[i];
+  const p = personModel(new THREE.MeshLambertMaterial({color:[0xb23a48, 0x2f5d8a, 0x3d7a4e, 0xc98b2b, 0x5a4a78][i]}), {pants:[[0.20,0.24,0.32],[0.30,0.26,0.22],[0.16,0.17,0.19]][i % 3]}), out = {p:[], c:[]}; posePerson(p, "walk", 0, 0); p.g.updateMatrixWorld(true);
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3(), n = new THREE.Vector3();
+  p.g.traverse(m => { if (!m.isMesh) return; const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, P = g.attributes.position, C = g.attributes.color, N = g.attributes.normal, mc = m.material.color; nm.getNormalMatrix(m.matrixWorld);
+    for (let k = 0; k < P.count; k++){ v.fromBufferAttribute(P, k).applyMatrix4(m.matrixWorld); n.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); const s = 0.62 + 0.28*Math.max(0, n.z) + 0.14*Math.max(0, -n.y); out.p.push([v.x, v.y, v.z]);
+      out.c.push(m.material.vertexColors && C ? [C.getX(k)*s*mc.r, C.getY(k)*s*mc.g, C.getZ(k)*s*mc.b] : [mc.r*s, mc.g*s, mc.b*s]); } });
+  return (tunPeople[i] = out);
+}
+function placeTunnel(L, veh, o, m0){
+  if (!L.tun){ const g = new THREE.Group(); g.matrixAutoUpdate = false; const m = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide})); m.frustumCulled = false; g.add(m); L.scene.add(g); L.tun = {g, m, signs:{}, key:""}; }
+  const T = tripTunnel(veh.trip), D = tripDist(veh), STEP = 6, key = veh.trip.id + "|" + Math.round(D/STEP) + "|" + Math.round(atm.day*8); L.tun.g.visible = true;
+  if (L.tun.key !== key) buildTunnel(L, veh, T, D, STEP), L.tun.key = key;
+  const A = L.tun.at, k = A.m/m0; L.tun.g.matrix.makeScale(k, k, k).setPosition((A.x - o.x)/m0, -(A.y - o.y)/m0, (TUNNEL_Z + 0.02)*k); L.tun.g.matrixWorldNeedsUpdate = true;
+}
+function buildTunnel(L, veh, T, D, STEP){
+  const P = [], C = [], at = pointOnTrip(veh, 0), dark = [0.035, 0.037, 0.045], cache = new Map();
+  L.tun.at = mercOrigin(at.lon, at.lat); L.tun.lon = at.lon; L.tun.lat = at.lat;
+  // a point d metres along the trip, y to the left, z up
+  const frame = d => { let f = cache.get(d); if (!f){ const p = pointOnTrip(veh, d - D), a = pointOnTrip(veh, d - D - 3), b = pointOnTrip(veh, d - D + 3), dx = (b.lon - a.lon)*C_KX, dy = (b.lat - a.lat)*C_KY, l = Math.hypot(dx, dy) || 1; cache.set(d, f = [(p.lon - at.lon)*C_KX, (p.lat - at.lat)*C_KY, dx/l, dy/l]); } return f; };
+  const pt = (d, y, z) => { const f = frame(d); return [f[0] - f[3]*y, f[1] + f[2]*y, z]; };
+  const fade = (c, d, reach = 95) => { const k = Math.exp(-Math.pow(Math.abs(d - D)/reach, 1.5)); return c.map((v, i) => dark[i] + (v - dark[i])*k); };
+  const quad = (a, b, c, d, ca, cb) => { P.push(...a, ...b, ...c, ...a, ...c, ...d); C.push(...ca, ...cb, ...cb, ...ca, ...cb, ...ca); };   // a, d at the first place, b, c at the second
+  const strip = (d0, d1, y0, z0, y1, z1, col, reach) => quad(pt(d0, y0, z0), pt(d1, y0, z0), pt(d1, y1, z1), pt(d0, y1, z1), fade(col, d0, reach), fade(col, d1, reach));
+  const face = (d, y0, z0, y1, z1, col, reach) => { const c = fade(col, d, reach); quad(pt(d, y0, z0), pt(d, y1, z0), pt(d, y1, z1), pt(d, y0, z1), c, c); };
+  const box = (d, l, y0, y1, z0, z1, col, reach) => { const a = d - l/2, b = d + l/2, s = col.map(v => v*0.8); strip(a, b, y0, z0, y0, z1, col, reach); strip(a, b, y1, z0, y1, z1, s, reach); strip(a, b, y0, z1, y1, z1, col.map(v => Math.min(1, v*1.12)), reach); strip(a, b, y0, z0, y1, z0, s, reach); face(a, y0, z0, y1, z1, s, reach); face(b, y0, z0, y1, z1, s, reach); };
+  const SH = 106, inSt = d => T.sta.find(s => Math.abs(d - s.d) < SH), from = D - 230, to = D + 290;
+  const ring = [[-2.3, 0, 0.13], [-3.0, 0.9, 0.17], [-3.15, 2.4, 0.21], [-2.7, 4.2, 0.19], [-1.5, 5.5, 0.16], [0, 5.9, 0.15], [1.5, 5.5, 0.16], [2.7, 4.2, 0.19], [3.15, 2.4, 0.21], [3.0, 0.9, 0.17], [2.3, 0, 0.13]], grey = v => [v*0.98, v, v*1.05];
+  const sky = mixRGB([0.10, 0.13, 0.22], [0.86, 0.93, 0.98], atm.day);
+  for (const [r0, r1] of T.R){
+    // the first and last pieces end exactly at the mouth and at the station walls
+    const cuts = [r0, r1]; for (const s of T.sta) cuts.push(s.d - SH, s.d + SH); for (let d = Math.ceil(from/STEP)*STEP; d <= to; d += STEP) cuts.push(d);
+    const ds = [...new Set(cuts)].filter(d => d >= Math.max(r0, from) && d <= Math.min(r1, to)).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < ds.length; i++){
+      const a = ds[i], b = ds[i+1], st = inSt((a + b)/2); if (b - a < 0.05) continue;
+      strip(a, b, -2.6, 0, 2.6, 0, [0.20, 0.19, 0.18]);                                                       // track bed and rails
+      for (const s of [0.72, -0.72]) strip(a, b, s - 0.04, 0.14, s + 0.04, 0.14, [0.62, 0.64, 0.68]);
+      if (!st){
+        for (let k = 0; k + 1 < ring.length; k++) quad(pt(a, ring[k][0], ring[k][1]), pt(b, ring[k][0], ring[k][1]), pt(b, ring[k+1][0], ring[k+1][1]), pt(a, ring[k+1][0], ring[k+1][1]), fade(grey((ring[k][2] + ring[k+1][2])/2*(Math.round(a/STEP) % 2 ? 1 : 0.9)), a), fade(grey((ring[k][2] + ring[k+1][2])/2*(Math.round(a/STEP) % 2 ? 1 : 0.9)), b));
+        for (const s of [-1, 1]){ strip(a, b, s*3.05, 1.15, s*2.9, 1.15, [0.42, 0.43, 0.45]); strip(a, b, s*3.02, 2.85, s*2.98, 3.0, [0.10, 0.10, 0.11]); }      // walkway and cables
+        continue;
+      }
+      const K = stationLook(st.name), R = 190;
+      strip(a, b, -3.0, 0, -3.0, 5.6, K.wall, R); strip(a, b, -3.0, 5.6, 14.4, 5.6, [0.50, 0.51, 0.53], R); strip(a, b, -2.99, 0, -2.99, 0.95, K.col.map(v => v*0.6), R);
+      if (K.glass) for (const z of [1.7, 2.6, 3.5, 4.4]) strip(a, b, -2.98, z, -2.98, z + 0.05, [0.66, 0.72, 0.76], R);
+      strip(a, b, 1.72, 0, 1.72, 0.92, [0.34, 0.34, 0.35], R); strip(a, b, 1.72, 0.93, 9.7, 0.93, K.floor, R); strip(a, b, 2.45, 0.94, 2.6, 0.94, [0.97, 0.97, 0.95], R); strip(a, b, 1.72, 0.94, 1.86, 0.94, [0.85, 0.85, 0.82], R); strip(a, b, 8.8, 0.94, 8.95, 0.94, [0.97, 0.97, 0.95], R);
+      strip(a, b, 9.7, 0.93, 9.7, 0, [0.34, 0.34, 0.35], R); strip(a, b, 9.7, 0, 14.4, 0, [0.20, 0.19, 0.18], R); for (const s of [0.72, -0.72]) strip(a, b, 11.42 + s - 0.04, 0.14, 11.42 + s + 0.04, 0.14, [0.62, 0.64, 0.68], R);
+      strip(a, b, 14.4, 0, 14.4, 5.6, K.wall.map(v => v*0.94), R);
+      // both walls: panels with joints and a coloured band
+      for (const [y, s] of [[-2.985, 1], [14.385, 0.94]]){ strip(a, b, y, 2.62, y, 2.78, K.col.map(v => v*s), R); strip(a, b, y, 4.1, y, 4.14, K.wall.map(v => v*0.72), R); strip(a, b, y, 1.32, y, 1.36, K.wall.map(v => v*0.72), R); if (b - a > 1) for (const d of [a + 0.03, (a + b)/2]) strip(d, d + 0.04, y, 0.95, y, 5.6, K.wall.map(v => v*0.72), R); }
+      if (b - a > 1) for (const y of [2.9, 4.3, 7.2, 8.4]) strip(a, a + 0.05, y - 0.7, 0.936, y + 0.7, 0.936, K.floor.map(v => v*0.82), R);
+      for (const y of [2.6, 8.7]) strip(a, b, y - 0.14, 5.5, y + 0.14, 5.5, [1, 0.98, 0.92], 400);                                                          // light bands
+    }
+    for (let d = Math.ceil(Math.max(r0, from)/18)*18; d < Math.min(r1, to); d += 18) if (!inSt(d)) for (const s of [-1, 1]){ strip(d - 0.7, d + 0.7, s*3.0, 3.35, s*2.93, 3.55, [1, 0.93, 0.76], 230); strip(d - 2.2, d + 2.2, s*3.1, 3.05, s*3.05, 3.3, [0.42, 0.39, 0.33], 150); }
+    // where the tunnel ends you see the daylight; otherwise it fades into the dark
+    for (const d of [r0, r1]) if (d > from && d < to) face(d, -3.2, 0, 3.2, 6, sky, 700);
+    for (const d of [from + 0.5, to - 0.5]) if (d > r0 && d < r1 && !inSt(d)) face(d, -3.4, -0.2, 3.4, 6.2, dark);
+  }
+  const Q = {}, sign = (name, d, y, z, l) => { const q = Q[name] || (Q[name] = {p:[], u:[]}), h = l*0.156, a = pt(d - l/2, y, z), b = pt(d + l/2, y, z), fl = y < 0 ? 1 : 0; for (const [e, up, u] of [[a, 0, 0], [b, 0, 1], [b, 1, 1], [a, 0, 0], [b, 1, 1], [a, 1, 0]]){ q.p.push(e[0], e[1], z + up*h); q.u.push(fl ? 1 - u : u, up); } };
+  for (const st of T.sta){
+    if (st.d + SH < from || st.d - SH > to) continue; const K = stationLook(st.name), R = 190;
+    for (const e of [-1, 1]){ const d = st.d + e*SH; if (d < T.R[0][0] || d > T.R[T.R.length - 1][1]) continue; face(d, 3.15, 0, 14.4, 5.6, [0.40, 0.41, 0.43], R); face(d, -3.4, 5.6, 14.4, 6.2, [0.40, 0.41, 0.43], R); }
+    for (let i = -7; i <= 7; i++){
+      const d = st.d + i*13 + 5.3; box(d, 0.7, 5.35, 6.05, 0.93, 5.6, K.col, R);
+      if (i % 2) box(d + 4.5, 2.4, 5.5, 5.95, 1.32, 1.42, [0.62, 0.44, 0.28], R), box(d + 4.5, 2.4, 5.66, 5.74, 1.5, 1.95, [0.62, 0.44, 0.28], R);
+      else if (Math.abs(i) < 7){ box(d + 6, 1.3, 5.6, 5.85, 1.3, 3.0, [0.16, 0.20, 0.30], R); strip(d + 5.45, d + 6.55, 5.59, 1.6, 5.59, 2.85, [0.88, 0.90, 0.86], R); }
+      // name boards at eye level: over the platform, on the wall beside the train and on the far wall
+      sign(st.name, d + 5.9, 5.2, 2.36, 2.1); for (const e of [-0.95, 0.95]) box(d + 5.9 + e, 0.05, 5.18, 5.22, 2.68, 5.6, [0.45, 0.47, 0.50], R);
+      if (i % 2 === 0) sign(st.name, d + 6.5, -2.96, 1.95, 4), sign(st.name, d + 6.5, 14.36, 2.9, 5);
+      else { strip(d + 4.9, d + 8.1, 14.36, 1.7, 14.36, 3.9, [0.92, 0.92, 0.90], R); strip(d + 5.0, d + 8.0, 14.35, 1.8, 14.35, 3.8, [0.26, 0.42, 0.56], R); const c = [[0.78, 0.30, 0.26], [0.22, 0.46, 0.62], [0.86, 0.70, 0.28], [0.32, 0.56, 0.42]][(i + 7)/2 & 3]; strip(d + 4.9, d + 8.1, -2.96, 1.5, -2.96, 3.6, [0.92, 0.92, 0.90], R); strip(d + 5.0, d + 8.0, -2.95, 1.6, -2.95, 3.5, c, R); }
+      // people waiting, looking at the train
+      for (const q of [0, 1]){ const h = Math.abs(Math.sin((i*7 + q*3 + st.d)*12.9898))*43758.5 % 1; if (h < 0.35) continue; const M = tunPerson(Math.floor(h*50) % 5), dd = d + 2 + q*4.6 + h*2, y0 = 3.1 + h*1.7, f = frame(Math.round(dd)), tw = (h - 0.5)*1.4, cs = Math.cos(tw), sn = Math.sin(tw);
+        const o0 = pt(Math.round(dd), y0, 0.93); for (let k = 0; k < M.p.length; k++){ const [x, y, z] = M.p[k], a = x*cs - y*sn, b = x*sn + y*cs; P.push(o0[0] + f[3]*a + f[2]*b, o0[1] - f[2]*a + f[3]*b, o0[2] + z); C.push(...M.c[k]); } }
+    }
+  }
+  const G = L.tun.m.geometry; G.dispose(); const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3)); L.tun.m.geometry = g;
+  for (const k in L.tun.signs) L.tun.signs[k].visible = false;
+  for (const name in Q){ const m = stationSign(L, name), g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(Q[name].p, 3)); g2.setAttribute("uv", new THREE.Float32BufferAttribute(Q[name].u, 2)); m.geometry.dispose(); m.geometry = g2; m.visible = true; }
+}
 /* the inside of the ridden vehicle, a sign with the next stop, and tunnel walls in the City Tunnel */
 function placeInterior(L, o, m0){
   if (!L.inside){
     L.insideMat = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide}); L.inside = {};
     const cv = L.signCv = document.createElement("canvas"); cv.width = 1024; cv.height = 256; L.signTx = new THREE.CanvasTexture(cv);
     L.sign = new THREE.Mesh(new THREE.PlaneBufferGeometry(1.12, 0.28), new THREE.MeshBasicMaterial({map:L.signTx})); L.sign.frustumCulled = false; L.sign.renderOrder = 13;
-    const tube = [], w = [0.16, 0.17, 0.19], B = (...a) => tube.push([G3.box(...a.slice(0, 6)), a[6]]);
-    for (const s of [-1, 1]) B(150, 0.3, 7, 0, s*3.4, 2.5, w), B(150, 0.12, 0.12, 0, s*3.2, 1.2, [0.30, 0.31, 0.33]); B(150, 7, 0.3, 0, 0, 6.2, w); B(150, 7, 0.05, 0, 0, 0.18, [0.12, 0.12, 0.13]); for (const x of [-75, 75]) B(0.3, 7, 7, x, 0, 2.5, [0.02, 0.02, 0.03]);
-    L.tube = new THREE.Mesh(mergeParts(tube), new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide})); const lamps = []; for (let i = -7; i <= 7; i++) for (const s of [-1, 1]) lamps.push([G3.box(1.1, 0.06, 0.16, i*10, s*3.2, 3.6), [1, 0.93, 0.74]]);
-    L.tubeL = new THREE.Mesh(mergeParts(lamps), L.tube.material); for (const m of [L.tube, L.tubeL, L.sign]){ m.visible = false; m.matrixAutoUpdate = false; m.frustumCulled = false; L.scene.add(m); }
+    L.sign.visible = false; L.sign.matrixAutoUpdate = false; L.scene.add(L.sign);
     L.iT = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler(), new THREE.Vector3(), new THREE.Vector3()];
   }
   for (const k in L.inside) for (const m of L.inside[k]) m.visible = false;
-  L.tube.visible = L.tubeL.visible = L.sign.visible = false;
+  L.sign.visible = false; if (L.tun) L.tun.g.visible = false;
   const veh = EX.on && EX.ride && EX.ride.veh; if (!veh) return;
   const lay = LAYOUT[veh.type] || LAYOUT[3], [m, q, e, v, s] = L.iT, b = clamp(0.80 + 0.20*atm.day, 0.8, 1); L.insideMat.color.setRGB(b, b, b*(1 - 0.05*atm.night));
   const mat = (c, x = 0) => { const g = mercOrigin(c.lon, c.lat), k = g.m/m0; e.set(0, -c.pitch, Math.PI/2 - c.brg*Math.PI/180, "ZYX"); return new THREE.Matrix4().compose(v.set((g.x - o.x)/m0, -(g.y - o.y)/m0, (c.z + 0.02)*k), q.setFromEuler(e), s.set(k, k, k)).multiply(m.makeTranslation(x, 0, 0)); };
@@ -244,7 +336,7 @@ function placeInterior(L, o, m0){
       const V = VEH3[key], w = Math.max(-1, Math.min(1, 1)), M = I.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(interiorOf(key).userData.x1 - 0.5, 0, V.ceil - 0.24)).multiply(new THREE.Matrix4().makeRotationZ(-Math.PI/2)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
       if (EX.ride.seat !== "front"){ L.sign.matrix.copy(M); L.sign.visible = true; drawSign(L, veh); }
     }
-    if (i === 0 && veh.pos.tunnel){ const mid = carPose(veh, 0, lay.half, false); L.tube.matrix.copy(mat(mid)); L.tubeL.matrix.copy(mat(mid, -(veh.dist % 10))); L.tube.visible = L.tubeL.visible = true; }
+    if (i === 0 && POV.tunnel) placeTunnel(L, veh, o, m0);
   });
 }
 function drawSign(L, veh){
@@ -257,6 +349,67 @@ function drawSign(L, veh){
 
 // choosing another place on the map (menu, search, follow ...) ends the explore mode
 for (const f of ["flyTo", "easeTo", "fitBounds"]){ const old = map[f].bind(map); map[f] = (...a) => { if (POV.on) stopExplore(); return old(...a); }; }
+
+/* ---------------- in the water: people swim, cars float on air tubes ---------------- */
+const WET = {v:0, on:false, at:0, rings:[], drops:[], next:0};
+const wetZ = () => -WATER.depth*WET.v;                       // how far below the street the walker or car is
+function wetStep(dt){
+  const now = performance.now();
+  if (now - WET.at > 90){ WET.at = now; const x = EX.lon*C_KX, y = EX.lat*C_KY, dry = !state.opts.water || atm.snow || bridgeZ(EX.lon, EX.lat, EX.heading, "road") > 0 || segAt(x, y, 0.6, r => r.kind !== "tram");       // on a bridge
+    const wet = !dry && waterAt(EX.lon, EX.lat);
+    if (wet && !WET.on){ splash(EX.mode === "walk" ? 26 : 60, EX.mode === "walk" ? 2.2 : 4); EX.speed *= 0.35; exToast(EX.mode === "walk" ? L2("🏊 Splash! You are swimming", "🏊 Platsch! Du schwimmst") : L2("🛟 Splash! The car floats", "🛟 Platsch! Das Auto schwimmt")); }
+    else if (!wet && WET.on) splash(10, 1.4);
+    WET.on = wet; }
+  WET.v += ((WET.on ? 1 : 0) - WET.v)*Math.min(1, dt*(WET.on ? 5 : 4)); if (WET.v < 0.004) WET.v = 0;
+  if (WET.on) EX.speed = clamp(EX.speed, -1, EX.mode === "walk" ? (EX.run || Math.hypot(EX.stick.x, EX.stick.y) > 0.9 ? 1.9 : 1.1) : 3.6);
+  if (WET.on && now > WET.next){ WET.next = now + (Math.abs(EX.speed) > 0.3 ? 260 : 1100); ring(EX.mode === "walk" ? 0.5 : 1.8, 0.55); if (EX.mode === "walk" && EX.speed > 0.4) splash(2, 0.9, 1.0); else if (EX.speed > 1.2) splash(3, 1.1, 1.9); }
+  for (const r of WET.rings) r.t += dt; WET.rings = WET.rings.filter(r => r.t < 2.4);
+  for (const d of WET.drops){ d.vz -= 9.8*dt; d.x += d.vx*dt; d.y += d.vy*dt; d.z += d.vz*dt; } WET.drops = WET.drops.filter(d => d.z > -0.05 || d.vz > 0);
+}
+function ring(r, a){ WET.rings.push({lon:EX.lon, lat:EX.lat, r, a, t:0}); if (WET.rings.length > 40) WET.rings.shift(); }
+function splash(n, v, ahead = 0){
+  const h = EX.heading*Math.PI/180;
+  for (let i = 0; i < n && WET.drops.length < 90; i++){ const a = Math.random()*6.283, s = v*(0.3 + Math.random()*0.5); WET.drops.push({lon:EX.lon, lat:EX.lat, x:Math.sin(h)*ahead + Math.cos(a)*0.4, y:Math.cos(h)*ahead + Math.sin(a)*0.4, z:0, vx:Math.cos(a)*s, vy:Math.sin(a)*s, vz:v*(0.8 + Math.random()*0.8), r:0.03 + Math.random()*0.05}); }
+  if (n > 5) for (const [r, a] of [[0.4, 0.9], [1.0, 0.7], [1.7, 0.5]]) ring(r, a);
+}
+function placeWet(L, m, key, o, m0, k){                     // m: the shown walker or car
+  if (!L.wet){
+    const ringM = new THREE.InstancedMesh(new THREE.RingGeometry(0.86, 1, 40), new THREE.MeshBasicMaterial({transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide}), 40), dropM = new THREE.InstancedMesh(new THREE.SphereBufferGeometry(1, 6, 5), new THREE.MeshBasicMaterial({color:0xe6f6ff}), 90);
+    const tube = new THREE.Group(), tm = new THREE.MeshLambertMaterial({color:0xff7a1a}), wm = new THREE.MeshLambertMaterial({color:0xffffff});
+    for (const s of [-1, 1]){ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 1, 16), tm); c.position.y = s; tube.add(c); for (const x of [-0.5, 0.5]){ const b = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), tm); b.position.set(x, s, 0); b.userData.x = x; tube.add(b); } for (const x of [-0.25, 0.25]){ const b = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16), wm); b.rotation.z = Math.PI/2; b.position.set(x, s, 0); b.userData.x = x; tube.add(b); } c.rotation.z = Math.PI/2; c.userData.len = true; }
+    ringM.setColorAt(0, new THREE.Color(1, 1, 1)); for (const q of [ringM, dropM]){ q.frustumCulled = false; L.scene.add(q); } ringM.renderOrder = 3; L.scene.add(tube);
+    L.wet = {ringM, dropM, tube, plane:new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), M:new THREE.Matrix4(), c:new THREE.Color()};
+  }
+  const W = L.wet, on = !!m && WET.v > 0, zw = (-WATER.depth + 0.02), night = 1 - 0.6*atm.night; L.renderer.localClippingEnabled = true;
+  if (m){
+    const clip = on && WET.on && WET.v > 0.85; if (clip) W.plane.constant = -zw*k; if (m.clip !== clip){ m.clip = clip; m.g.traverse(q => { if (q.isMesh) for (const a of [].concat(q.material)){ a.clippingPlanes = clip ? [W.plane] : null; a.needsUpdate = true; } }); }
+  }
+  let n = 0; if (EX.on) for (const r of WET.rings){ const g = mercOrigin(r.lon, r.lat), s = (r.r + r.t*1.5)*k, a = r.a*(1 - r.t/2.4)*0.55*night; W.ringM.setMatrixAt(n, W.M.makeScale(s, s, 1).setPosition((g.x - o.x)/m0, -(g.y - o.y)/m0, zw*k)); W.ringM.setColorAt(n++, W.c.setRGB(a, a, a)); }
+  W.ringM.count = n; W.ringM.instanceMatrix.needsUpdate = true; if (W.ringM.instanceColor) W.ringM.instanceColor.needsUpdate = true;
+  n = 0; if (EX.on) for (const d of WET.drops){ const g = mercOrigin(d.lon, d.lat); W.dropM.setMatrixAt(n++, W.M.makeScale(d.r*k, d.r*k, d.r*k).setPosition((g.x - o.x)/m0 + d.x*k, -(g.y - o.y)/m0 + d.y*k, (zw + d.z)*k)); }
+  W.dropM.count = n; W.dropM.instanceMatrix.needsUpdate = true;
+  W.tube.visible = on && key !== "walk" && WET.v > 0.3;
+  if (W.tube.visible){                                        // two air tubes beside the car, blown up in a moment
+    const V = VEH[key], c = V.circles, len = (Math.max(...c.map(q => q[0] + q[1])) - Math.min(...c.map(q => q[0] - q[1])))*0.8, wide = Math.max(...c.map(q => q[1])) + 0.12, b = Math.min(1, (WET.v - 0.3)/0.6);
+    for (const q of W.tube.children){ q.position.y = Math.sign(q.position.y)*wide; if (q.userData.len) q.scale.set(b, len, b); else { q.position.x = q.userData.x*len; q.scale.setScalar(b); } }
+    const h = Math.PI/2 - EX.heading*Math.PI/180; W.tube.rotation.set(0, 0, h); W.tube.scale.setScalar(k*(V.scale || 1)); W.tube.position.set(m.g.position.x, m.g.position.y, (zw + 0.12 + Math.sin(performance.now()/520)*0.05)*k);
+  }
+}
+// where the person or car sits in the water: called when it is placed
+function wetPose(m, key, k){
+  const w = WET.v; m.g.rotation.order = "ZYX"; if (!w){ m.g.rotation.y = m.g.rotation.x = 0; return; }
+  const t = performance.now()/1000, bob = Math.sin(t*1.9)*0.05*w, h = Math.PI/2 - EX.heading*Math.PI/180;
+  if (key === "walk"){
+    const sw = clamp((w - 0.4)/0.6, 0, 1)*clamp(0.25 + Math.abs(EX.speed)*1.2, 0, 1), back = 0.95*sw;       // upright when treading water, flat when swimming
+    m.g.rotation.y = 1.36*sw; m.g.position.z += (-WATER.depth*w - 1.38*w*(1 - sw) - 0.14*sw + bob)*k; m.g.position.x -= Math.cos(h)*back*k; m.g.position.y -= Math.sin(h)*back*k;
+    if (WET.on && w > 0.4){ const a = t*(2.6 + Math.abs(EX.speed)*1.7), P = m.p, set = (l, r, b) => { l.rotation.set(0, r, 0); l.userData.bend.rotation.y = b; };
+      if (sw > 0.5){ set(P.armL, -a, -0.25); set(P.armR, -a + Math.PI, -0.25); set(P.legL, Math.sin(t*9)*0.28, 0.12); set(P.legR, -Math.sin(t*9)*0.28, 0.12); }
+      else { P.armL.rotation.set(1.25 + Math.sin(t*3)*0.25, 0, 0); P.armR.rotation.set(-1.25 - Math.sin(t*3)*0.25, 0, 0); set(P.legL, Math.sin(t*3)*0.4, 0.4); set(P.legR, -Math.sin(t*3)*0.4, 0.4); } }
+  } else {
+    const dive = WET.on ? Math.sin(Math.min(1, w)*Math.PI)*0.28 : -Math.sin(w*Math.PI)*0.16;
+    m.g.rotation.y = dive + Math.sin(t*1.5)*0.025*w; m.g.rotation.x = Math.sin(t*1.15)*0.035*w; m.g.position.z += (-WATER.depth*w - 0.42*w + bob)*k;
+  }
+}
 
 /* ---------------- one step of the explore mode that is not walking or driving ---------------- */
 function exSpecial(dt){                                              // true: the camera is done for this frame

@@ -319,6 +319,79 @@ function settleStop(s){
   if (got){ s.kind = got[0]; Object.assign(s, mercOrigin((s.X + s.rx*got[1])/C_KX, (s.Y + s.ry*got[1])/C_KY)); }
   if (was !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true;                      // people and parked cars follow
 }
+/* ---------------- S-Bahn platforms above ground: along the real track, beside it where there is room ---------------- */
+const PLAT = {list:null, from:null};
+function sbahnPlatforms(){
+  const seen = new Set(), out = [];
+  for (const trip of state.data.trips){
+    if (routeOf(trip).type !== 2) continue;
+    for (let i = 0; i < trip.stops.length; i++){
+      const s = trip.stops[i], key = s[2].toFixed(4) + s[3].toFixed(4) + s[4]; if (s.border || seen.has(key) || TUNNEL_STOPS.has(s[4]) || !inCity(s[2], s[3])) continue; seen.add(key);
+      const last = i === trip.stops.length - 1, si = last ? i - 1 : i, seg = tripSeg(trip, si); if (!seg || seg.total < 60) continue;
+      const veh = {trip, si, dist:last ? seg.total : 0, type:2}, P = [];
+      for (let d = -66; d <= 66; d += 6){ const p = pointOnTrip(veh, d), a = pointOnTrip(veh, d - 3), b = pointOnTrip(veh, d + 3), brg = bearingOf([a.lon, a.lat], [b.lon, b.lat]), h = brg*Math.PI/180; P.push({x:p.lon*SNAP_KX, y:p.lat*SNAP_KY, nx:-Math.cos(h), ny:Math.sin(h), z:tripZ(veh, d, p, brg, "rail")}); }
+      // free width on the left (+1) and right (-1): distance to the next track
+      const room = sd => { let w = 12; for (const q of [P[2], P[6], P[11], P[16], P[20]]) for (const t of snapAll("rail", q.x + q.nx*sd*6, q.y + q.ny*sd*6, 7)){ const u = sd*((t.x - q.x)*q.nx + (t.y - q.y)*q.ny); if (u > 1.2) w = Math.min(w, u); } return w; };
+      const wl = room(1), wr = room(-1), fits = w => w >= 12 ? 4 : w - 3.3, l = fits(wl), r = fits(wr), sd = r >= 2.6 && (wr < 12 || l < 2.6 || wl >= 12) ? -1 : l >= 2.6 ? 1 : 0; if (!sd) continue;
+      const w = Math.min(8, sd > 0 ? l : r), m = P[11], cx = m.x + m.nx*sd*(1.65 + w/2), cy = m.y + m.ny*sd*(1.65 + w/2);
+      if (out.some(o => Math.hypot(o.cx - cx, o.cy - cy) < 45 && Math.abs((o.cx - cx)*m.nx + (o.cy - cy)*m.ny) < (o.w + w)/2 + 0.5)) continue;      // the other direction shares it
+      out.push({P, sd, w, cx, cy, name:s[4].replace(/^S-Bf\. /, "")});
+    }
+  }
+  return out;
+}
+function platformMesh(pl){
+  const pos = [], col = [], quad = (a, b, c, d, k) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let i = 0; i < 6; i++) col.push(...k); }, {P, sd, w} = pl;
+  const at = (f, y, z) => { const i = Math.max(0, Math.min(P.length - 1.001, f)), k = Math.floor(i), t = i - k, a = P[k], b = P[k+1], m = q => a[q] + (b[q] - a[q])*t; return [m("x") + m("nx")*y*sd - pl.cx, m("y") + m("ny")*y*sd - pl.cy, m("z") + z]; };
+  const strip = (f0, f1, y0, z0, y1, z1, k) => quad(at(f0, y0, z0), at(f1, y0, z0), at(f1, y1, z1), at(f0, y1, z1), k), n = P.length - 1, y0 = 1.65, y1 = 1.65 + w, H = 0.92;
+  const box = (f0, f1, a, b, z0, z1, k) => { const dk = k.map(v => v*0.8); strip(f0, f1, a, z1, b, z1, k); strip(f0, f1, a, z0, b, z0, dk); strip(f0, f1, a, z0, a, z1, dk); strip(f0, f1, b, z0, b, z1, dk); for (const f of [f0, f1]) quad(at(f, a, z0), at(f, b, z0), at(f, b, z1), at(f, a, z1), dk); };
+  for (let i = 0; i < n; i++){ strip(i, i + 1, y0, H, y1, H, [0.74, 0.73, 0.70]); strip(i, i + 1, y0, -0.1, y0, H, [0.52, 0.52, 0.51]); strip(i, i + 1, y1, -0.1, y1, H, [0.52, 0.52, 0.51]); strip(i, i + 1, y0 + 0.7, H + 0.012, y0 + 0.86, H + 0.012, [0.97, 0.97, 0.95]); }
+  for (const f of [0, n]) quad(at(f, y0, -0.1), at(f, y1, -0.1), at(f, y1, H), at(f, y0, H), [0.5, 0.5, 0.49]);
+  const c = (y0 + y1)/2 + 0.2; box(7.5, 14.5, c - Math.min(1.9, w*0.4), c + Math.min(1.9, w*0.4), H + 3.1, H + 3.25, [0.34, 0.38, 0.42]);             // roof on posts, benches, lamps, the blue name boards
+  for (let f = 8; f <= 14; f += 1.5){ box(f - 0.02, f + 0.02, c - 0.08, c + 0.08, H, H + 3.1, [0.45, 0.48, 0.51]); if (f < 13) box(f + 0.5, f + 0.85, c - 0.2, c + 0.25, H + 0.42, H + 0.5, [0.60, 0.42, 0.26]); }
+  for (const f of [1.5, 4.5, 17.5, 20.5]) box(f - 0.012, f + 0.012, c - 0.06, c + 0.06, H, H + 4.4, [0.40, 0.43, 0.46]), box(f - 0.02, f + 0.02, c - 0.7, c + 0.7, H + 4.35, H + 4.45, [0.80, 0.81, 0.80]);
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const G = new THREE.Group(), body = new THREE.Mesh(g, PLAT.mat || (PLAT.mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}))); body.frustumCulled = false; G.add(body);
+  const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 160; const x = cv.getContext("2d"); x.fillStyle = "#14328c"; x.fillRect(0, 0, 1024, 160); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; let px = 96; do x.font = `700 ${px}px Inter, Arial, sans-serif`; while (x.measureText(pl.name).width > 960 && (px -= 4) > 30); x.fillText(pl.name, 512, 84);
+  const sp = [], uv = []; for (const f of [3, 11, 19]) for (const s of [1, -1]){ const y = c + s*0.06, a = at(f - 0.32, y, H + 2.2), b = at(f + 0.32, y, H + 2.2), fl = s*sd > 0; for (const [e, u, up] of [[a, 0, 0], [b, 1, 0], [b, 1, 1], [a, 0, 0], [b, 1, 1], [a, 0, 1]]){ sp.push(e[0], e[1], e[2] + up*0.6); uv.push(fl ? 1 - u : u, up); } }
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); g2.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); const sm = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv), side:THREE.DoubleSide})); sm.frustumCulled = false; G.add(sm);
+  return G;
+}
+function placePlatforms(L, o, m0){
+  const on = map.getZoom() >= 15 && state.opts.stops && state.data && SNAP.ready && BRIDGES.O && stopIndex.size;
+  if (on && PLAT.from !== state.data){ for (const p of PLAT.list || []) if (p.mesh) L.scene.remove(p.mesh); PLAT.from = state.data; PLAT.list = sbahnPlatforms(); }
+  for (const p of PLAT.list || []){
+    const G = p.G || (p.G = mercOrigin(p.cx/SNAP_KX, p.cy/SNAP_KY)), x = (G.x - o.x)/m0, y = -(G.y - o.y)/m0, near = on && x*x + y*y < 1800*1800;
+    if (near && !p.mesh){ p.mesh = platformMesh(p); L.scene.add(p.mesh); }
+    if (p.mesh){ p.mesh.visible = near; if (near){ p.mesh.position.set(x, y, 0.03); p.mesh.scale.setScalar(G.m/m0); } }
+  }
+}
+/* ---------------- the ground around cuttings ----------------
+   The flat map does not hide what lies below it. So near every cutting an invisible sheet at street level hides
+   whatever is below, except through the openings themselves (marked in the stencil, bit 128). */
+function placeGround(L, o, m0){
+  if (typeof BRIDGES === "undefined" || !BRIDGES.O) return;
+  if (!L.ground){
+    const open = [], cells = new Set(), mark = (x, y) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cells.add((Math.floor(x/40) + i) + "," + (Math.floor(y/40) + j)); };
+    for (const it of BRIDGES.items){
+      if (it.b === 9){ const v = it.v.map(q => brXY(q[0], q[1])); for (const i of it.t) open.push(v[i][0], v[i][1], 0); }
+      else if (it.b === 5) it.xy.forEach(q => mark(...q));
+      else if (it.b === 2) for (let i = 0; i + 1 < it.xy.length; i++){
+        if (it.p[i][2] > -0.05 && it.p[i+1][2] > -0.05) continue;
+        const a = it.xy[i], b = it.xy[i+1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = it.w/2 + 0.75, ux = (b[0] - a[0])/d*0.4, uy = (b[1] - a[1])/d*0.4, nx = -uy/0.4*w, ny = ux/0.4*w; mark(...a); mark(...b);
+        const q = [[a[0] - ux + nx, a[1] - uy + ny], [a[0] - ux - nx, a[1] - uy - ny], [b[0] + ux - nx, b[1] + uy - ny], [b[0] + ux + nx, b[1] + uy + ny]]; for (const k of [0, 1, 2, 0, 2, 3]) open.push(q[k][0], q[k][1], 0);
+      }
+    }
+    const lid = []; for (const c of cells){ const [i, j] = c.split(",").map(Number), x = i*40, y = j*40; for (const [u, v] of [[0, 0], [40, 0], [40, 40], [0, 0], [40, 40], [0, 40]]) lid.push(x + u, y + v, -0.04); }
+    const geo = a => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(a, 3)); return g; }, base = {colorWrite:false, side:THREE.DoubleSide, stencilWrite:true, stencilWriteMask:128, stencilFuncMask:128};
+    const g1 = geo(lid), m = (g, order, opt) => { const q = new THREE.Mesh(g, new THREE.MeshBasicMaterial({...base, ...opt})); q.frustumCulled = false; q.matrixAutoUpdate = false; q.renderOrder = order; L.scene.add(q); return q; };
+    L.ground = [m(g1, -30, {depthTest:false, depthWrite:false, stencilRef:0, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}),
+                m(geo(open), -29, {depthTest:false, depthWrite:false, stencilRef:128, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}),
+                m(g1, -28, {depthTest:true, depthWrite:true, stencilRef:128, stencilFunc:THREE.NotEqualStencilFunc, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:2})];
+  }
+  const O = BRIDGES.O, k = O.m/m0, on = map.getZoom() >= 14.6 && state.opts.buildings3d !== false;
+  for (const q of L.ground){ q.visible = on; q.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0); }
+}
 function placeStops3D(L, o, m0){
   if (!L.stops3d){
     L.stops3d = {}; const mat = new THREE.MeshLambertMaterial({vertexColors:true});
@@ -339,6 +412,7 @@ function placeStops3D(L, o, m0){
       L.stops3d[s.kind].setMatrixAt(n[s.kind]++, T.m.compose(T.v, T.q, T.s));
     }
   }
+  placePlatforms(L, o, m0);
   for (const k in n){ L.stops3d[k].count = n[k]; L.stops3d[k].instanceMatrix.needsUpdate = true; }
 }
 

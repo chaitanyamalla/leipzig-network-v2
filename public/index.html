@@ -78,6 +78,12 @@
   .veh .tunnel-tag{display:none;font-size:9px;font-weight:700;color:#fff;background:rgba(20,30,45,.78);
     border-radius:999px;padding:2px 6px;margin-top:2px;white-space:nowrap}
   .veh.tunnel .tunnel-tag{display:block}
+  button.linechip{border:0;font-family:inherit;cursor:pointer;min-height:30px;min-width:34px;margin:2px 0;transition:opacity .15s,box-shadow .15s}
+  .linechip.dim{opacity:.38} .linechip.on{box-shadow:0 0 0 2px #fff,0 0 0 4px #1d4ed8}
+  .deprow{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;margin-top:4px;padding:4px 8px;border:0;border-radius:10px;background:rgba(20,33,58,.06);color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer}
+  .deprow time{font-weight:700;font-variant-numeric:tabular-nums} .deprow .to{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .deprow i{font-style:normal;color:#16a34a}
+  #cardNext{max-height:260px;overflow-y:auto;overscroll-behavior:contain}
+  body.night .deprow{background:rgba(255,255,255,.08)}
   .linechip{display:inline-block;color:#fff;font-weight:800;font-size:12px;
     border-radius:999px;padding:3px 9px;margin:2px 1px}
   .landmark{pointer-events:none;text-align:center;transform:translate(-50%,-100%)}
@@ -192,7 +198,7 @@
     #about .close{position:sticky;top:-6px;float:right;margin:-6px -8px 0 0;width:40px;height:40px;font-size:24px;
       border-radius:50%;background:rgba(255,255,255,.95)!important;box-shadow:0 2px 8px rgba(20,30,45,.15);z-index:1}
     body.night #about .close{background:rgba(29,38,51,.95)!important}
-    #card{width:220px;max-height:38vh;padding:8px 10px}
+    #card{width:220px;max-height:none;padding:8px 10px} #cardNext{max-height:19vh}
     #card h2{font-size:14px}#card p{font-size:12px}
     #controls{bottom:6px;width:calc(100% - 12px);padding:5px 8px 3px;border-radius:10px}
     #row{gap:4px}
@@ -366,7 +372,8 @@
     body.glass #controls{padding:8px 10px 5px;border-radius:16px}
     body.glass #controls button.ctl, body.glass #controls select{height:34px;padding:0 9px;font-size:12px;border-radius:10px}
     body.glass #controls select{padding-right:22px}
-    body.glass #controls #play{width:36px;height:36px;padding:0;border-radius:50%}
+    body.glass #controls #play{flex:none;width:36px;min-width:36px;height:36px;padding:0;border-radius:50%}
+    body.glass #head select{min-width:0;padding-right:24px;text-overflow:ellipsis}
     body.glass #clock{font-size:16px;min-width:70px} body.glass #hist{height:16px;margin-top:6px}
     body.glass .ticks{font-size:9px}
     body.glass #layers, body.glass #sky{top:62px;left:6px;right:6px;width:auto}
@@ -521,6 +528,7 @@ const DE = {
   "Explore the city in 3D":"Die Stadt in 3D erkunden", "🚶 Walk":"🚶 Gehen", "🚗 Drive":"🚗 Fahren",
   "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel to move, drag the picture to turn.":
     "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: mit dem Rad bewegen, zum Drehen über das Bild ziehen.",
+  "Not on the road yet. Starts":"Noch nicht unterwegs. Startet",
   "Arrows / WASD · drag to turn · Esc":"Pfeile / WASD · ziehen zum Drehen · Esc",
   "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Run":"Rennen", "Exit":"Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
   "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
@@ -970,12 +978,12 @@ function brIndex(){
   BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
     it.xy = it.p.map(p => brXY(p[0], p[1]));
-    if (it.b >= 3) continue;                       // rivers stay low
+    if (it.b >= 3 && it.b !== 8) continue;         // rivers stay low
     const pad = it.k === "road" ? it.w/2 + 2 : 3;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
-      const seg = {k:it.k, w:it.w, ax, ay, az:it.p[i][2], bz:it.p[i+1][2], dx:(bx - ax)/len, dy:(by - ay)/len, len};
+      const seg = {k:it.k, w:it.w, it, prof:it.b === 8, ax, ay, az:it.p[i][2], bz:it.p[i+1][2], dx:(bx - ax)/len, dy:(by - ay)/len, len};
       for (let cx = Math.floor((Math.min(ax, bx) - pad)/BR_G); cx <= Math.floor((Math.max(ax, bx) + pad)/BR_G); cx++)
         for (let cy = Math.floor((Math.min(ay, by) - pad)/BR_G); cy <= Math.floor((Math.max(ay, by) + pad)/BR_G); cy++){
           const key = cx + "," + cy; let a = BRIDGES.grid.get(key);
@@ -990,22 +998,89 @@ function bridgeZ(lon, lat, brgDeg, kind){
   const [x, y] = brXY(lon, lat), a = BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G));
   if (!a) return 0;
   const hx = Math.sin(brgDeg*Math.PI/180), hy = Math.cos(brgDeg*Math.PI/180);
-  let best = Infinity, z = 0;
+  let best = Infinity, z = 0, prof = false;
   for (const s of a){
-    if (s.k !== kind) continue;
+    if (s.k !== kind || prof && !s.prof) continue;
     if (Math.abs(s.dx*hx + s.dy*hy) < 0.8) continue;          // crossing underneath, not riding on it
     const t = Math.max(0, Math.min(s.len, (x - s.ax)*s.dx + (y - s.ay)*s.dy));
     const d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y);
-    const tol = kind === "road" ? s.w/2 + 1 : 2.4;
+    const tol = kind === "road" ? s.w/2 + 1 : s.prof ? (kind === "rail" ? 3.6 : 3.4) : 2.4;
+    if (s.prof){ if (d < tol && (!prof || d < best)){ prof = true; best = d; z = s.az + (s.bz - s.az)*t/s.len; } continue; }   // the track's own height: the nearest one
     if (d < tol){ const zz = s.az + (s.bz - s.az)*t/s.len; if (Math.abs(zz) > Math.abs(z)) z = zz; best = Math.min(best, d); }   // overlapping pieces: the higher/deeper one
   }
   return z;
+}
+// is this point over a cutting (an opening in the ground)?
+function inOpening(lon, lat, pad = 0){
+  if (!BRIDGES.O) return false;
+  if (!BRIDGES.open){
+    const M = BRIDGES.open = new Map();
+    for (const it of BRIDGES.items) if (it.b === 9){ const v = it.v.map(q => brXY(q[0], q[1]));
+      for (let i = 0; i < it.t.length; i += 3){ const T = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]], X = T.map(q => q[0]), Y = T.map(q => q[1]);
+        for (let a = Math.floor(Math.min(...X)/BR_G); a <= Math.floor(Math.max(...X)/BR_G); a++) for (let b = Math.floor(Math.min(...Y)/BR_G); b <= Math.floor(Math.max(...Y)/BR_G); b++){ const k = a + "," + b; if (!M.has(k)) M.set(k, []); M.get(k).push(T); } } }
+  }
+  const [x0, y0] = brXY(lon, lat), hit = (x, y) => (BRIDGES.open.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(([a, b, c]) => { const s = (p, q) => (q[0] - p[0])*(y - p[1]) - (q[1] - p[1])*(x - p[0]), u = s(a, b), v = s(b, c), w = s(c, a); return u >= 0 && v >= 0 && w >= 0 || u <= 0 && v <= 0 && w <= 0; });
+  return hit(x0, y0) || pad > 0 && (hit(x0 + pad, y0) || hit(x0 - pad, y0) || hit(x0, y0 + pad) || hit(x0, y0 - pad));
+}
+// is there another deck at this point and height? (then no railing goes across it)
+function deckBeside(x, y, z, it){
+  for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){
+    if (s.it === it || s.prof || s.it.b > 1) continue;
+    const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t < -0.5 || t > s.len + 0.5 || Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) > s.w/2 + 0.1) continue;
+    if (Math.abs(s.az + (s.bz - s.az)*t/s.len - z) < 1.1) return true;
+  }
+  return false;
 }
 function buildBridgeMesh(L){
   const P = [], C = [];
   const tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...col); };
   const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
+  // a railing with posts and two bars from a to b ([x, y, z of the ground])
+  const fence = (a, b, h, it) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(len/2.6)), at = i => [0, 1, 2].map(k => a[k] + (b[k] - a[k])*i/n), ux = (b[0] - a[0])/(len || 1)*0.05, uy = (b[1] - a[1])/(len || 1)*0.05;
+    for (let i = 0; i < n; i++){
+      const p = at(i), q = at(i + 1); if (it && deckBeside((p[0] + q[0])/2, (p[1] + q[1])/2, (p[2] + q[2])/2, it)) continue;
+      for (const [z0, z1] of [[h - 0.07, h], [h*0.5 - 0.03, h*0.5 + 0.03]]) quad([p[0], p[1], p[2] + z0], [q[0], q[1], q[2] + z0], [q[0], q[1], q[2] + z1], [p[0], p[1], p[2] + z1], BR_RAIL);
+      quad([p[0] - ux, p[1] - uy, p[2]], [p[0] + ux, p[1] + uy, p[2]], [p[0] + ux, p[1] + uy, p[2] + h], [p[0] - ux, p[1] - uy, p[2] + h], BR_RAIL);
+    }
+  };
+  const BED = {rail:[0.43,0.40,0.37], tram:[0.45,0.44,0.42]}, WALL2 = BR_WALL.map(v => v*0.82);
   for (const it of BRIDGES.items){
+    if (it.b === 8 || it.b === 9 || it.h) continue;                 // heights only, or part of a slab
+    if (it.b === 5){                                               // the floor of a cutting, one strip per track
+      const l = it.l.map(q => brXY(q[0], q[1])), r = it.r.map(q => brXY(q[0], q[1]));
+      for (let i = 0; i + 1 < l.length; i++){
+        const z0 = it.p[i][2], z1 = it.p[i+1][2]; quad([...l[i], z0], [...r[i], z0], [...r[i+1], z1], [...l[i+1], z1], BED[it.k]);
+        if (it.rail){ const a = it.xy[i], b = it.xy[i+1], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
+          for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
+      }
+      continue;
+    }
+    if (it.b === 6){                                               // its walls: darker at the foot, a parapet and a railing on top
+      for (let i = 0; i + 1 < it.xy.length; i++){
+        const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2]; if (z0 > -0.45 && z1 > -0.45) continue;
+        const under = it.u && it.u[i], T = under ? 0 : 0.3, m0 = z0*0.72, m1 = z1*0.72;
+        quad([...a, z0 - 0.2], [...b, z1 - 0.2], [...b, m1], [...a, m0], WALL2); quad([...a, m0], [...b, m1], [...b, T], [...a, T], BR_WALL);
+        if (under) continue;
+        const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d*0.2, ny = (b[0] - a[0])/d*0.2;
+        quad([a[0] + nx, a[1] + ny, T], [b[0] + nx, b[1] + ny, T], [b[0] - nx, b[1] - ny, T], [a[0] - nx, a[1] - ny, T], BR_SIDE);
+        for (const s of [1, -1]) quad([a[0] + nx*s, a[1] + ny*s, 0], [b[0] + nx*s, b[1] + ny*s, 0], [b[0] + nx*s, b[1] + ny*s, T], [a[0] + nx*s, a[1] + ny*s, T], BR_SIDE);
+        if (z0 < -1.4 && z1 < -1.4) fence([...a, T], [...b, T], 0.85);
+      }
+      continue;
+    }
+    if (it.b === 7){                                               // street-level slab over a cutting: a whole junction in one piece
+      const v = it.v.map(q => brXY(q[0], q[1])), Z = 0.33, U = -0.95, PAVE = [0.80,0.79,0.76];
+      for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]]; tri([...a, Z], [...b, Z], [...c, Z], PAVE); tri([...a, U], [...c, U], [...b, U], BR_UNDER); }
+      it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])); for (let i = 0; i + 1 < q.length; i++){ quad([...q[i], U], [...q[i+1], U], [...q[i+1], Z], [...q[i], Z], BR_SIDE); if (it.f[k][i]) fence([...q[i], Z], [...q[i+1], Z], 1.05); } });
+      continue;
+    }
+    if (it.b === 10){                                              // tunnel mouth: a dark opening in a concrete frame
+      const [x, y] = it.xy[0], z = it.p[0][2], c = Math.cos(it.a), s = Math.sin(it.a), P3 = (u, w, h) => [x + c*u - s*w, y + s*u + c*w, z + h];
+      for (const u of [-0.3, 0.3]){ quad(P3(u, -2.3, 0), P3(u, 2.3, 0), P3(u, 2.3, 5.2), P3(u, -2.3, 5.2), [0.03,0.03,0.04]); const o = u*1.1;
+        for (const [w0, w1, h0, h1] of [[-2.8, -2.3, 0, 5.7], [2.3, 2.8, 0, 5.7], [-2.3, 2.3, 5.2, 5.7]]) quad(P3(o, w0, h0), P3(o, w1, h0), P3(o, w1, h1), P3(o, w0, h1), BR_SIDE); }
+      continue;
+    }
     const n = it.xy.length; if (n < 2) continue;
     const pts = it.xy.map((q, i) => [q[0], q[1], it.p[i][2]]);
     // per-vertex side normals (mitred, capped)
@@ -1030,8 +1105,7 @@ function buildBridgeMesh(L){
         quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 - t), off(i, h, z0 - t), BR_SIDE);            // edges
         quad(off(i, -h, z0), off(i, -h, z0 - t), off(i+1, -h, z1 - t), off(i+1, -h, z1), BR_SIDE);
         quad(off(i, h, z0 - t), off(i+1, h, z1 - t), off(i+1, -h, z1 - t), off(i, -h, z0 - t), BR_UNDER);  // underside
-        quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 + rh), off(i, h, z0 + rh), BR_RAIL);           // railings
-        quad(off(i, -h, z0), off(i, -h, z0 + rh), off(i+1, -h, z1 + rh), off(i+1, -h, z1), BR_RAIL);
+        fence(off(i, h, z0), off(i+1, h, z1), rh + 0.1, it); fence(off(i, -h, z0), off(i+1, -h, z1), rh + 0.1, it);     // railings
         if (rails) for (const r of [0.72, -0.72]){
           quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
         }
@@ -1109,8 +1183,7 @@ function buildBridgeMesh(L){
           quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, 0), off(i, h, 0), BR_WALL);
           quad(off(i, -h, z0), off(i, -h, 0), off(i+1, -h, 0), off(i+1, -h, z1), BR_WALL);
           if (z0 > 1.2 && z1 > 1.2){
-            quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 + 0.9), off(i, h, z0 + 0.9), BR_RAIL);
-            quad(off(i, -h, z0), off(i, -h, z0 + 0.9), off(i+1, -h, z1 + 0.9), off(i+1, -h, z1), BR_RAIL);
+            fence(off(i, h, z0), off(i+1, h, z1), 1, it); fence(off(i, -h, z0), off(i+1, -h, z1), 1, it);
           }
         }
         if (rails) for (const r of [0.72, -0.72]){
@@ -1148,7 +1221,7 @@ const LINES3D = {key:"", net:null, route:null, sel:null, cov:null};
 function brCoverIndex(){                       // road surfaces of any direction (decks, ramps, ground pieces)
   const cov = new Map();
   for (const it of BRIDGES.items){
-    if (it.k !== "road" || it.b === 2 || it.b === 4) continue;
+    if (it.k !== "road" || it.b === 2 || it.b > 3) continue;
     for (let i = 0; i + 1 < it.xy.length; i++){
       const [ax, ay] = it.xy[i], [bx, by] = it.xy[i+1], len = Math.hypot(bx - ax, by - ay);
       if (len < 0.05) continue;
@@ -1374,7 +1447,7 @@ const vehicleLayer = {
       const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
       let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
       // on a bridge or ramp: lift the car, and tilt it along the slope
-      const bk = BKIND[veh.type] || "road", zf = bridgeZ(f.lon, f.lat, brg, bk), zr = bridgeZ(r.lon, r.lat, brg, bk);
+      const bk = BKIND[veh.type] || "road", zf = tripZ(veh, (centre + half)*zoomScale, f, brg, bk), zr = tripZ(veh, (centre - half)*zoomScale, r, brg, bk);
       const span = Math.max(1, 2*half*zoomScale);
       let dz = zf - zr, zc = (zf + zr)/2;
       if (Math.abs(dz) > 0.25*span){                 // a step, not a slope (edge of a deck): keep the car level
@@ -1398,7 +1471,7 @@ const vehicleLayer = {
                  veh.si = live.si; updateBack(veh, dtR);
                  const c = veh.back > 0.05 ? pointOnTrip(veh, 0) : live;
                  badgeItems.push({veh, lon:c.lon, lat:c.lat}); }
-      if (!live || veh.tunnel) continue;          // underground S-Bahn: number pill only
+      if (!live || veh.tunnel && underTrip(veh, 34) && underTrip(veh, -34)) continue;          // underground S-Bahn: number pill only
       veh.si = live.si;
       const lay = LAYOUT[veh.type] || LAYOUT[3];
       hidden = mine;                                                    // you sit in this one: explore3d.js draws its inside
@@ -1429,7 +1502,7 @@ const vehicleLayer = {
     placeTrees(this, o, m0, castShadows);
     // the walker or the car of the explore mode
     if (!this.avatar) this.avatar = buildAvatars(this.scene);
-    placeAvatar(this.avatar, o, m0);
+    { const a = placeAvatar(this.avatar, o, m0); if (a) placeWet(this, a[0], a[1], o, m0, a[2]); else if (this.wet) this.wet.ringM.count = this.wet.dropM.count = 0, this.wet.tube.visible = false; }
     placeExplore(this, o, m0);
     placeWaterLife(this, o, m0);
     // building shadows were built around their own origin; shift into this frame's
@@ -1600,6 +1673,7 @@ function exStep(dt){
       EX.heading += clamp(d*3, -rate, rate)*dt;
     } else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
   }
+  wetStep(dt);
   EX.heading = (EX.heading + 360) % 360;
   const stuck = exBlocked(EX.lon, EX.lat, h0);
   if (!walk && !stuck && EX.heading !== h0 && exBlocked(EX.lon, EX.lat, EX.heading)) EX.heading = h0;   // nose into a wall
@@ -1731,18 +1805,20 @@ function buildAvatars(scene){
 function placeAvatar(models, o, m0){
   const key = EX.mode === "walk" ? "walk" : EX.vtype;
   for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && !EX.ride && k === key;
-  if (!EX.on || EX.ride) return;
+  if (!EX.on || EX.ride) return null;
   const m = models[key], spec = EX.mode === "walk" ? {scale:1.04} : VEH[key];
   m.paint.color.set(exColor());
   const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
   m.g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, (0.02 + bridgeZ(EX.lon, EX.lat, EX.heading, "road"))*k);   // up onto road bridges
   m.g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
   m.g.scale.setScalar(k*spec.scale);
+  if (key !== "walk") wetPose(m, key, k);
   if (key === "walk"){
     const amp = Math.min(0.85, Math.abs(EX.speed)*0.36);
     posePerson(m.p, EX.sit ? "sit" : "walk", EX.phase, amp, EX.wave ? performance.now()/1000 % 100 + 0.1 : 0);
     if (EX.sit) m.g.position.z += (EX.sit.h - 0.88)*k*spec.scale;
   }
+  if (key === "walk") wetPose(m, key, k);
   if (m.pedal){ const c = Math.sin(EX.phase*1.6)*0.55; m.p.legL.rotation.y = -0.75 + c; m.p.legR.rotation.y = -0.75 - c; m.p.legL.userData.bend.rotation.y = 0.9 - c; m.p.legR.userData.bend.rotation.y = 0.9 + c; }
   const on = atm.lightsOn;
   (m.lights || []).forEach(l => l.material.emissive.setHex(on ? (l.material.color.r > 0.6 && l.material.color.g < 0.3 ? 0x8a0a0a : 0xffd27a) : 0x000000));
@@ -1752,6 +1828,7 @@ function placeAvatar(models, o, m0){
     m.blues.forEach((b, i) => b.material.emissive.setHex((flash === (i % 2 === 0)) ? 0x2c6cff : 0x000000));
     repaint();
   }
+  return [m, key, k];
 }
 /* ---- start / stop, HUD, garage ---- */
 function startExplore(mode){
@@ -2519,6 +2596,7 @@ function packTrees(trees){
 function offRoad(list){
   if (typeof segAt !== "function" || !CITYLOOK.s.seg) return list;
   return list.filter(t => {
+    if (inOpening(t.lon, t.lat, 2)) return false;
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
     x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path")) return false;
@@ -4283,6 +4361,31 @@ function positionAt(trip, t){
           next:nxt.border ? cityLimitLabel() : nxt[4], nextArr:nxt[5] ?? nxt[0]};
 }
 
+// the whole trip as one line: metres at each stop, and where it runs in the City Tunnel
+const TUNNEL_Z = -6.4;
+function tripTunnel(trip){
+  if (trip._tun) return trip._tun;
+  const st = trip.stops, cum = [0], R = [], sta = [];
+  if (routeOf(trip).type !== 2 || !st.some(s => TUNNEL_STOPS.has(s[4]))) return (trip._tun = {cum:null, R, sta});
+  if (!SNAP.ready || !BRIDGES.O) return {cum:null, R, sta};
+  for (let i = 0; i + 1 < st.length; i++){
+    const seg = tripSeg(trip, i), a = TUNNEL_STOPS.has(st[i][4]), b = TUNNEL_STOPS.has(st[i+1][4]), D = cum[i];
+    for (const [p, q] of a && b ? [[0, seg.total]] : a || b ? tunnelSpans(seg) : []){ const l = R[R.length - 1]; if (l && D + p - l[1] < 25) l[1] = D + q; else R.push([D + p, D + q]); }
+    cum.push(D + seg.total);
+  }
+  // the search above goes in steps of 10 m: move each end to where the cutting outside really starts
+  for (const r of R) for (const [k, sg] of [[0, -1], [1, 1]]) for (let e = 0; e <= 400; e += 3){
+    const v = {trip, type:2, si:0, dist:r[k] + sg*e}, a = pointOnTrip(v, -3), p = pointOnTrip(v, 0), b = pointOnTrip(v, 3);
+    if (bridgeZ(p.lon, p.lat, bearingOf([a.lon, a.lat], [b.lon, b.lat]), "rail") < -4){ r[k] += sg*e; break; }
+  }
+  st.forEach((s, i) => { if (TUNNEL_STOPS.has(s[4])) sta.push({d:cum[i], name:s[4]}); });
+  return (trip._tun = {cum, R, sta});
+}
+const tripDist = (veh, off = 0) => (tripTunnel(veh.trip).cum?.[veh.si ?? 0] || 0) + veh.dist + off - (veh.back || 0);
+function underTrip(veh, off){ const T = tripTunnel(veh.trip); if (!T.R.length) return false; const d = tripDist(veh, off); return T.R.some(r => d >= r[0] && d <= r[1]); }
+// height of the track under a vehicle, off metres ahead of its middle
+function tripZ(veh, off, p, brg, kind){ return veh.type === 2 && underTrip(veh, off) ? TUNNEL_Z : bridgeZ(p.lon, p.lat, brg, kind); }
+
 // the stretches of a section (as [from, to] metres) that run on City Tunnel tracks
 function tunnelSpans(seg){
   if (seg.tun) return seg.tun;
@@ -4347,16 +4450,40 @@ function showStop(key){
   setTimeout(() => { positionCard(); repaint(); });
   const lines = [...e.lines.values()]
     .sort((a,b)=>a.type-b.type || a.name.localeCompare(b.name,undefined,{numeric:true}))
-    .map(l=>`<span class="linechip" style="background:${l.color}">${l.name}</span>`).join(" ");
+    .map(l=>`<button class="linechip" data-line="${l.type}|${l.name}" aria-pressed="false" style="background:${l.color}">${l.name}</button>`).join(" ");
   // which direction this platform serves (most frequent destinations)
   const dirs = [...e.towards.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(d => d[0]);
   const esc = x => x.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
   $("cardBody").innerHTML = lines + (dirs.length ? `<br><span style="font-size:12px">${t("This platform")} → ${dirs.map(esc).join(" · ")}</span>` : "");
-  const next = e.deps.filter(d=>d.t >= state.t).slice(0,5);
+  stopDepartures(e, null);
+}
+// the next departures at a stop, of all lines or of one; a tap on a row shows that vehicle
+function stopDepartures(e, line){
+  const esc = x => x.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+  const next = e.deps.filter(d => d.t >= state.t && (!line || d.type + "|" + d.line === line)).slice(0, line ? 6 : 5);
+  for (const b of $("cardBody").querySelectorAll("[data-line]")){ const on = b.dataset.line === line; b.classList.toggle("on", on); b.classList.toggle("dim", !!line && !on); b.setAttribute("aria-pressed", on); }
   $("cardNext").innerHTML = next.length
-    ? `<b>${t("Next departures")}</b> ${t("(scheduled)")}<br>` + next.map(d=>
-        `${fmt(d.t).slice(0,5)} · ${modeName(d.type)} ${d.line} → ${d.headsign}`).join("<br>")
+    ? `<b>${t("Next departures")}</b> ${t("(scheduled)")}` + next.map(d => { const p = positionNow(d.trip);
+        return `<button class="deprow" data-trip="${esc(String(d.trip.id))}"><time>${fmt(d.t).slice(0,5)}</time><span class="linechip" style="background:${colorOf(d.trip)}">${d.line}</span><span class="to">${esc(d.headsign)}</span><i>${p ? "◉" : ""}</i></button>`; }).join("")
     : t("No more departures today.");
+  if (line){ const d = next[0] || e.deps.find(d => d.type + "|" + d.line === line); if (d) showRoute(d.trip); }
+  else { map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]}); LINES3D.sel = null; }
+  setTimeout(() => { positionCard(); repaint(); });
+}
+$("card").addEventListener("click", ev => {
+  const l = ev.target.closest("[data-line]"), r = ev.target.closest("[data-trip]");
+  if (l && selectedStop) stopDepartures(selectedStop, l.classList.contains("on") ? null : l.dataset.line);
+  if (r){ const trip = tripById.get(r.dataset.trip) || state.data.trips.find(q => String(q.id) === r.dataset.trip); if (trip) showVehicle(trip); }
+});
+// bring a vehicle into view and select it; one that has not started yet shows its route and where it starts
+function showVehicle(trip){
+  const p = positionNow(trip); select(trip);
+  if (p){ state.follow = true; $("followBtn").textContent = t("Stop following"); followFrom = performance.now() + 950;
+    map.easeTo({center:[p.lon, p.lat], zoom:clamp(map.getZoom(), 17, 19.5), pitch:Math.max(55, map.getPitch()), duration:900}); return; }
+  const s = trip.stops[0]; $("followBtn").style.display = $("rideBtn").style.display = "none";
+  $("cardTitle").textContent = `${modeName(routeOf(trip).type)} ${routeOf(trip).name} → ${trip.headsign}`;
+  $("cardBody").textContent = `${t("Scheduled")} · ${routeOf(trip).agency}`;
+  $("cardNext").textContent = `${t("Not on the road yet. Starts")} ${fmt(s[1]).slice(0, 5)} · ${s[4]}`; $("card")._ll = [s[2], s[3]]; map.easeTo({center:[s[2], s[3]], duration:900});
 }
 function routeOf(trip){ return state.data.routes[trip.route]; }
 function modeName(type){ return type===0 ? t("Tram") : type===2 ? "S-Bahn" : "Bus"; }
@@ -4475,6 +4602,14 @@ function select(trip){
   state.selected = trip; state.follow = false; selectedStop = null;
   $("followBtn").style.display = $("rideBtn").style.display = "";
   $("followBtn").textContent = t("Follow vehicle");
+  showRoute(trip);
+  $("card").style.display = "block";
+  const pos = positionNow(trip);
+  if (pos) updateCard(trip, pos);
+  positionCard();
+  repaint();
+}
+function showRoute(trip){
   const coords = [];
   for (let i=0;i<trip.stops.length-1;i++){
     const seg = tripSeg(trip, i);
@@ -4491,11 +4626,6 @@ function select(trip){
   if (src) src.setData({type:"FeatureCollection",features:feats});
   LINES3D.sel = {id:trip.id, coords, color, type:routeOf(trip).type};     // also drawn on top of bridges
   sinkUnderBuildings();
-  $("card").style.display = "block";
-  const pos = positionNow(trip);
-  if (pos) updateCard(trip, pos);
-  positionCard();
-  repaint();
 }
 function updateCard(trip, pos){
   const r = routeOf(trip);
@@ -4616,8 +4746,8 @@ $("followBtn").onclick = () => {
   $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
   if (state.follow && state.selected){
     const pos = positionNow(state.selected);
-    if (pos) map.flyTo({center:[pos.lon,pos.lat], zoom:16.2, pitch:60, duration:1200});
-    followFrom = performance.now() + 1250;
+    if (pos) map.easeTo({center:[pos.lon,pos.lat], zoom:clamp(map.getZoom(), 17.4, 19.5), pitch:Math.max(55, map.getPitch()), duration:900});     // closer, never further out
+    followFrom = performance.now() + 950;
   }
 };
 $("rideBtn").onclick = () => { const trip = state.selected, p = trip && positionNow(trip); if (!p) return; map.jumpTo({center:[p.lon, p.lat], zoom:17.6, pitch:60}); startExplore("walk"); board(trip); };

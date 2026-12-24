@@ -824,6 +824,7 @@ function overhead(pts, len, r, wire, masts){
     if (Math.abs(z) < 0.05) masts.push([mx, my, a + Math.PI/2, z, r.kind === "rail" ? 1.12 : 1]);
   }
 }
+const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
 function buildChunkStreets(list, G){
   const P = [], C = [], S = [], E = [], lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
   let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
@@ -853,7 +854,7 @@ function buildChunkStreets(list, G){
       const p = pts[pi];
       if (!p[3]) continue;                       // only at real corners and ends, not at the height steps
       const pa = pts[Math.max(0, pi - 1)], pb = pts[Math.min(pts.length - 1, pi + 1)];
-      if (Math.abs(p[2]) > 0.02 || Math.abs(pa[2]) > 0.02 || Math.abs(pb[2]) > 0.02) continue;   // on bridges/ramps: none
+      if (Math.abs(p[2]) > 0.6 || Math.abs(pa[2] - p[2]) > 0.06 || Math.abs(pb[2] - p[2]) > 0.06) continue;   // on high bridges and ramps: none
       // tilt the patch with the road's slope (on ramps), so it lies in the road surface
       const a = pts[Math.max(0, pi - 1)], b = pts[Math.min(pts.length - 1, pi + 1)];
       const ddx = b[0] - a[0], ddy = b[1] - a[1], dl = Math.hypot(ddx, ddy) || 1;
@@ -877,6 +878,10 @@ function buildChunkStreets(list, G){
       if (r.kind === "rail"){ ribbon(pts, -hw, hw, 0.15, ST_COL.rail, 7, hw, 0); continue; }
       // grass only where the track really has its own bed; paving at every road, crossing and path
       for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : 0; uStart = ((r.u0 || 0) + u) % 1950; ribbon(part, -hw, hw, 0.15, ST_COL.tram, 6, hw, 0); }
+      continue;
+    }
+    if (r.kind === "path" && pts.some((p, i) => p[2] < 0.05 && overCut(p, G))){      // a path does not float over a cutting
+      let run = []; for (const p of [...pts, null]){ if (p && !(p[2] < 0.05 && overCut(p, G))) run.push(p); else { if (run.length > 1) ribbon(run, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); run = []; } }
       continue;
     }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); continue; }
@@ -1175,7 +1180,7 @@ const cityStreetsLayer = {
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6, verOf:streetSquareVer,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
-    placeChunks(CITYLOOK.s, o, m0);
+    placeChunks(CITYLOOK.s, o, m0); placeGround(this, o, m0);
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;

@@ -261,7 +261,7 @@ function interiorGeometry(key){
     const n = bus ? 0.35 : sb ? 1.6 : 0.95, X = x1 + n*0.5, wz = V.wz;
     B(n, 2*h - 0.2, 0.08, X, 0, wz[0] - 0.10, dark); B(0.10, 2*h - 0.3, wz[0] - F, x1 + n*0.9, 0, (wz[0] + F)/2, dark);
     for (const s of [-1, 1]) B(0.09, 0.09, wz[1] - wz[0] + 0.2, x1 + n*0.35, s*(h - 0.12), (wz[0] + wz[1])/2, dark);
-    B(n*0.7, 2*h - 0.3, 0.10, x1 + n*0.2, 0, wz[1] + 0.08, dark);
+    B(n*0.4, 2*h - 0.3, 0.07, x1 + n*0.2, 0, Math.max(wz[1] + 0.08, T - 0.14), dark);          // above the eyes, not across the view
     B(0.05, 0.5, 0.16, X, -0.25, wz[0] + 0.02, [0.10, 0.35, 0.45]); B(0.05, 0.3, 0.14, X, 0.35, wz[0] + 0.01, [0.12, 0.30, 0.20]);
     const dy = bus ? 0.65 : 0; B(0.5, 0.52, 0.12, x1 - 0.42, dy, F + 0.52, dark); B(0.12, 0.52, 0.7, x1 - 0.68, dy, F + 0.92, dark);
     if (bus) parts.push([new THREE.TorusBufferGeometry(0.22, 0.02, 6, 18).rotateY(1.1).translate(x1 + 0.0, 0.65, wz[0] + 0.02), dark]);
