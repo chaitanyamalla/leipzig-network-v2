@@ -10,7 +10,7 @@
 #searchBtn{font-size:15px;padding:6px 10px}
 #searchPanel{position:fixed;left:50%;top:10px;transform:translateX(-50%);width:min(560px,calc(100% - 20px));z-index:60;
   background:rgba(255,255,255,.97);border:1px solid #d7dee8;border-radius:16px;box-shadow:0 10px 30px rgba(20,30,50,.22);
-  display:none;overflow:hidden;font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430}
+  display:none;overflow:hidden;font:15px Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1b2430}
 #searchPanel .row{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #eef1f5}
 #searchPanel input{flex:1;border:0;outline:0;font-size:17px;background:transparent;color:inherit;min-width:0}
 #searchPanel .x{border:0;background:#eef1f5;border-radius:10px;width:34px;height:34px;font-size:18px;cursor:pointer;color:#445}
@@ -22,20 +22,20 @@
 #searchPanel li .t1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #searchPanel li .t2{font-size:12.5px;color:#6b7686;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #searchPanel .msg{padding:12px 14px;color:#6b7686;font-size:13.5px}
-body.dark #searchPanel{background:rgba(24,30,40,.97);border-color:#334;color:#e6ebf2}
-body.dark #searchPanel .row{border-color:#2a3342} body.dark #searchPanel .x{background:#2a3342;color:#cdd}
-body.dark #searchPanel li:hover,body.dark #searchPanel li.on{background:#26344a}`;
+body.night #searchPanel{background:rgba(24,30,40,.97);border-color:#334;color:#e6ebf2}
+body.night #searchPanel .row{border-color:#2a3342} body.night #searchPanel .x{background:#2a3342;color:#cdd}
+body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344a}`;
   document.head.appendChild(css);
 
   const btn = document.createElement("button");
-  btn.className = "ctl"; btn.id = "searchBtn"; btn.textContent = "🔍";
+  btn.className = "ctl"; btn.id = "searchBtn"; btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
   btn.title = btn.ariaLabel = "Search";
   const about = document.getElementById("aboutBtn");
   about.parentNode.insertBefore(btn, about);
 
   const panel = document.createElement("div");
   panel.id = "searchPanel";
-  panel.innerHTML = `<div class="row"><span>🔍</span><input id="searchInput" type="text" autocomplete="off" enterkeyhint="search" spellcheck="false">
+  panel.innerHTML = `<div class="row"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="searchInput" type="text" autocomplete="off" enterkeyhint="search" spellcheck="false">
     <button class="x" id="searchClose" aria-label="Close">×</button></div><ul id="searchList"></ul>`;
   document.body.appendChild(panel);
   const input = panel.querySelector("#searchInput"), list = panel.querySelector("#searchList");

@@ -35,6 +35,17 @@ OpenStreetMap tram tracks (`public/tracks.json`, built by `scripts/build_tracks.
 OSM extract: main tracks, sidings, spurs and crossovers; no depot yards), one continuous line
 per physical track. Vehicles follow their route geometry, which lies on the same tracks.
 
+**3D city (`city3d.js`, `scene3d.js`):** drawn by the page from the base map's building outlines, streets and
+water: stucco facades with framed windows and shop fronts, gabled and mansard roofs with dormers and chimneys,
+parapets on flat roofs, tram and railway tracks with real rails, platforms with shelters and "H" signs at the
+timetable's stops, and water below street level with ripples and sky reflection. Roof shapes, colours and shop
+fronts are generated (the map data has only outlines and heights); landmarks have their own colours.
+`?city=0` shows the plain map look, `?ui=classic` the old panels.
+
+**Trees:** `public/trees.json` holds the 57,000 trees mapped in OpenStreetMap inside the city, built by
+`scripts/build_trees.py` from the Overture Maps "land" data (ODbL). Woods, and parks without mapped trees, are
+filled in from the land cover.
+
 **Explore (walk or drive):** zoom into the 3D view (zoom 15+) and tap the 🚶 button on the
 right. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
 arrow pad on phones. Buildings (from the base map's vector tiles) and the trams, buses and

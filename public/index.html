@@ -193,14 +193,14 @@
     .maplibregl-ctrl-group button{width:26px;height:26px}
   }
 
-  /* ===== Liquid glass UI (default in v2; open with ?ui=classic for the old look) ===== */
-  body.glass{--g-bg:rgba(255,255,255,.52);--g-chip:rgba(255,255,255,.55);--g-chip-h:rgba(255,255,255,.8);
-    --g-line:rgba(255,255,255,.65);--g-edge:rgba(20,30,45,.10);--g-ink:#17202b;--g-shine:rgba(255,255,255,.55);
-    --g-shadow:0 12px 40px rgba(20,30,45,.18),0 2px 6px rgba(20,30,45,.08);--g-blur:blur(20px) saturate(180%);
-    --spring:cubic-bezier(.34,1.56,.64,1)}
-  body.glass.night{--g-bg:rgba(14,20,32,.5);--g-chip:rgba(255,255,255,.08);--g-chip-h:rgba(255,255,255,.16);
-    --g-line:rgba(255,255,255,.16);--g-edge:rgba(0,0,0,.35);--g-ink:#e8eef7;--g-shine:rgba(255,255,255,.10);
-    --g-shadow:0 14px 44px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3)}
+  /* ===== Clean UI (open with ?ui=classic for the old look) ===== */
+  body.glass{--g-bg:rgba(255,255,255,.90);--g-chip:#f2f4f7;--g-chip-h:#e6eaf0;
+    --g-line:rgba(20,33,58,.07);--g-edge:transparent;--g-ink:#14213a;--g-mut:#66728a;--g-shine:transparent;
+    --g-shadow:0 8px 28px rgba(20,33,58,.14),0 1px 3px rgba(20,33,58,.08);--g-blur:blur(16px);
+    --spring:cubic-bezier(.3,.9,.3,1)}
+  body.glass.night{--g-bg:rgba(19,26,42,.88);--g-chip:rgba(255,255,255,.08);--g-chip-h:rgba(255,255,255,.15);
+    --g-line:rgba(255,255,255,.08);--g-ink:#edf1f8;--g-mut:#9aa7bd;
+    --g-shadow:0 10px 32px rgba(0,0,0,.4)}
   body.glass .panel{background:linear-gradient(160deg,var(--g-shine),rgba(255,255,255,0) 42%),var(--g-bg);
     backdrop-filter:var(--g-blur);-webkit-backdrop-filter:var(--g-blur);
     border:1px solid var(--g-line);border-radius:22px;
@@ -279,6 +279,82 @@
     body.glass #slider::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px}
     body.glass #about{border-radius:20px}
   }
+
+  /* ===== header, timeline and small parts of the clean UI ===== */
+  svg.ic{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+  #haze{position:absolute;inset:0;pointer-events:none;opacity:0;
+    background:linear-gradient(to bottom,rgba(222,234,243,.85) 0%,rgba(226,236,243,.42) 10%,rgba(232,238,242,.12) 24%,transparent 36%)}
+  body.night #haze{background:linear-gradient(to bottom,rgba(24,34,64,.85) 0%,rgba(24,34,64,.4) 12%,transparent 34%)}
+  body.glass{color:var(--g-ink)}
+  body.glass .panel{border-radius:18px;color:var(--g-ink)}
+  body.glass #head{width:416px;padding:12px}
+  #head .brand{display:flex;align-items:center;gap:10px}
+  #head .logo{flex:none;width:40px;height:40px;border-radius:12px;background:#ffd21f;color:#14213a;display:grid;place-items:center}
+  #head .logo svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  #head .ttl{flex:1;min-width:0}
+  body.glass #head h1{font-size:19px;line-height:1.15;font-weight:750;letter-spacing:-.015em}
+  body.glass #head .sub{display:flex;align-items:center;gap:7px;margin-top:2px;font-size:12px;color:var(--g-mut);white-space:nowrap}
+  #head .sub #dateBadge{overflow:hidden;text-overflow:ellipsis}
+  #head .nogps{flex:none;font-weight:650;color:#8a5a00;background:#fff1cf;border-radius:6px;padding:1px 6px;font-size:11px}
+  body.night #head .nogps{color:#ffd37a;background:rgba(245,184,0,.16)}
+  #head .tools{display:flex;gap:6px;margin-top:10px}
+  #head .tools #camera{flex:1;min-width:0}
+  body.glass button.ctl, body.glass select, body.glass .mode, body.glass .skyrow button, body.glass #exMenu button,
+  body.glass #exBar button, body.glass #exGarage .veh button{box-shadow:none;border-color:transparent;border-radius:11px;font-family:inherit;font-weight:600;font-size:13px}
+  body.glass button.ctl, body.glass select{height:38px;padding:0 12px}
+  body.glass button.ctl.icon, body.glass #searchBtn{width:38px;padding:0;display:grid;place-items:center;flex:none}
+  body.glass select{-webkit-appearance:none;appearance:none;padding-right:26px;background-color:var(--g-chip);background-repeat:no-repeat;background-position:right 10px center;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%238490a5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E")}
+  body.glass select option{color:#14213a;background:#fff}
+  body.glass button:focus-visible, body.glass select:focus-visible, body.glass input:focus-visible{outline:2px solid #2f6fed;outline-offset:2px}
+  body.glass .langsw{width:66px;height:30px;background:var(--g-chip);border-color:transparent;box-shadow:none;font-size:11px}
+  body.glass .langsw::before{background:#14213a;box-shadow:none} body.glass.night .langsw::before{background:#edf1f8}
+  body.glass #modes{padding:6px;gap:4px;border-radius:16px}
+  body.glass .mode{background:transparent;min-width:0;padding:8px 12px;border-radius:11px}
+  body.glass .mode:hover{background:var(--g-chip)}
+  body.glass .mode b{font-size:13.5px;font-weight:650;display:flex;align-items:center;white-space:nowrap}
+  body.glass .mode b > span:last-child{font-size:13.5px;color:var(--g-ink);font-variant-numeric:tabular-nums;margin-left:3px}
+  body.glass .mode > span{display:none}
+  body.glass #controls{width:min(780px,calc(100% - 24px));padding:12px 14px 8px}
+  body.glass #row{gap:6px}
+  body.glass #play{width:42px;height:42px;padding:0;font-size:14px;border-radius:50%;background:#14213a;color:#fff;border:0;box-shadow:none}
+  body.glass.night #play{background:#ffd21f;color:#14213a}
+  body.glass #nowBtn.live{background:#e5484d;border-color:transparent;box-shadow:none}
+  body.glass #clock{font-size:21px;font-weight:720;letter-spacing:-.01em;line-height:1.1}
+  body.glass #date{font-size:12px;color:var(--g-mut)}
+  body.glass #row > div:nth-of-type(1){margin-left:8px}
+  body.glass #hist{height:26px;margin-top:8px}
+  body.glass #slider{display:block;height:16px;margin:-7px 0 0}
+  body.glass #slider::-webkit-slider-runnable-track{height:3px;box-shadow:none;background:rgba(120,135,160,.35)}
+  body.glass #slider::-moz-range-track{height:3px}
+  body.glass #slider::-webkit-slider-thumb{width:16px;height:16px;margin-top:-6.5px;background:#fff;border:3px solid #14213a;box-shadow:0 1px 4px rgba(20,33,58,.3)}
+  body.glass #slider::-moz-range-thumb{width:11px;height:11px;background:#fff;border:3px solid #14213a}
+  body.glass .ticks{color:var(--g-mut);margin-top:1px}
+  body.glass #layers, body.glass #sky, body.glass #about{top:132px}
+  body.glass #about{max-height:calc(100% - 290px)}
+  body.glass .maplibregl-ctrl-group{border-radius:12px;box-shadow:var(--g-shadow)!important}
+  body.glass .landmark .pin{background:#14213a;width:7px;height:7px}
+  body.glass .landmark .name{color:#14213a;font-weight:650}
+  @media(max-width:700px){
+    body.glass #head{width:auto;padding:7px;display:flex;align-items:center;gap:6px;border-radius:15px}
+    body.glass #head .brand{display:contents}
+    #head .logo{width:34px;height:34px;border-radius:10px} #head .logo svg{width:21px;height:21px}
+    body.glass #head .ttl{display:none}
+    body.glass #head .tools{order:1;flex:1;min-width:0;margin:0!important;gap:4px!important}
+    body.glass #head .langsw{order:2;width:54px;height:34px;align-self:center}
+    body.glass #head button.ctl, body.glass #head select{height:34px;font-size:12px;border-radius:10px;padding:0 9px}
+    body.glass #head button.ctl.icon, body.glass #head #searchBtn{width:34px;padding:0}
+    body.glass #modes{padding:3px;border-radius:12px} body.glass .mode{padding:6px 9px;border-radius:9px}
+    body.glass .mode b, body.glass .mode b > span:last-child{font-size:12px}
+    body.glass #controls{padding:8px 10px 5px;border-radius:16px}
+    body.glass #controls button.ctl, body.glass #controls select{height:34px;padding:0 9px;font-size:12px;border-radius:10px}
+    body.glass #controls select{padding-right:22px}
+    body.glass #controls #play{width:36px;height:36px;padding:0;border-radius:50%}
+    body.glass #clock{font-size:16px;min-width:70px} body.glass #hist{height:16px;margin-top:6px}
+    body.glass .ticks{font-size:9px}
+    body.glass #layers, body.glass #sky{top:62px;left:6px;right:6px;width:auto}
+    body.glass #about{top:8px;max-height:none}
+  }
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
 </head>
@@ -290,11 +366,13 @@
 <div id="loading">Loading Leipzig…</div>
 
 <header class="panel" id="head">
-  <h1>Leipzig <span style="font-size:.55em;color:#8a96a3;font-weight:600">v2 · base map lab</span></h1>
-  <div class="sub">Network replay · Whole city</div>
-  <span class="badge" id="dateBadge">Scheduled</span>
-  <span class="badge warn">Not GPS</span>
-  <div style="margin-top:10px;display:flex;gap:8px">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 2.5h6M12 2.5V5"/><rect x="5.5" y="5" width="13" height="13" rx="3"/><path d="M5.5 11.5h13M8.5 21l1.5-3M15.5 21 14 18"/><path d="M8.800 14.800h.1M15.100 14.800h.1"/></svg></span>
+    <div class="ttl"><h1>Leipzig</h1>
+      <div class="sub"><span id="dateBadge">Scheduled</span><span class="nogps" title="Positions are calculated from the timetable">Not GPS</span></div></div>
+    <button class="langsw" id="langBtn" title="Language / Sprache" aria-label="Language: English / Deutsch"><span>EN</span><span>DE</span></button>
+  </div>
+  <div class="tools">
     <select id="camera" aria-label="Camera view">
       <option value="centre">City centre</option>
       <option value="hbf">Hauptbahnhof</option>
@@ -311,10 +389,9 @@
       <option value="paunsdorf">Paunsdorf</option>
       <option value="messe">Neue Messe</option>
     </select>
-    <button class="ctl" id="aboutBtn">About</button>
-    <button class="ctl" id="layersBtn">Layers</button>
-    <button class="ctl" id="rainBtn" title="Day / night and weather">🌗</button>
-    <button class="langsw" id="langBtn" title="Language / Sprache" aria-label="Language: English / Deutsch"><span>EN</span><span>DE</span></button>
+    <button class="ctl icon" id="aboutBtn" title="About" aria-label="About"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></svg></button>
+    <button class="ctl icon" id="layersBtn" title="Layers" aria-label="Layers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3.5 8 12 12.5 20.5 8zM3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16"/></svg></button>
+    <button class="ctl icon" id="rainBtn" title="Day / night and weather"></button>
   </div>
 </header>
 
@@ -338,8 +415,8 @@
 </section>
 
 <div class="panel" id="modes">
-  <button class="mode" id="modeTram"><b><span class="dot" style="background:#f5c400"></span>Tram · <span id="countTram">0</span></b><span>LVB trams</span></button>
-  <button class="mode" id="modeBus"><b><span class="dot" style="background:#f5c400"></span>Bus · <span id="countBus">0</span></b><span>LVB buses</span></button>
+  <button class="mode" id="modeTram"><b><span class="dot" style="background:#e5484d"></span>Tram · <span id="countTram">0</span></b><span>LVB trams</span></button>
+  <button class="mode" id="modeBus"><b><span class="dot" style="background:#38618c"></span>Bus · <span id="countBus">0</span></b><span>LVB buses</span></button>
   <button class="mode" id="modeTrain"><b><span class="dot" style="background:#009036"></span>S-Bahn · <span id="countTrain">0</span></b><span>MDV trains</span></button>
 </div>
 
@@ -382,10 +459,10 @@
       <select id="speed">
         <option>1</option><option>2</option><option selected>5</option>
         <option>10</option><option>30</option><option>60</option><option>120</option>
-      </select>×
+      </select><span class="lbl">×</span>
     </label>
   </div>
-  <canvas id="hist" width="880" height="34"></canvas>
+  <canvas id="hist" width="1760" height="68"></canvas>
   <input id="slider" type="range" min="0" max="86399" step="1" value="28800" aria-label="Time of day">
   <div class="ticks"><span>00:00</span><span>04:00</span><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span></div>
 </footer>
@@ -401,7 +478,7 @@ const DE = {
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
   "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
-  "Base map":"Grundkarte", "v2 · base map lab":"v2 · Grundkarten-Labor",
+  "Base map":"Grundkarte", "Positions are calculated from the timetable":"Positionen aus dem Fahrplan berechnet",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
   "Auto follows the clock: sunrise, sunset and night.":"Auto folgt der Uhr: Sonnenaufgang, Sonnenuntergang und Nacht.",
@@ -856,7 +933,7 @@ const BR_G = 40;                                   // metres per lookup cell
 const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.86,0.87,0.89], path:[0.74,0.70,0.64]};   // roads match the map's light streets
 const BR_SIDE = [0.60,0.59,0.57], BR_UNDER = [0.40,0.40,0.41], BR_RAIL = [0.48,0.51,0.56], BR_BANK = [0.52,0.64,0.44],
       BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.36,0.35,0.34], BR_WALL = [0.56,0.55,0.53],
-      BR_WATER = [0.50,0.72,0.86], BR_BANKWALL = [0.62,0.60,0.56];
+      BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
   BRIDGES.items = d.items; brIndex(); repaint();
@@ -970,6 +1047,7 @@ function buildBridgeMesh(L){
         }
       }
     } else if (it.b === 4){
+      if (map.getLayer("water-3d")) continue;            // scene3d.js draws all the water below street level
       // the river below a bridge: water lower than the street, between stone banks
       for (let i = 0; i < n - 1; i++){
         const z0 = pts[i][2], z1 = pts[i+1][2];
@@ -1032,7 +1110,7 @@ function buildBridgeMesh(L){
 }
 function placeBridges(L, o, m0, castShadows){
   if (!BRIDGES.built){ if (BRIDGES.items && BRIDGES.O) buildBridgeMesh(L); else return; }
-  const on = state.opts.buildings3d !== false && map.getZoom() >= 13;
+  const on = state.opts.buildings3d !== false && map.getZoom() >= 13.8;
   const O = BRIDGES.O, k = O.m/m0;
   L.bridge.visible = on && !window.BR_HIDE;          // BR_HIDE: debugging aid
   L.bridge.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
@@ -1138,7 +1216,7 @@ function placeLines3D(L, o, m0, on){
         if (f.properties?.tunnel) continue;
         const rail = f.properties?.kind === "rail";
         const cs = f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [f.geometry.coordinates];
-        for (const coords of cs) lines.push({coords, color: rail ? "#5fae7f" : "#e0707f",
+        for (const coords of cs) lines.push({coords, color: rail ? "#1f9d62" : "#e5484d",
                                              px: rail ? 1.4 : 1.2, kinds: rail ? ["rail"] : ["tram"]});
       }
       LINES3D.net = mk(lineOverlayGeom(lines, mpp), 6);
@@ -1151,7 +1229,8 @@ function placeLines3D(L, o, m0, on){
   }
   const O = BRIDGES.O, k = O.m/m0;
   for (const m of [LINES3D.net, LINES3D.route]) if (m){
-    m.visible = on;
+    const op = m === LINES3D.net ? clamp((16.8 - z)/1.6, 0, 1)*0.9 : 1;      // close up the rails themselves are drawn
+    m.visible = on && op > 0.02; m.material.transparent = op < 1; m.material.opacity = op;
     m.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
   }
 }
@@ -1228,6 +1307,7 @@ const vehicleLayer = {
     for (const name in this.pools) counts[name] = 0;
     const shadowCounts = Object.fromEntries(SHADOW_MODELS.map(n => [n, 0]));
     applyAtmosphereToScene(this);
+    if (typeof cityGrade === "function" && CITYLOOK.on){ cityGrade(this); this.amb.intensity *= 1.12; }
     const castShadows = atm.shadow > 0.02;
     if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
     // exaggerate a little when zoomed out so models stay readable
@@ -2128,7 +2208,7 @@ function refreshCityWall(){
 }
 
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
-const WEATHERS = ["sun", "rain", "snow"], WEATHER_ICON = {sun:"☀️", rain:"🌧", snow:"❄️"};
+const WEATHERS = ["sun", "rain", "snow"];
 state.weather = "sun"; state.light = "auto"; state.opts.shadows = true; state.opts.dark = false;
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
@@ -2171,7 +2251,7 @@ function updateAtmosphere(){
     lightsOn: night > 0.45 || wet > 0.9 || state.opts.dark, windows: Math.max(smoothstep(0.3, 0.8, night), state.opts.dark ? 0.6 : 0)});
   const r3 = v => Math.round(v*1000)/1000;
   const dark = state.opts.dark;          // dark map: no time-of-day tint on top of it
-  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.42*night));
+  setPaint("tint-night", "fill-opacity", dark ? 0 : r3(0.58*night));
   setPaint("tint-warm", "fill-opacity", dark ? 0 : r3(0.08*golden*(1 - wet)));
   // rain: a darker grey veil; snow: a white veil over the land (snow cover)
   setPaint("tint-weather", "fill-color", snow ? "#eef3f8" : "#3f4a58");
@@ -2185,10 +2265,10 @@ function updateAtmosphere(){
   b = mixRGB(b, rgbOf("#f2f5f8"), snow*(0.85 - 0.3*night));         // snow on the roofs
   if (dark) b = mixRGB(rgbOf("#333a4a"), rgbOf("#262c38"), night);
   setPaint(buildLayer, "fill-extrusion-color", css(b));
-  let w = mixRGB(rgbOf(cleanOn() ? "#9fd3ef" : "#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
+  let w = mixRGB(rgbOf(cleanOn() ? "#5aa8c2" : "#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
   w = mixRGB(w, rgbOf("#1d4a70"), night);
   if (snow) w = mixRGB(rgbOf("#eef4f9"), rgbOf("#b9c7d7"), night*0.7);    // lakes and rivers frozen: pale ice, also at dusk/night
-  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : "#8fdcff");
+  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : css(mixRGB(rgbOf("#5aa8c2"), rgbOf("#1d4a70"), night)));
   if (dark) w = rgbOf("#14304a");
   setPaint("water-colour", "fill-color", css(w));
   setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#f6f8fa"), snow*0.7), rgbOf("#121a2e"), night)));
@@ -2221,7 +2301,7 @@ function applyAtmosphereToScene(L){
   L.sun.color.setRGB(...mixRGB([1,1,1], [1,0.78,0.56], atm.golden));
   const a = atm.az*rad, e = Math.max(atm.alt, 4)*rad;
   L.sun.position.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
-  L.shadowMat.opacity = 0.13*atm.shadow;                 // a light touch of shade
+  L.shadowMat.opacity = 0.22*atm.shadow;
   const w = atm.windows*0.85;
   L.glowMat.opacity = w;
   if (L.glowMatSb){
@@ -2325,6 +2405,17 @@ function bboxOf(ring){
   for (const [x, y] of ring){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return [x0, y0, x1, y1];
 }
+// real trees (streets, parks, squares) from OpenStreetMap: scripts/build_trees.py, filed by 400 m square
+fetch("trees.json").then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
+  if (!j?.d) return;
+  const idx = new Map(); let x = Math.round(j.o[0]*j.s), y = Math.round(j.o[1]*j.s);
+  for (let i = 0; i < j.d.length; i += 2){
+    x += j.d[i]; y += j.d[i+1];
+    const lon = x/j.s, lat = y/j.s, k = Math.floor(lon*TREE_KX/TREE_CHUNK) + "," + Math.floor(lat*TREE_KY/TREE_CHUNK);
+    let l = idx.get(k); if (!l) idx.set(k, l = []); l.push([lon, lat]);
+  }
+  TREES.real = idx; TREES.chunks.clear(); TREES.listKey = ""; repaint();
+});
 // the green areas (and water) of the loaded map tiles, filed by 400 m square
 function treeFeatures(){
   const idx = new Map();
@@ -2351,6 +2442,12 @@ function treeFeatures(){
 function chunkTrees(cx, cy, bucket){
   const lo0 = cx*TREE_CHUNK/TREE_KX, lo1 = (cx + 1)*TREE_CHUNK/TREE_KX, la0 = cy*TREE_CHUNK/TREE_KY, la1 = (cy + 1)*TREE_CHUNK/TREE_KY;
   const areas = bucket.filter(a => a.kind > 0), water = bucket.filter(a => a.kind === 0), out = [];
+  const real = TREES.real?.get(cx + "," + cy) || [];
+  for (const [lon, lat] of real){
+    const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0), a = Math.round(lon*1e5), b = Math.round(lat*1e5);
+    out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
+              h:7 + 7*hash2(a, b, 3), conif:hash2(a, b, 4) < 0.05, rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
+  }
   if (!areas.length) return out;
   // the city border: test each tree only where it crosses this square
   const corners = [[lo0, la0], [lo1, la0], [lo0, la1], [lo1, la1], [(lo0 + lo1)/2, (la0 + la1)/2]].map(([x, y]) => inCity(x, y));
@@ -2359,6 +2456,7 @@ function chunkTrees(cx, cy, bucket){
   const wet = (lon, lat) => water.some(w => lon >= w.bb[0] && lon <= w.bb[2] && lat >= w.bb[1] && lat <= w.bb[3] && inPoly(lon, lat, w.p));
   const seen = new Set();
   for (const a of areas){
+    if (a.kind !== 1 && real.length > 40) continue;      // parks here have their real trees
     const x0 = Math.max(a.bb[0], lo0), x1 = Math.min(a.bb[2], lo1), y0 = Math.max(a.bb[1], la0), y1 = Math.min(a.bb[3], la1);
     if (x0 >= x1 || y0 >= y1) continue;
     const sp = a.spacing;
@@ -2379,7 +2477,7 @@ function chunkTrees(cx, cy, bucket){
   return out;
 }
 // each square's trees as ready-made instance matrices and colours, relative to the fixed point G
-const TREE_GREEN = {leafy:[[0.33, 0.55, 0.24], [0.45, 0.62, 0.27]], conifer:[[0.18, 0.37, 0.22], [0.25, 0.45, 0.26]]};
+const TREE_GREEN = {leafy:[[0.27, 0.44, 0.20], [0.42, 0.55, 0.25]], conifer:[[0.15, 0.31, 0.20], [0.21, 0.39, 0.24]]};
 const _tm = {m4:null, q:null, e:null, v:null, s:null};
 // density by distance from the view centre: full near, thinner farther (tiny on screen there)
 const TREE_LEVELS = [1, 0.5, 0.3, 0.16, 0.08, 0.04];
@@ -2482,8 +2580,9 @@ function mergeGeos(list){
 function treeGeometries(){
   const up = g => g.rotateX(Math.PI/2);
   const trunk = mergeGeos([up(new THREE.CylinderGeometry(0.032, 0.05, 0.5, 5, 1, true)).translate(0, 0, 0.25)]);
-  const leafy = mergeGeos([new THREE.IcosahedronGeometry(1, 0).scale(0.31, 0.31, 0.34).translate(0, 0, 0.64),
-                           new THREE.IcosahedronGeometry(1, 0).scale(0.2, 0.2, 0.2).translate(0.13, -0.08, 0.5)]);
+  const leafy = mergeGeos([new THREE.IcosahedronGeometry(1, 1).scale(0.29, 0.29, 0.31).translate(0, 0, 0.67),
+                           new THREE.IcosahedronGeometry(1, 0).scale(0.21, 0.21, 0.2).translate(0.15, -0.09, 0.5),
+                           new THREE.IcosahedronGeometry(1, 0).scale(0.19, 0.19, 0.18).translate(-0.15, 0.1, 0.52)]);
   const conifer = mergeGeos([up(new THREE.ConeGeometry(0.26, 0.5, 7, 1, true)).translate(0, 0, 0.42),
                              up(new THREE.ConeGeometry(0.2, 0.42, 7, 1, true)).translate(0, 0, 0.62),
                              up(new THREE.ConeGeometry(0.13, 0.32, 7, 1, true)).translate(0, 0, 0.82)]);
@@ -2908,22 +3007,22 @@ let landmarkMarkers = [];
 const CLEAN_ROADS = {motorway:"#fbe3a1", trunk_primary:"#ffffff", secondary_tertiary:"#ffffff", minor:"#ffffff",
                      street:"#ffffff", link:"#ffffff", service_track:"#fbfcfd"};
 const CLEAN_RULES = [
-  [/^background$/, {"background-color":"#eef0f2"}],
+  [/^background$/, {"background-color":"#ebe8e0"}],
   [/^natural_earth$/, null, {visibility:"none"}],
-  [/^park$/, {"fill-color":"#d5ecca", "fill-opacity":0.9}],
+  [/^park$/, {"fill-color":"#bfdca3", "fill-opacity":0.9}],
   [/^park_outline$/, null, {visibility:"none"}],
   [/^landuse_residential$/, {"fill-opacity":0}],
-  [/^landcover_wood$/, {"fill-color":"#cbe6c0", "fill-opacity":0.9}],
-  [/^landcover_grass$/, {"fill-color":"#dcefd3", "fill-opacity":0.9}],
+  [/^landcover_wood$/, {"fill-color":"#a9cd8f", "fill-opacity":0.95}],
+  [/^landcover_grass$/, {"fill-color":"#c3dfa8", "fill-opacity":0.95}],
   [/^landcover_wetland$/, {"fill-color":"#d8ece3", "fill-opacity":0.7}],
   [/^landcover_sand$/, {"fill-color":"#f3eedf"}],
-  [/^landuse_pitch$/, {"fill-color":"#d6edcd", "fill-opacity":0.9}],
-  [/^landuse_track$/, {"fill-color":"#e4eadf", "fill-opacity":0.9}],
-  [/^landuse_cemetery$/, {"fill-color":"#d9eacf"}],
-  [/^landuse_hospital$/, {"fill-color":"#fbe8e8"}],
-  [/^landuse_school$/, {"fill-color":"#f6efe0"}],
-  [/^water$/, {"fill-color":"#a6d8f2"}],
-  [/^waterway_(river|other|tunnel)$/, {"line-color":"#a6d8f2"}],
+  [/^landuse_pitch$/, {"fill-color":"#a8d39a", "fill-opacity":0.95}],
+  [/^landuse_track$/, {"fill-color":"#d9a583", "fill-opacity":0.9}],
+  [/^landuse_cemetery$/, {"fill-color":"#bdd7a6"}],
+  [/^landuse_hospital$/, {"fill-color":"#f0e2dc"}],
+  [/^landuse_school$/, {"fill-color":"#efe6d2"}],
+  [/^water$/, {"fill-color":"#6bb3cb"}],
+  [/^waterway_(river|other|tunnel)$/, {"line-color":"#6bb3cb"}],
   [/^aeroway_fill$/, {"fill-color":"#e8ebee"}],
   [/^aeroway_(runway|taxiway)$/, {"line-color":"#d6dbe1"}],
   [/^road_area_pattern$/, null, {visibility:"none"}],
@@ -2934,7 +3033,7 @@ const CLEAN_RULES = [
   [/_hatching$/, null, {visibility:"none"}],
   [/^(road|bridge|tunnel)_(major|transit)_rail$/, {"line-color":"#c9cfd6"}],
   [/^road_one_way_arrow/, null, {visibility:"none"}],
-  [/^(road|bridge|tunnel)_path_pedestrian$/, {"line-color":"#e3e7ec"}],
+  [/^(road|bridge|tunnel)_path_pedestrian$/, {"line-color":"#f5efe2"}],
   [/^building$/, {"fill-color":"#e3e5e8", "fill-outline-color":"#d6d9dd"}],
   [/^boundary_/, {"line-color":"#c7ccd3"}],
   [/^highway-name-/, {"text-color":"#5f6b78", "text-halo-color":"#ffffff", "text-halo-width":1.6}],
@@ -3016,11 +3115,12 @@ function addMapLayers(){
   if (hasVector && !rasterBase && state.opts.rivers && !map.getLayer("river-flow")){
     map.addLayer({id:"river-flow", type:"line", source:vectorSrc,
       "source-layer":"waterway",
-      paint:{"line-color":"#8fdcff",
-             "line-width":["interpolate",["linear"],["zoom"],13,1.2,16,3.2],
-             "line-opacity":0.9, "line-dasharray":[1.6,1.6]},
-      layout:{"line-cap":"round"}}, waterBefore);
+      filter:["!=",["get","brunnel"],"tunnel"],
+      paint:{"line-color":"#5aa8c2",
+             "line-width":["interpolate",["exponential",2],["zoom"],13,0.8,16,3.5,19,24]},
+      layout:{"line-cap":"round"}}, map.getLayer("water-3d") ? "water-3d" : "water-colour");
   }
+  if (hasVector && !rasterBase && !useStyle3D && typeof sceneAddLayers === "function") sceneAddLayers(waterBefore);
   // our own buildings and streets (city look); otherwise the map's plain 3D buildings
   if (hasVector && !useStyle3D && typeof cityAddLayers === "function" && cityAddLayers(labelLayer, GROUND_LAYERS)) buildLayer = "city-3d";
   if (hasVector && buildLayer === "3d-buildings" && state.opts.buildings3d && !map.getLayer("3d-buildings")){
@@ -3084,7 +3184,8 @@ function addMapLayers(){
     // thin, opaque lines (no casing): overlapping sections don't darken each other
     map.addLayer({id:"sbahn-lines",type:"line",source:"network",
       filter:["==",["get","kind"],"sbahnline"], minzoom:11,
-      paint:{"line-color":"#5fae7f","line-width":["interpolate",["linear"],["zoom"],11,0.6,14,0.9,17,1.4]},
+      paint:{"line-color":"#1f9d62","line-width":["interpolate",["linear"],["zoom"],11,1,14,1.8,17,2.2],
+             "line-opacity":["interpolate",["linear"],["zoom"],15.2,0.9,16.8,0]},
       layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
     map.addLayer({id:"sbahn-tunnel-tracks",type:"line",source:"network",      // City Tunnel ramps
       filter:["==",["get","kind"],"sbahntunnel"], minzoom:13,
@@ -3092,7 +3193,8 @@ function addMapLayers(){
       layout:{"line-cap":"butt","line-join":"round"}}, labelLayer);
     map.addLayer({id:"tram-lines",type:"line",source:"network",
       filter:["==",["get","kind"],"tramline"], minzoom:11,
-      paint:{"line-color":"#e0707f","line-width":["interpolate",["linear"],["zoom"],11,0.4,14,0.7,17,1.1]},
+      paint:{"line-color":"#e5484d","line-width":["interpolate",["linear"],["zoom"],11,0.7,14,1.5,17,2],
+             "line-opacity":["interpolate",["linear"],["zoom"],15.2,0.9,16.8,0]},
       layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
     if (map.getStyle().glyphs)
       map.addLayer({id:"stop-names",type:"symbol",source:"network",
@@ -3145,7 +3247,7 @@ function sinkUnderBuildings(){
   if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
-const OUR_LAYERS = new Set(["city-wall","outside-city","water-colour","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
+const OUR_LAYERS = new Set(["city-wall","outside-city","water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
   "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
@@ -4241,7 +4343,7 @@ function colorOf(trip){
 }
 
 let followFrom = 0, lastAtm = 0, atmDirty = true;
-let lastTs = null, lastFollow = 0, lastRiver = 0, lastVehRender = 0;
+let lastTs = null, lastFollow = 0, lastVehRender = 0;
 let tickAt = 0;
 function tick(ts){
   requestAnimationFrame(tick);              // the next frame first: an error below must not stop the replay
@@ -4302,12 +4404,6 @@ function tickBody(ts){
   }
   // while paused, the map only repaints on camera moves; repaint after scrubs too
   if (!state.playing && state.data && state.t !== lastPaintT) repaint();
-  if (state.opts.rivers && map.getLayer("river-flow") && state.weather !== "snow" && ts - lastRiver > 140){   // frozen in snow
-    lastRiver = ts;
-    const phase = (ts/140|0) % 4;
-    map.setPaintProperty("river-flow", "line-dasharray",
-      [[1.6,1.6],[1.2,0.4,0.4,1.2],[0.8,0.8,0.8,0.8],[0.4,1.2,1.2,0.4]][phase]);
-  }
   if (state.data && (ts - lastAtm > 200 || atmDirty)){
     lastAtm = ts;
     if (map.isStyleLoaded()){              // not while a new map style is still loading
@@ -4405,8 +4501,8 @@ function drawHistogram(){
   ctx.clearRect(0,0,c.width,c.height);
   bins.forEach((v,i)=>{
     const h = v/max*(c.height-3);
-    ctx.fillStyle = (i*900 <= state.t) ? "#1a56db" : "#c9d6e8";
-    ctx.fillRect(i*w+0.5, c.height-h, w-1, h);
+    ctx.fillStyle = (i*900 <= state.t) ? "#f5b800" : document.body.classList.contains("night") ? "rgba(255,255,255,.18)" : "rgba(20,33,58,.14)";
+    ctx.fillRect(i*w+1, c.height-h, w-2, h);
   });
 }
 
@@ -4455,8 +4551,13 @@ $("optLandmarks").onchange = e => { state.opts.landmarks = e.target.checked; upd
 function updateSkyUI(){
   for (const b of document.querySelectorAll("#sky [data-light]")) b.classList.toggle("on", b.dataset.light === state.light);
   for (const b of document.querySelectorAll("#sky [data-wx]")) b.classList.toggle("on", b.dataset.wx === state.weather);
-  const light = {day:"☀️", night:"🌙", auto:"🌗"}[state.light];
-  $("rainBtn").textContent = light + (state.weather === "sun" ? "" : WEATHER_ICON[state.weather]);
+  const svg = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+  const cloud = '<path d="M7 15.5a4 4 0 0 1 .4-8 5 5 0 0 1 9.4 1.300A3.400 3.400 0 0 1 17 15.500z"/>';
+  $("rainBtn").innerHTML = svg(state.weather === "rain" ? cloud + '<path d="M8.500 18.500l-.8 2M12.500 18.500l-.8 2M16.500 18.500l-.8 2"/>'
+    : state.weather === "snow" ? cloud + '<path d="M8 19.500h.1M12 20.500h.1M16 19.500h.1"/>'
+    : state.light === "auto" ? '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>'
+    : state.light === "night" ? '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>'
+    : '<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/>');
 }
 $("rainBtn").onclick = () => {
   const p = $("sky"); p.style.display = p.style.display === "block" ? "none" : "block";
@@ -4536,5 +4637,6 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
 <script src="search.js"></script>
 <script src="city3d.js"></script>
+<script src="scene3d.js"></script>
 </body>
 </html>

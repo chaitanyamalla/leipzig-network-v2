@@ -1,8 +1,10 @@
 /* City look (V2 lab) - in the spirit of city-builder games:
-   - buildings drawn by us: facade colours, rows of windows (lit at night), hip roofs on smaller houses
-   - streets near the camera: asphalt with lane markings, pavements
+   - buildings drawn by us: stucco facades with framed windows, shop fronts, cornices (lit at night);
+     gabled and mansard roofs with dormers and chimneys, parapets and plant rooms on flat roofs
+   - streets near the camera: asphalt with lane markings, pavements, tram and railway tracks
    - a little traffic: cars on the roads, people on the pavements
-   - "miniature" camera: soft blur at the top and bottom of a tilted view, a bit warmer colours
+   - a light haze towards the horizon of a tilted view
+   (water and stops: scene3d.js)
    Uses globals of the main page: map, THREE, maplibregl, state, atm, vectorSrc, inCity, hash2,
    polysOf, applyAtmosphereToScene, clamp, smoothstep, TREE_KX, TREE_KY. */
 "use strict";
@@ -20,21 +22,22 @@ map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile){ CITYLOOK.b.
 /* ---------------- colours ---------------- */
 const hexRGB = h => [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
 const PAL = {
-  house:  ["#ebe4d6","#e8d9bc","#dfcbab","#eee8de","#dccfbe","#e3d6c3"].map(hexRGB),
-  block:  ["#e2d1b2","#d9bd97","#cfa98e","#e6d9bf","#c3ccc5","#dcc6a2","#d1b9a4","#e8d5b0","#cdb391","#d8cbb5","#c9b8a6"].map(hexRGB),
-  modern: ["#e4e4df","#d8dbde","#e8e2d6","#cdd2d6","#dfe1dc"].map(hexRGB),
-  tower:  ["#b8c5d1","#c7d1da","#a9b7c5","#c2ccd3"].map(hexRGB),
-  works:  ["#d2d2ce","#c6c8c5","#dcd7cc","#cfcbc2"].map(hexRGB),
-  roofT:  ["#8f5243","#7e4b3f","#6f4840","#935c4b","#5c5a59","#54575c","#7a5a4c"].map(hexRGB),
-  roofF:  ["#9c9b97","#8f9192","#a7a59e","#94928b"].map(hexRGB),
-  office: ["#dfe3e6","#d3d8dc","#e6e3dc","#c9d0d6"].map(hexRGB),
-  church: ["#cdbf9f","#c2b08f","#d8ccb3","#b9a888","#a9583f"].map(hexRGB),
-  historic:["#e2cd9c","#d8bf8b","#e8dbbe","#ccb089","#dcc9a5"].map(hexRGB),
-  station:["#d5c4a0","#cbb892"].map(hexRGB),
+  house:  ["#f0e7d3","#ecd9b4","#e6c9a0","#f2ece0","#dfcdb4","#e9d2c0"].map(hexRGB),
+  block:  ["#ecd9b0","#e3c08e","#d9a98a","#efe2c4","#c4d0c4","#e6c99a","#dcb9a0","#f0dcae","#cfa984","#e2d2ba","#c7b4a2","#efe8da","#b9c6cf"].map(hexRGB),
+  modern: ["#eceae2","#dcdfe0","#efe6d6","#cfd6da","#e4dfd4"].map(hexRGB),
+  tower:  ["#aebfcd","#c3d0da","#9db0c1","#bccad3"].map(hexRGB),
+  works:  ["#d5d3cb","#c4c8c6","#dcd3c2","#cbbfae"].map(hexRGB),
+  roofT:  ["#b3634a","#a65843","#985040","#bf7355","#8f5546","#a96a55","#b88064"].map(hexRGB),
+  roofF:  ["#a9a69e","#9a9b98","#b5b0a5","#8f918f","#a3a79a"].map(hexRGB),
+  office: ["#dfe2e2","#d2d6d8","#e8e1d3","#c5ccd0"].map(hexRGB),
+  church: ["#d8c8a4","#cbb88f","#e0d3b6","#c2b08c","#b0634a"].map(hexRGB),
+  historic:["#ead29a","#e0c486","#f0e0ba","#d8b98a","#e6cfa2"].map(hexRGB),
+  station:["#dcc9a0","#d2bc90"].map(hexRGB),
   monument:["#8f8b83","#9a958b"].map(hexRGB),
-  shed:   ["#cfcac0","#bfbab0","#d8d2c6"].map(hexRGB),
-  slate:  ["#4d545d","#59606a","#545a5f"].map(hexRGB),
-  copper: ["#6f9f8c","#7aa894","#679584"].map(hexRGB),
+  shed:   ["#cfc7b8","#bdb4a6","#dad2c3"].map(hexRGB),
+  slate:  ["#565e69","#626a75","#5c6067"].map(hexRGB),
+  copper: ["#6fa58f","#7cb09b","#669a86"].map(hexRGB),
+  awning: ["#b8433a","#2f6b5a","#2d4f7c","#d69a2d","#6d3f56"].map(hexRGB),
 };
 // window style ids (shader): 0 house, 1 old block, 2 modern, 3 works (none), 4 glass tower, 5 church,
 // 6 historic/station, 7 monument (stone), 8 shed (none), 9 office (ribbon windows)
@@ -49,13 +52,13 @@ function cityBuildingMaterial(){
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.userData.u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nvarying vec4 vW;\nvarying float vPx;\nuniform float uPxPerM;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = wuv;")
+      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nattribute float seed;\nvarying vec4 vW;\nvarying float vSeed;\nvarying float vPx;\nuniform float uPxPerM;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = wuv; vSeed = seed;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvPx = uPxPerM/max(gl_Position.w, 1e-6);");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 varying vec4 vW;
-varying float vPx;
+varying float vPx, vSeed;
 uniform float uNight, uSnow, uDay;
 float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
@@ -101,35 +104,71 @@ if (kind > 0.5 && kind < 1.5){
     }
   }
   win *= has;
-  diffuseColor.rgb *= 0.86 + 0.14*smoothstep(0.0, 6.0, vW.y);
+  // old town houses: shop fronts at street level (about half of the buildings)
+  float shop = (sid > 0.5 && sid < 1.5 && vSeed > 0.5 && vW.z > 9.0) ? 1.0 : 0.0;
+  float inShop = shop*step(vW.y, 3.9);
+  vec2 sf = vec2(fract(vW.x/4.2), vW.y);
+  float shopWin = step(0.07, sf.x)*step(sf.x, 0.93)*step(0.45, sf.y)*step(sf.y, 3.0)*inShop;
+  float fadeW = smoothstep(2.6, 7.0, min(fh, 6.0)*vPx);
+  float fadeD = smoothstep(9.0, 22.0, min(fh, 6.0)*vPx);          // small details: only close up
+  bool stucco = sid < 1.5 || (sid > 5.5 && sid < 6.5);
+  // soft shading towards the ground, a darker plinth, a lighter cornice under the eaves
+  diffuseColor.rgb *= 0.80 + 0.20*smoothstep(0.0, 9.0, vW.y);
+  if (stucco){
+    diffuseColor.rgb *= 1.0 - 0.22*step(vW.y, 0.8);
+    float cor = step(vW.z - 0.55, vW.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*1.12, cor);
+    diffuseColor.rgb *= 1.0 - 0.20*step(vW.z - 0.75, vW.y)*(1.0 - cor);
+    diffuseColor.rgb *= 1.0 - 0.12*fadeD*step(f.y, 0.05)*step(0.5, c.y);     // a line at every floor
+  }
   if ((sid > 6.5 && sid < 7.5) || sid > 9.5){   // stone blocks (monument; station above the arcade)
     float row = floor(vW.y/0.9);
     float jy = step(0.92, fract(vW.y/0.9)), jx = step(0.95, fract(vW.x/1.8 + 0.5*mod(row, 2.0)));
     diffuseColor.rgb *= 1.0 - 0.12*max(jx, jy);
   }
-  if (sid > 2.5 && sid < 3.5) diffuseColor.rgb *= 1.0 - 0.07*step(0.97, fract(vW.x/6.0));   // panel seams
-  vec3 glass = sid > 4.5 && sid < 5.5 ? vec3(0.26, 0.30, 0.38) : mix(vec3(0.30, 0.37, 0.45), vec3(0.55, 0.66, 0.76), 0.35*f.y);
-  if (sid > 3.5 && sid < 4.5) glass = mix(vec3(0.38, 0.50, 0.62), vec3(0.62, 0.74, 0.84), f.y);
-  float fadeW = smoothstep(3.2, 7.0, min(fh, 6.0)*vPx);
-  diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.85*fadeW);
-  diffuseColor.rgb *= 1.0 - 0.10*step(y1, f.y)*step(f.y, y1 + 0.06)*step(wx, f.x)*step(f.x, 1.0 - wx)*step(0.5, c.y)*has*(1.0 - arch);
-  float on = step(h1(id + vec2(vW.z*0.37, sid*9.1)), litP);
-  float fade = fadeW, fadeL = smoothstep(1.8, 4.5, min(fh, 6.0)*vPx);
-  diffuseColor.rgb = mix(mix(diffuseColor.rgb, glass, 0.16*has), diffuseColor.rgb, fade);
-  lit = mix(0.16*has*step(vW.y + 0.9, vW.z)*litP*2.0, win*on, fadeL);
+  if (sid > 2.5 && sid < 3.5) diffuseColor.rgb *= 1.0 - 0.09*step(0.95, fract(vW.x/6.0));   // panel seams
+  // window frames and sills
+  if (stucco){
+    float fx = 0.05, fy = 0.045;
+    float frame = step(wx - fx, f.x)*step(f.x, 1.0 - wx + fx)*step(y0 - fy, f.y)*step(f.y, y1 + fy)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.86), frame*0.75*fadeD*(1.0 - inShop));
+  }
+  float rnd = h1(id + vec2(vSeed*37.0, sid*3.7));
+  vec3 glass = sid > 4.5 && sid < 5.5 ? vec3(0.22, 0.26, 0.34)
+             : mix(vec3(0.19, 0.25, 0.32), vec3(0.50, 0.63, 0.74), 0.22*f.y + 0.38*rnd);     // some panes mirror the sky
+  if (sid > 3.5 && sid < 4.5) glass = mix(vec3(0.24, 0.36, 0.48), vec3(0.58, 0.72, 0.83), 0.55*f.y + 0.35*rnd);
+  if (stucco){                                    // glazing bars
+    float bar = max(step(abs(f.x - 0.5), 0.018), step(abs(f.y - (y0 + (y1 - y0)*0.68)), 0.014));
+    glass = mix(glass, vec3(0.90, 0.89, 0.86), bar*fadeD);
+  }
+  win *= 1.0 - inShop;
+  diffuseColor.rgb = mix(diffuseColor.rgb, glass, win*0.92*fadeW);
+  if (inShop > 0.5){
+    vec3 aw = vSeed < 0.6 ? vec3(0.62, 0.20, 0.17) : vSeed < 0.7 ? vec3(0.16, 0.38, 0.32) : vSeed < 0.8 ? vec3(0.16, 0.28, 0.45) : vSeed < 0.9 ? vec3(0.78, 0.55, 0.16) : vec3(0.30, 0.30, 0.33);
+    vec3 sg = mix(vec3(0.16, 0.20, 0.25), vec3(0.42, 0.50, 0.56), 0.3*h1(vec2(floor(vW.x/4.2), vSeed*91.0)) + 0.15*sf.y);
+    diffuseColor.rgb = mix(diffuseColor.rgb, sg, shopWin*fadeW);
+    diffuseColor.rgb = mix(diffuseColor.rgb, aw, step(3.05, vW.y)*step(vW.y, 3.7)*0.9*fadeW);
+  }
+  float on = step(rnd, litP);
+  float fadeL = smoothstep(1.8, 4.5, min(fh, 6.0)*vPx);
+  diffuseColor.rgb = mix(mix(diffuseColor.rgb, glass, 0.20*has), diffuseColor.rgb, fadeW);
+  lit = mix(0.16*has*step(vW.y + 0.9, vW.z)*litP*2.0, win*on*(0.7 + 0.3*h1(id.yx + vSeed)), fadeL);
+  lit = max(lit, shopWin*0.85*fadeL);
 } else if (kind > 2.5){
   // tiled roof: rows of tiles
-  float row = fract(vW.y*2.2);
-  diffuseColor.rgb *= 0.90 + 0.10*smoothstep(0.0, 0.25, row);
+  float fadeT = smoothstep(5.0, 16.0, vPx);
+  float row = fract(vW.y*2.6);
+  diffuseColor.rgb *= 1.0 - 0.20*fadeT*(1.0 - smoothstep(0.0, 0.3, row));
+  diffuseColor.rgb *= 0.95 + 0.10*h1(vec2(floor(vW.y*2.6), floor(vW.x*1.4)))*fadeT;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.99), uSnow*0.9);
 } else if (kind > 1.5){
-  diffuseColor.rgb *= 0.97 + 0.03*h1(floor(vW.xy*0.2));
+  diffuseColor.rgb *= 0.97 + 0.05*h1(floor(vW.xy*0.22));       // roofing felt in sheets
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), uSnow*0.9);
 }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
 totalEmissiveRadiance += lit*uNight*vec3(1.0, 0.78, 0.45)*0.95;`);
   };
-  mat.customProgramCacheKey = () => "city-bldg-1";
+  mat.customProgramCacheKey = () => "city-bldg-2";
   return mat;
 }
 
@@ -139,7 +178,7 @@ function segX(a, b, c, d){
   const cr = (o, p, q) => (p[0]-o[0])*(q[1]-o[1]) - (p[1]-o[1])*(q[0]-o[0]);
   return (cr(c, d, a) > 0) !== (cr(c, d, b) > 0) && (cr(a, b, c) > 0) !== (cr(a, b, d) > 0);
 }
-function insetRing(r, d){                              // r counter-clockwise, without closing point
+function insetRing(r, d, maxShare = 0.9){                              // r counter-clockwise, without closing point
   const n = r.length, out = [];
   for (let i = 0; i < n; i++){
     const p = r[(i - 1 + n) % n], c = r[i], q = r[(i + 1) % n];
@@ -152,12 +191,22 @@ function insetRing(r, d){                              // r counter-clockwise, w
     out.push([c[0] + bx/dn*d, c[1] + by/dn*d]);
   }
   // valid only if it is still a simple ring, same direction, clearly smaller
-  if (ringArea(out) <= 0 || ringArea(out) > 0.9*ringArea(r)) return null;
+  if (ringArea(out) <= 0 || ringArea(out) > maxShare*ringArea(r)) return null;
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++){
     if (i === 0 && j === n - 1) continue;
     if (segX(out[i], out[(i+1)%n], out[j], out[(j+1)%n])) return null;
   }
   return out;
+}
+
+// drop points that do not change the outline (short edges, points on a straight wall)
+function cleanRing(r){
+  let o = r.filter((p, i) => { const q = r[(i + 1) % r.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.35; });
+  for (let i = 0; i < o.length && o.length > 3; ){
+    const a = o[(i - 1 + o.length) % o.length], b = o[i], c = o[(i + 1) % o.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+    if (Math.abs((c[0] - a[0])*(b[1] - a[1]) - (c[1] - a[1])*(b[0] - a[0]))/L < 0.3) o.splice(i, 1); else i++;
+  }
+  return o.length >= 3 ? o : r;
 }
 
 /* ---------------- buildings ---------------- */
@@ -191,7 +240,7 @@ function landmarkFor(name, x, y){
 const POI_TYPE = {place_of_worship:"church", castle:"historic", monument:"monument", museum:"historic", town_hall:"historic",
                   theatre:"historic", library:"historic", attraction:"historic", palace:"historic", railway:"station",
                   college:"historic", university:"historic"};
-const LU_TYPE = {industrial:"works", railway:"works", garages:"shed", commercial:"office", retail:"office", military:"works"};
+const LU_TYPE = {industrial:"works", railway:"works", garages:"shed", commercial:"trade", retail:"trade", military:"works"};
 function pointInRing(x, y, r){
   let ins = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++){
@@ -287,11 +336,46 @@ function cityBuildingFeatures(){
   B.idx = idx; B.ver++; B.featDirty = false; B.featAt = performance.now();
 }
 function buildChunkBuildings(list, G, near){
-  const P = [], N = [], C = [], W = [];
-  const tri = (a, b, c, col, w0, w1, w2) => { P.push(...a, ...b, ...c); C.push(...col, ...col, ...col); W.push(...w0, ...w1, ...w2); };
+  const P = [], C = [], W = [], S = [];
+  let seed = 0;
+  const tri = (a, b, c, col, w0, w1, w2) => {
+    P.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    for (let i = 0; i < 3; i++) C.push(col[0], col[1], col[2]);
+    W.push(w0[0], w0[1], w0[2], w0[3], w1[0], w1[1], w1[2], w1[3], w2[0], w2[1], w2[2], w2[3]); S.push(seed, seed, seed);
+  };
+  const quad = (a, b, c, d, col, w0, w1, w2, w3) => { tri(a, b, c, col, w0, w1, w2); tri(a, c, d, col, w0, w2, w3); };
   const toLocal = ([lon, lat]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
     return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m];
+  };
+  const V2 = p => new THREE.Vector2(p[0], p[1]);
+  const FLAT = [0, 9, 0, 2];                                       // plain surface: no windows, no tiles
+  // a flat cap over rings (outer + holes)
+  const cap = (outer, holes, z, col, kind = 2) => {
+    const all = outer.concat(...holes);
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(outer.map(V2), holes.map(h => h.map(V2)))){
+      const q = [all[i], all[j], all[k]];
+      tri([q[0][0], q[0][1], z], [q[1][0], q[1][1], z], [q[2][0], q[2][1], z], col, ...q.map(p => [p[0], p[1], 0, kind]));
+    }
+  };
+  // a box standing on z0, turned to the direction (ux, uy); sides and top
+  const box = (x, y, ux, uy, lx, ly, z0, z1, side, top) => {
+    const c = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i, j]) => [x + ux*lx/2*i - uy*ly/2*j, y + uy*lx/2*i + ux*ly/2*j]);
+    for (let i = 0; i < 4; i++){ const a = c[i], b = c[(i+1)%4];
+      quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1], side, FLAT, FLAT, FLAT, FLAT); }
+    quad([...c[0], z1], [...c[1], z1], [...c[2], z1], [...c[3], z1], top, FLAT, FLAT, FLAT, FLAT);
+  };
+  // sloped faces from ring A (height za) in to ring B (height zb)
+  const slope = (A, B, za, zb, col) => {
+    let u = 0;
+    for (let i = 0; i < A.length; i++){
+      const a = A[i], c = A[(i+1)%A.length], ta = B[B.length === 1 ? 0 : i], tc = B[B.length === 1 ? 0 : (i+1)%B.length];
+      const L = Math.hypot(c[0] - a[0], c[1] - a[1]), sl = Math.hypot(zb - za, ta[0] - a[0], ta[1] - a[1]);
+      const w = (x, y) => [x, y, 0, 3];
+      tri([a[0], a[1], za], [c[0], c[1], za], [tc[0], tc[1], zb], col, w(u, 0), w(u + L, 0), w(u + L, sl));
+      if (B.length > 1) tri([a[0], a[1], za], [tc[0], tc[1], zb], [ta[0], ta[1], zb], col, w(u, 0), w(u + L, sl), w(u, sl));
+      u += L;
+    }
   };
   for (const b of list){
     const rings = b.poly.map(r => { const o = r.map(toLocal); if (o.length > 1){ const a = o[0], z = o[o.length-1]; if (a[0] === z[0] && a[1] === z[1]) o.pop(); } return o; });
@@ -299,13 +383,18 @@ function buildChunkBuildings(list, G, near){
     // outer counter-clockwise, holes clockwise
     if (ringArea(rings[0]) < 0) rings[0].reverse();
     for (let i = 1; i < rings.length; i++) if (ringArea(rings[i]) > 0) rings[i].reverse();
-    const outer = rings[0], area = ringArea(outer);
+    rings[0] = cleanRing(rings[0]);
+    const outer = rings[0], area = ringArea(outer), n = outer.length;
     if (area < 6) continue;
-    let per = 0; for (let i = 0; i < outer.length; i++) per += Math.hypot(outer[(i+1)%outer.length][0] - outer[i][0], outer[(i+1)%outer.length][1] - outer[i][1]);
-    const r1 = hash2(Math.round(outer[0][0]*7), Math.round(outer[0][1]*7), 17), r2 = hash2(Math.round(outer[0][0]*3), Math.round(outer[0][1]*5), 29);
+    let per = 0; for (let i = 0; i < n; i++) per += Math.hypot(outer[(i+1)%n][0] - outer[i][0], outer[(i+1)%n][1] - outer[i][1]);
+    // chance values from the place on earth: the same in every tile load
+    const hx = Math.round(b.poly[0][0][0]*1e5), hy = Math.round(b.poly[0][0][1]*1e5);
+    const r1 = hash2(hx, hy, 17), r2 = hash2(hx, hy, 29), r3 = hash2(hx, hy, 41);
+    seed = hash2(hx, hy, 53);
     const h = Math.max(b.h, b.mh + 2.5), mh = b.mh;
     // what kind of building (OpenMapTiles has no building type: guess from size and height)
     let type = b.cls;
+    if (type === "trade") type = h > 30 || (area > 1800 && r2 < 0.45) ? "office" : null;
     if (type === "office" && h > 34) type = "tower";
     if (type === "works" && area < 60) type = "shed";
     if (!type){
@@ -313,86 +402,145 @@ function buildChunkBuildings(list, G, near){
       else if (h > 34) type = "tower";
       else if (area > 2500 && h <= 13) type = "works";
       else if (area < 260 && h <= 13) type = "house";
-      else if (h >= 15 && area > 900 && r2 < 0.5) type = "modern";
+      else if (h >= 15 && area > 900 && r2 < 0.35) type = "modern";
       else type = "block";
     }
     const style = TYPE_STYLE[type] ?? 1;
     const palette = PAL[type === "tower_spire" ? "church" : type] || PAL.block;
-    let wall = b.lm ? b.lm.wall : b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : cpick(palette, r1);
+    const wall = b.lm ? b.lm.wall : b.colour && /^#[0-9a-f]{6}$/i.test(b.colour) ? hexRGB(b.colour) : cpick(palette, r1);
     const steep = type === "church" || type === "historic" || type === "tower_spire";
-    const hipOK = near && rings.length === 1 && outer.length <= (steep ? 24 : 14) && mh === 0 &&
-                  (type === "house" || steep || (type === "block" && h <= 24 && area < 1800 && r2 > 0.35));
-    let roofTop = null, rh = 0, roofCol = null;
-    if (type === "tower_spire" && near && rings.length === 1){
-      // a church tower: a tall pointed spire
-      let cx = 0, cy = 0; for (const q of outer){ cx += q[0]; cy += q[1]; } cx /= outer.length; cy /= outer.length;
-      rh = clamp(h*0.42, 6, 45); roofTop = [[cx, cy]]; roofCol = b.lm?.spire || cpick(r2 < 0.6 ? PAL.copper : PAL.slate, r1);
-      if (b.lm?.dome) rh = Math.min(rh, Math.sqrt(area)*0.9);
-    } else if (hipOK){
-      const d = clamp(0.72*2*area/per, 1.2, steep ? 9 : type === "house" ? 4.5 : 5.5);
-      rh = Math.min((steep ? 1.5 : 0.75)*d, h*(steep ? 0.5 : 0.4));
-      roofTop = insetRing(outer, d);
-      if (!roofTop) rh = 0;
-      if (steep) roofCol = b.lm?.roof || cpick(type === "church" ? PAL.slate : (r2 < 0.5 ? PAL.roofT : PAL.slate), r1);
+    const width = 2*area/per;                                      // about half the depth of a long building
+    // ---- which roof
+    const single = rings.length === 1 && mh === 0;
+    let roof = "flat", rh = 0, top = null, top2 = null, ridge = null;
+    const pitched = single && (type === "house" || steep || (type === "block" && h <= 26 && area < 2600 && r2 > 0.18) || (type === "shed" && area > 25 && r2 > 0.6));
+    if (type === "tower_spire" && single) roof = "spire";
+    else if (pitched && n === 4){
+      const e = k => Math.hypot(outer[(k+1)%4][0] - outer[k][0], outer[(k+1)%4][1] - outer[k][1]);
+      const L0 = (e(0) + e(2))/2, L1 = (e(1) + e(3))/2, k = L0 >= L1 ? 0 : 1, depth = Math.min(L0, L1);
+      if (depth < 24){ ridge = {k, depth, len:Math.max(L0, L1)}; roof = "gable"; rh = Math.min(depth*(steep ? 0.7 : 0.42), h*(steep ? 0.5 : 0.42), steep ? 14 : 7); }
+    } else if (pitched && n <= 40){
+      for (const d of steep ? [clamp(width*0.8, 2, 8), 3, 1.6] : [clamp(width*0.42, 1.6, 3), 1.6, 1]){
+        top = insetRing(outer, d, 0.97);
+        if (top){ roof = "mansard"; rh = Math.min(d*(steep ? 1.4 : 1.35), h*0.4); break; }
+      }
+      if (top && !steep) top2 = insetRing(top, clamp(width*0.45, 1, 3.5), 0.97);
     }
+    const slate = steep ? type === "church" || r2 < 0.5 : r3 < 0.28;
+    const roofCol = b.lm?.roof || (roof === "flat" ? (type === "station" ? cpick(PAL.copper, r2) : type === "monument" ? wall : cpick(PAL.roofF, r2))
+                                                   : cpick(slate ? PAL.slate : PAL.roofT, hash2(hx, hy, 61)));
+    if (roof === "spire") rh = clamp(h*0.42, 6, 45);
+    if (b.lm?.dome) rh = Math.min(rh, Math.sqrt(area)*0.9);
+    if (!near && roof !== "spire") rh = 0;                         // far away: flat, in the colour of its roof
     const eave = h - rh;
-    // walls (every ring); x = metres along the wall, y = metres above ground, z = eave height
+    // ---- walls (every ring); x = metres along the wall, y = metres above ground, z = eave height
     for (const r of rings){
       let u = 0;
       for (let i = 0; i < r.length; i++){
         const a = r[i], c = r[(i + 1) % r.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
         if (L < 0.05) continue;
-        const A0 = [a[0], a[1], mh], A1 = [a[0], a[1], eave], B0 = [c[0], c[1], mh], B1 = [c[0], c[1], eave];
+        // whole windows only: the pattern starts at the corner of each wall and is centred on it
         const w = (uu, z) => [uu, z, eave, 1 + style*0.04];
-        tri(A0, B0, B1, wall, w(u, mh), w(u + L, mh), w(u + L, eave));
-        tri(A0, B1, A1, wall, w(u, mh), w(u + L, eave), w(u, eave));
+        quad([a[0], a[1], mh], [c[0], c[1], mh], [c[0], c[1], eave], [a[0], a[1], eave], wall, w(u, mh), w(u + L, mh), w(u + L, eave), w(u, eave));
         u += L;
       }
     }
-    if (roofTop){
-      // hip roof (sloped sides up to a smaller top) or a spire (up to one point)
-      const roof = roofCol || cpick(PAL.roofT, r2);
-      const n = outer.length;
-      if (roofTop.length === 1 && b.lm?.dome){
+    if (roof === "spire"){
+      let cx = 0, cy = 0; for (const q of outer){ cx += q[0]; cy += q[1]; } cx /= n; cy /= n;
+      const col = b.lm?.spire || cpick(r2 < 0.6 ? PAL.copper : PAL.slate, r1);
+      if (b.lm?.dome){
         // a dome (or onion dome): rings that shrink towards the top
-        const [cx, cy] = roofTop[0], steps = 7, onion = b.lm.dome === "onion";
+        const steps = 7, onion = b.lm.dome === "onion";
         const prof = k => { const a = k/steps*Math.PI/2;
           return onion ? [Math.min(1.25, Math.sin(Math.PI*k/steps*0.95 + 0.25)*1.3)*(1 - k/steps)**0.6, k/steps] : [Math.cos(a), Math.sin(a)]; };
-        for (let k = 0; k < steps; k++){
-          const [s0, z0] = prof(k), [s1, z1] = prof(k + 1);
-          for (let i = 0; i < n; i++){
-            const a = outer[i], c = outer[(i+1)%n];
-            const P0 = [cx + (a[0] - cx)*s0, cy + (a[1] - cy)*s0, eave + rh*z0], P1 = [cx + (c[0] - cx)*s0, cy + (c[1] - cy)*s0, eave + rh*z0];
-            const Q0 = [cx + (a[0] - cx)*s1, cy + (a[1] - cy)*s1, eave + rh*z1], Q1 = [cx + (c[0] - cx)*s1, cy + (c[1] - cy)*s1, eave + rh*z1];
-            tri(P0, P1, Q1, roof, [0, 9, 0, 2], [0, 9, 0, 2], [0, 9, 0, 2]);
-            tri(P0, Q1, Q0, roof, [0, 9, 0, 2], [0, 9, 0, 2], [0, 9, 0, 2]);
-          }
-        }
-      } else
-      for (let i = 0; i < n; i++){
-        const a = outer[i], c = outer[(i+1)%n], ta = roofTop[roofTop.length === 1 ? 0 : i], tc = roofTop[roofTop.length === 1 ? 0 : (i+1)%n];
-        const A = [a[0], a[1], eave], Cc = [c[0], c[1], eave], TA = [ta[0], ta[1], h], TC = [tc[0], tc[1], h];
-        // roof coordinate y: distance up the slope (for tile rows)
-        const sl = Math.hypot(rh, 1e-3 + Math.hypot(ta[0] - a[0], ta[1] - a[1]));
-        const w = (y) => [0, y, 0, 3];
-        tri(A, Cc, TC, roof, w(0), w(0), w(sl));
-        tri(A, TC, TA, roof, w(0), w(sl), w(sl));
+        const at = ([s]) => outer.map(q => [cx + (q[0] - cx)*s, cy + (q[1] - cy)*s]);
+        for (let k = 0; k < steps; k++) slope(at(prof(k)), at(prof(k + 1)), eave + rh*prof(k)[1], eave + rh*prof(k + 1)[1], col);
+      } else slope(outer, [[cx, cy]], eave, h, col);
+      continue;
+    }
+    if (!near){ cap(outer, rings.slice(1), h, roofCol); continue; }
+    const brick = [0.60, 0.36, 0.28], trim = wall.map(v => Math.min(1, v*1.08));
+    if (roof === "gable"){
+      // ridge along the long side; the roof stands out a little over the walls
+      const q = [0, 1, 2, 3].map(i => outer[(i + ridge.k) % 4]);            // q0-q1 and q2-q3: the long walls
+      const mid = (a, b, t = 0.5) => [a[0] + (b[0] - a[0])*t, a[1] + (b[1] - a[1])*t];
+      const hip = type === "house" ? r3 < 0.3 : r3 < 0.15 && !steep;
+      let R0 = mid(q[3], q[0]), R1 = mid(q[1], q[2]);
+      const over = Math.min(0.45, ridge.depth*0.06), dl = Math.hypot(R1[0] - R0[0], R1[1] - R0[1]) || 1;
+      const ex = (R1[0] - R0[0])/dl, ey = (R1[1] - R0[1])/dl, drop = rh*over/(ridge.depth/2);
+      if (hip){ const t = Math.min(0.35, ridge.depth*0.42/dl); [R0, R1] = [mid(R0, R1, t), mid(R0, R1, 1 - t)]; }
+      else {
+        for (const [a, c, R] of [[q[3], q[0], R0], [q[1], q[2], R1]])       // gable walls
+          tri([a[0], a[1], eave], [c[0], c[1], eave], [R[0], R[1], h], wall, [0, 0, 0, 1.12], [0, 0, 0, 1.12], [0, 9, 0, 1.12]);
+        R0 = [R0[0] - ex*over, R0[1] - ey*over]; R1 = [R1[0] + ex*over, R1[1] + ey*over];
       }
-      const t = roofTop.length < 3 ? [] : THREE.ShapeUtils.triangulateShape(roofTop.map(p => new THREE.Vector2(p[0], p[1])), []);
-      for (const [i, j, k] of t){
-        const q = [roofTop[i], roofTop[j], roofTop[k]].map(p => [p[0], p[1], h]);
-        tri(q[0], q[1], q[2], roof, [0, 9, 0, 3], [0, 9, 0, 3], [0, 9, 0, 3]);
+      const out = (p, sx, sy) => [p[0] + ex*sx*over - ey*sy*over, p[1] + ey*sx*over + ex*sy*over, eave - drop];
+      const E = [out(q[0], -1, -1), out(q[1], 1, -1), out(q[2], 1, 1), out(q[3], -1, 1)];
+      const sl = Math.hypot(ridge.depth/2, rh), w = (x, y) => [x, y, 0, 3], A = [...R0, h], B = [...R1, h];
+      quad(E[0], E[1], B, A, roofCol, w(0, 0), w(dl, 0), w(dl, sl), w(0, sl));
+      quad(E[2], E[3], A, B, roofCol, w(0, 0), w(dl, 0), w(dl, sl), w(0, sl));
+      if (hip){ tri(E[1], E[2], B, roofCol, w(0, 0), w(ridge.depth, 0), w(ridge.depth/2, sl)); tri(E[3], E[0], A, roofCol, w(0, 0), w(ridge.depth, 0), w(ridge.depth/2, sl)); }
+      if (type !== "church" && type !== "shed")
+        for (let k = 0, m = Math.min(3, 1 + Math.floor(dl/16)); k < m; k++){
+          const c = mid(R0, R1, (k + 0.3 + 0.4*r1)/m); box(c[0] - ey*0.9, c[1] + ex*0.9, ex, ey, 1.0, 0.6, h - 1.2, h + 1.0, brick, [0.35, 0.33, 0.32]);
+        }
+      // dormer windows on long, tall roofs
+      if (type === "block" && rh > 2.6) dormers([[E[0], E[1]], [E[2], E[3]]], ridge.depth/2, rh);
+    } else if (roof === "mansard"){
+      slope(outer, top, eave, top2 ? eave + rh*0.86 : h, roofCol);
+      if (top2){ slope(top, top2, eave + rh*0.86, h, roofCol.map(v => v*0.95)); }
+      cap(top2 || top, [], h, top2 ? cpick(PAL.roofF, r1) : roofCol.map(v => v*0.95), 2);
+      const d = Math.hypot(top[0][0] - outer[0][0], top[0][1] - outer[0][1]);
+      if (type !== "church") dormers(outer.map((a, i) => [a, outer[(i+1)%n]]), Math.min(d, 3), rh*0.86);
+      for (let k = 0; k < Math.min(4, 1 + Math.floor(per/50)); k++){
+        const i = Math.floor(hash2(hx, hy, 70 + k)*n), t = top2 || top, a = t[i], c = t[(i+1)%n], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (L > 3 && type !== "church") box((a[0] + c[0])/2, (a[1] + c[1])/2, (c[0] - a[0])/L, (c[1] - a[1])/L, 1.3, 0.7, h - 0.8, h + 1.2, brick, [0.35, 0.33, 0.32]);
       }
     } else {
-      const roof = b.lm?.roof || (type === "station" ? cpick(PAL.copper, r2) : type === "monument" ? wall : cpick(PAL.roofF, r2));
-      const holes = rings.slice(1);
-      const t = THREE.ShapeUtils.triangulateShape(outer.map(p => new THREE.Vector2(p[0], p[1])),
-                                                  holes.map(hr => hr.map(p => new THREE.Vector2(p[0], p[1]))));
-      const all = outer.concat(...holes);
-      for (const [i, j, k] of t){
-        const q = [all[i], all[j], all[k]];
-        tri([q[0][0], q[0][1], h], [q[1][0], q[1][1], h], [q[2][0], q[2][1], h], roof,
-            [q[0][0], q[0][1], 0, 2], [q[1][0], q[1][1], 0, 2], [q[2][0], q[2][1], 0, 2]);
+      // flat roof: a raised edge around it, plant rooms and vents on big ones
+      const holes = rings.slice(1), rim = area > 60 && type !== "shed" && n <= 60 ? insetRing(outer, 0.4, 0.999) : null;
+      if (rim && !holes.length){
+        const zr = h - 0.7;
+        for (let i = 0; i < n; i++){
+          const j = (i + 1) % n, a = outer[i], c = outer[j], ta = rim[i], tc = rim[j];
+          quad([...a, h], [...c, h], [...tc, h], [...ta, h], trim, FLAT, FLAT, FLAT, FLAT);
+          quad([...tc, zr], [...ta, zr], [...ta, h], [...tc, h], wall.map(v => v*0.85), FLAT, FLAT, FLAT, FLAT);
+        }
+        cap(rim, [], zr, roofCol);
+      } else cap(outer, holes, h, roofCol);
+      if (area > 260 && !steep && type !== "monument"){
+        let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, li = 0, ll = 0;
+        for (let i = 0; i < n; i++){ const p = outer[i], q = outer[(i+1)%n], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); if (L > ll){ ll = L; li = i; } }
+        const p = outer[li], q = outer[(li+1)%n], ux = (q[0] - p[0])/ll, uy = (q[1] - p[1])/ll;
+        const want = Math.min(7, 1 + Math.floor(area/420)), inner = insetRing(outer, 2.4, 0.99) || [];
+        for (let k = 0, m = 0; k < want*3 && m < want && inner.length; k++){
+          const x = x0 + (x1 - x0)*hash2(hx, hy, 90 + 2*k), y = y0 + (y1 - y0)*hash2(hx, hy, 91 + 2*k);
+          if (!pointInRing(x, y, inner) || holes.some(r => pointInRing(x, y, r) || r.some(v => Math.hypot(v[0] - x, v[1] - y) < 4))) continue;
+          if (m === 0) box(x, y, ux, uy, 4.6, 3.4, h - 0.7, h + 2.3, [0.80, 0.79, 0.76], [0.66, 0.66, 0.64]);
+          else box(x, y, ux, uy, 2.2, 1.5, h - 0.7, h + 0.7, [0.74, 0.76, 0.78], [0.58, 0.61, 0.64]);
+          m++;
+        }
+      }
+    }
+    // small windows standing in the roof slope along the given eaves; run = depth of the slope, rise = its height
+    function dormers(edges, run, rise){
+      if (rise < 1.9 || area < 90) return;
+      const cheek = roofCol.map(v => v*0.85), pane = [0.24, 0.30, 0.37], dw = 1.35, dh = Math.min(1.5, rise*0.62);
+      for (const [a, c] of edges){
+        const L = Math.hypot(c[0] - a[0], c[1] - a[1]), m = Math.floor((L - 3)/4.2);
+        if (m < 1 || m > 24) continue;
+        const ux = (c[0] - a[0])/L, uy = (c[1] - a[1])/L, nx = -uy, ny = ux;     // inwards (ring is counter-clockwise)
+        for (let k = 0; k < m; k++){
+          const s = L*(k + 0.5)/m, in0 = run*0.16, z0 = eave + rise*0.16, z1 = z0 + dh, in1 = Math.min(run, run*(z1 - eave)/rise);
+          const pt = (du, di, z) => [a[0] + ux*(s + du) + nx*di, a[1] + uy*(s + du) + ny*di, z], hwid = dw/2;
+          const f0 = pt(-hwid, in0, z0), f1 = pt(hwid, in0, z0), f2 = pt(hwid, in0, z1), f3 = pt(-hwid, in0, z1), t0 = pt(-hwid, in1, z1), t1 = pt(hwid, in1, z1);
+          quad(f0, f1, f2, f3, trim, FLAT, FLAT, FLAT, FLAT);
+          const g = 0.2, e = in0 - 0.03;
+          quad(pt(-hwid + g, e, z0 + 0.2), pt(hwid - g, e, z0 + 0.2), pt(hwid - g, e, z1 - 0.2), pt(-hwid + g, e, z1 - 0.2), pane, FLAT, FLAT, FLAT, FLAT);
+          tri(f1, t1, f2, cheek, FLAT, FLAT, FLAT); tri(f0, f3, t0, cheek, FLAT, FLAT, FLAT);
+          quad(f3, f2, t1, t0, cheek, FLAT, FLAT, FLAT, FLAT);
+        }
       }
     }
   }
@@ -400,6 +548,7 @@ function buildChunkBuildings(list, G, near){
   g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
   g.setAttribute("wuv", new THREE.Float32BufferAttribute(W, 4));
+  g.setAttribute("seed", new THREE.Float32BufferAttribute(S, 1));
   g.computeVertexNormals();
   return g;
 }
@@ -429,6 +578,20 @@ function cityStreetFeatures(){
       l.push({ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls]});
     }
   }
+  // tram and railway tracks, from the page's own track data, in pieces that fit the squares
+  if (typeof TRACKS !== "undefined" && TRACKS) for (const f of TRACKS.features){
+    if (f.properties?.tunnel) continue;
+    const kind = f.properties?.kind === "rail" ? "rail" : "tram";
+    const lines = f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [f.geometry.coordinates];
+    for (const c of lines) for (let i = 0; i + 1 < c.length; ){
+      const ln = [c[i]]; let len = 0;
+      while (i + 1 < c.length && len < 120){ len += Math.hypot((c[i+1][0] - c[i][0])*C_KX, (c[i+1][1] - c[i][1])*C_KY); ln.push(c[++i]); }
+      const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
+      let l = idx.get(k); if (!l) idx.set(k, l = []);
+      l.push({ln, kind, cls:kind, w:kind === "rail" ? 3.0 : 2.5});
+    }
+  }
+  S.tracks = typeof TRACKS !== "undefined" && !!TRACKS;
   S.idx = idx; S.ver++; S.featDirty = false; S.featAt = performance.now();
 }
 function streetMaterial(){
@@ -453,10 +616,22 @@ if (vS.w > 0.5 && vS.w < 2.5){
 } else if (vS.w > 2.5 && vS.w < 3.5){
   // paving slabs and the kerb on the road side
   float slab = step(0.94, fract(vS.x/1.5));
-  diffuseColor.rgb *= 1.0 - 0.06*slab;
+  diffuseColor.rgb *= 1.0 - 0.07*slab;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.69, 0.67), step(vS.z - 0.16, abs(vS.y)));
+} else if (vS.w > 5.5){
+  // tracks: 6 tram (rails in a paved bed), 7 railway (ballast and sleepers)
+  float ay = abs(vS.y), rail = step(abs(ay - 0.72), 0.055);
+  if (vS.w > 6.5){
+    float sl = step(fract(vS.x/0.65), 0.38)*step(ay, 1.25);
+    diffuseColor.rgb = mix(diffuseColor.rgb*(0.92 + 0.16*fract(sin(dot(floor(vS.xy*5.0), vec2(12.99, 78.23)))*43758.5)), vec3(0.42, 0.37, 0.32), sl);
+  } else {
+    diffuseColor.rgb *= 1.0 - 0.10*step(0.96, fract(vS.x/2.0));
+    diffuseColor.rgb *= 1.0 - 0.45*step(abs(ay - 0.64), 0.035);              // the groove
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.77, 0.82), rail);
 }`);
   };
-  mat.customProgramCacheKey = () => "city-street-1";
+  mat.customProgramCacheKey = () => "city-street-2";
   return mat;
 }
 // heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
@@ -481,7 +656,8 @@ function streetHeights(ln, kind){
   }
   return out;
 }
-const ST_COL = {asphalt:[0.40,0.42,0.45], asphaltMajor:[0.36,0.38,0.41], walk:[0.76,0.75,0.72], path:[0.80,0.75,0.66]};
+const ST_COL = {asphalt:[0.47,0.49,0.52], asphaltMajor:[0.42,0.44,0.48], walk:[0.86,0.84,0.79], path:[0.90,0.84,0.72],
+                tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
 function buildChunkStreets(list, G){
   const P = [], C = [], S = [], E = [], lanes = [];
   let total = 0;
@@ -525,9 +701,13 @@ function buildChunkStreets(list, G){
     }
   };
   for (const r of list){
-    const pts = streetHeights(r.ln, r.kind === "path" ? "path" : "road").map(toLocal), hw = r.w/2;
+    const pts = streetHeights(r.ln, r.kind).map(toLocal), hw = r.w/2;
     let len = 0; for (let i = 0; i + 1 < pts.length; i++) len += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
     total = len;
+    if (r.kind === "tram" || r.kind === "rail"){
+      ribbon(pts, -hw, hw, 0.15, ST_COL[r.kind], r.kind === "rail" ? 7 : 6, hw, 0);
+      continue;
+    }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); continue; }
     const major = ["motorway", "trunk", "primary", "secondary"].includes(r.cls);
     const col = major ? ST_COL.asphaltMajor : ST_COL.asphalt;
@@ -616,6 +796,19 @@ function cityLights(L){
   L.shadowMat = {opacity:0}; L.glowMat = {opacity:0};      // applyAtmosphereToScene sets these
 }
 
+// balanced light for our own models: cool sky light from above, warm sun, no blown-out white walls
+function cityGrade(L){
+  // at dusk the bright sky still lights everything softly; at night the city glows a little by itself
+  const dusk = atm.golden*(1 - (atm.wet || 0)), night = atm.night;
+  L.amb.intensity *= 0.66*(1 + 0.70*dusk + 0.45*night); L.sun.intensity *= 0.80*(1 + 0.35*dusk);
+  // light comes from higher up than the low winter sun: roofs, streets and squares stay bright
+  const p = L.sun.position, xy = Math.hypot(p.x, p.y) || 1;
+  if (p.z/xy < 1.1) p.z = xy*(1.1 - 0.35*atm.golden);
+  L.amb.color.multiply(cityGrade.sky || (cityGrade.sky = new THREE.Color(0.95, 0.98, 1.06)));
+  L.amb.color.r *= 1 + 0.10*dusk; L.amb.color.b *= 1 - 0.14*dusk;
+  L.sun.color.multiply(cityGrade.warm || (cityGrade.warm = new THREE.Color(1.05, 0.99, 0.88)));
+}
+
 /* ---------------- the buildings layer ---------------- */
 const cityBuildingsLayer = {
   id:"city-3d", type:"custom", renderingMode:"3d",
@@ -631,16 +824,17 @@ const cityBuildingsLayer = {
   renderSafe(gl, matrix){
     if (!state.opts.buildings3d) return;
     applyAtmosphereToScene(this);
-    this.amb.intensity *= 0.86; this.sun.intensity *= 1.05;      // a little more contrast between the walls
+    cityGrade(this);
     const u = this.mat.userData.u;
     u.uNight.value = atm.windows; u.uSnow.value = atm.snow ? 1 : 0;
     const tr = map.transform, cz = map.getCenter();
     u.uPxPerM.value = (tr.cameraToCenterDistance || 1000)*512*Math.pow(2, map.getZoom())/(40075016*Math.cos(cz.lat*Math.PI/180));
     const phone = phoneish();
-    cityChunks(CITYLOOK.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 900 : 1500, budget: phone ? 5 : 8,
+    cityChunks(CITYLOOK.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 700 : 1300, budget: phone ? 5 : 8,
                         featFn:cityBuildingFeatures, buildFn:buildChunkBuildings, layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.b, o, m0);
+    if (typeof placeStops3D === "function") placeStops3D(this, o, m0);
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
@@ -743,9 +937,10 @@ const cityStreetsLayer = {
   },
   renderSafe(gl, matrix){
     const z = map.getZoom();
-    applyAtmosphereToScene(this);
+    applyAtmosphereToScene(this); cityGrade(this);
     this.mat.userData.u.uNight.value = atm.night;
     const phone = phoneish();
+    if (!CITYLOOK.s.tracks && typeof TRACKS !== "undefined" && TRACKS) CITYLOOK.s.featDirty = true;
     if (!CITYLOOK.s.brReady && typeof BRIDGES !== "undefined" && BRIDGES.O){ CITYLOOK.s.brReady = true; CITYLOOK.s.ver++; }
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
@@ -819,21 +1014,15 @@ function cityKeepStreetsUnderLines(groundLayers){
   for (const id of ["tint-warm", "tint-weather", "tint-night"]) if (map.getLayer(id)) map.moveLayer(id, "streets-3d");
 }
 
-/* ---------------- miniature look: blur at the top and bottom of a tilted view ---------------- */
+/* ---------------- haze towards the horizon of a tilted view ---------------- */
 (function(){
-  const ts = document.createElement("div");
-  ts.id = "tiltshift";
-  ts.style.cssText = "position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;" +
-    "-webkit-backdrop-filter:blur(2.6px);backdrop-filter:blur(2.6px);" +
-    "-webkit-mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.55) 14%,transparent 34%,transparent 70%,rgba(0,0,0,.6) 88%,#000 100%);" +
-    "mask-image:linear-gradient(to bottom,#000 0%,rgba(0,0,0,.55) 14%,transparent 34%,transparent 70%,rgba(0,0,0,.6) 88%,#000 100%)";
+  const hz = document.createElement("div");
+  hz.id = "haze";
   const mapEl = document.getElementById("map");
-  mapEl.parentNode.insertBefore(ts, mapEl.nextSibling);
-  const canvasEl = () => map.getCanvas();
+  mapEl.parentNode.insertBefore(hz, mapEl.nextSibling);
   const upd = () => {
-    const on = CITYLOOK.on && map.getPitch() > 38 && map.getZoom() > 14.8;
-    ts.style.opacity = on ? 1 : 0;
-    canvasEl().style.filter = CITYLOOK.on ? "saturate(1.12) contrast(1.04)" : "";
+    const p = clamp((map.getPitch() - 35)/35, 0, 1), z = clamp((map.getZoom() - 13.5)/1.5, 0, 1);
+    hz.style.opacity = CITYLOOK.on ? (p*z).toFixed(2) : 0;
   };
   map.on("move", upd); map.on("load", upd);
 })();
