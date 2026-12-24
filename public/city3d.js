@@ -45,22 +45,40 @@ const TYPE_STYLE = {house:0, block:1, modern:2, works:3, tower:4, church:5, towe
                     monument:7, shed:8, office:9};
 const cpick = (arr, r) => arr[Math.min(arr.length - 1, Math.floor(r*arr.length))];
 
+/* ---------------- haze over the distance, only in the street-level view (explore3d.js) ---------------- */
+const FOG_U = {uFog:{value:0}, uFogC:{value:new THREE.Color(0.8, 0.87, 0.92)}};
+const FOG_GLSL = "#include <dithering_fragment>\nif (uFog > 0.0){ float fg = vDist*uFog; gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogC, 1.0 - exp(-fg*fg)); }";
+// the same haze for the other materials of our 3D layers
+function withFog(mat, more, key){
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, FOG_U);
+    if (more) more(sh);
+    sh.vertexShader = "varying float vDist;\n" + sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nvDist = gl_Position.w;");
+    sh.fragmentShader = "uniform float uFog; uniform vec3 uFogC; varying float vDist;\n" + sh.fragmentShader.replace("#include <dithering_fragment>", FOG_GLSL);
+  };
+  mat.customProgramCacheKey = () => "fog-" + (key || "");
+  return mat;
+}
+
 /* ---------------- shader patch: windows on walls, tiles on roofs ---------------- */
 function cityBuildingMaterial(){
   const mat = new THREE.MeshLambertMaterial({vertexColors:true});
-  mat.userData.u = {uNight:{value:0}, uSnow:{value:0}, uDay:{value:1}, uPxPerM:{value:1}};
+  mat.userData.u = {uNight:{value:0}, uSnow:{value:0}, uDay:{value:1}, uPxPerM:{value:1}, ...FOG_U};
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.userData.u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nattribute float seed;\nvarying vec4 vW;\nvarying float vSeed;\nvarying float vPx;\nuniform float uPxPerM;")
+      .replace("#include <common>", "#include <common>\nattribute vec4 wuv;\nattribute float seed;\nvarying vec4 vW;\nvarying float vSeed;\nvarying float vPx, vDist;\nuniform float uPxPerM;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = wuv; vSeed = seed;")
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvPx = uPxPerM/max(gl_Position.w, 1e-6);");
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvPx = uPxPerM/max(gl_Position.w, 1e-6); vDist = gl_Position.w;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
 varying vec4 vW;
 varying float vPx, vSeed;
 uniform float uNight, uSnow, uDay;
-float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }`)
+float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+// 1 between a and b, with edges as soft as one pixel (w): nothing flickers while the view moves
+float bd(float a, float b, float x, float w){ return clamp((x - a)/w + 0.5, 0.0, 1.0)*clamp((b - x)/w + 0.5, 0.0, 1.0); }
+uniform float uFog; uniform vec3 uFogC; varying float vDist;`)
       .replace("#include <color_fragment>", `#include <color_fragment>
 float kind = floor(vW.w + 0.001);         // 1 wall, 2 flat roof, 3 tiled roof; the fraction carries the window style
 float sid = floor(fract(vW.w + 0.001)*25.0 + 0.5);
@@ -80,6 +98,7 @@ if (kind > 0.5 && kind < 1.5){
   else { fh = 1000.0; cw = 6.5; wx = 0.24; litP = 0.8; arch = 1.0; }
   vec2 c = vec2(vW.x/cw, (vW.y - 0.6)/fh);
   vec2 f = fract(c), id = floor(c);
+  vec2 aw2 = clamp(fwidth(c), 0.0005, 1.0);
   float win;
   if (sid > 9.5){
     // station: one row of tall arched openings at street level, plain stone above
@@ -97,7 +116,7 @@ if (kind > 0.5 && kind < 1.5){
     win = inX*step(bot, vW.y)*step(vW.y, cy) + step(length(vec2(dx, vW.y - cy)), r)*step(cy, vW.y);
     win *= step(6.0, vW.z);
   } else {
-    win = step(wx, f.x)*step(f.x, 1.0 - wx)*step(y0, f.y)*step(f.y, y1)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
+    win = bd(wx, 1.0 - wx, f.x, aw2.x)*bd(y0, y1, f.y, aw2.y)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
     if (arch > 0.5){                       // round tops on historic windows
       float r = (0.5 - wx), dy = (f.y - (y1 - r*cw/fh));
       win *= 1.0 - step(y1 - r*cw/fh, f.y)*step(r, length(vec2(f.x - 0.5, dy*fh/cw)));
@@ -108,7 +127,7 @@ if (kind > 0.5 && kind < 1.5){
   float shop = (sid > 0.5 && sid < 1.5 && vSeed > 0.5 && vW.z > 9.0) ? 1.0 : 0.0;
   float inShop = shop*step(vW.y, 3.9);
   vec2 sf = vec2(fract(vW.x/4.2), vW.y);
-  float shopWin = step(0.07, sf.x)*step(sf.x, 0.93)*step(0.45, sf.y)*step(sf.y, 3.0)*inShop;
+  float shopWin = bd(0.07, 0.93, sf.x, clamp(fwidth(vW.x/4.2), 0.0005, 1.0))*bd(0.45, 3.0, sf.y, clamp(fwidth(vW.y), 0.001, 3.0))*inShop;
   float fadeW = smoothstep(2.6, 7.0, min(fh, 6.0)*vPx);
   float fadeD = smoothstep(9.0, 22.0, min(fh, 6.0)*vPx);          // small details: only close up
   bool stucco = sid < 1.5 || (sid > 5.5 && sid < 6.5);
@@ -124,13 +143,13 @@ if (kind > 0.5 && kind < 1.5){
   if ((sid > 6.5 && sid < 7.5) || sid > 9.5){   // stone blocks (monument; station above the arcade)
     float row = floor(vW.y/0.9);
     float jy = step(0.92, fract(vW.y/0.9)), jx = step(0.95, fract(vW.x/1.8 + 0.5*mod(row, 2.0)));
-    diffuseColor.rgb *= 1.0 - 0.12*max(jx, jy);
+    diffuseColor.rgb *= 1.0 - 0.12*max(jx, jy)*smoothstep(6.0, 18.0, vPx);
   }
   if (sid > 2.5 && sid < 3.5) diffuseColor.rgb *= 1.0 - 0.09*step(0.95, fract(vW.x/6.0));   // panel seams
   // window frames and sills
   if (stucco){
     float fx = 0.05, fy = 0.045;
-    float frame = step(wx - fx, f.x)*step(f.x, 1.0 - wx + fx)*step(y0 - fy, f.y)*step(f.y, y1 + fy)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
+    float frame = bd(wx - fx, 1.0 - wx + fx, f.x, aw2.x)*bd(y0 - fy, y1 + fy, f.y, aw2.y)*step(0.5, c.y)*step(vW.y + 0.9, vW.z);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.86), frame*0.75*fadeD*(1.0 - inShop));
   }
   float rnd = h1(id + vec2(vSeed*37.0, sid*3.7));
@@ -138,7 +157,7 @@ if (kind > 0.5 && kind < 1.5){
              : mix(vec3(0.19, 0.25, 0.32), vec3(0.50, 0.63, 0.74), 0.22*f.y + 0.38*rnd);     // some panes mirror the sky
   if (sid > 3.5 && sid < 4.5) glass = mix(vec3(0.24, 0.36, 0.48), vec3(0.58, 0.72, 0.83), 0.55*f.y + 0.35*rnd);
   if (stucco){                                    // glazing bars
-    float bar = max(step(abs(f.x - 0.5), 0.018), step(abs(f.y - (y0 + (y1 - y0)*0.68)), 0.014));
+    float bm = y0 + (y1 - y0)*0.68, bar = max(bd(0.482, 0.518, f.x, aw2.x), bd(bm - 0.014, bm + 0.014, f.y, aw2.y));
     glass = mix(glass, vec3(0.90, 0.89, 0.86), bar*fadeD);
   }
   win *= 1.0 - inShop;
@@ -166,9 +185,10 @@ if (kind > 0.5 && kind < 1.5){
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), uSnow*0.9);
 }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
-totalEmissiveRadiance += lit*uNight*vec3(1.0, 0.78, 0.45)*0.95;`);
+totalEmissiveRadiance += lit*uNight*vec3(1.0, 0.78, 0.45)*0.95;`)
+      .replace("#include <dithering_fragment>", FOG_GLSL);
   };
-  mat.customProgramCacheKey = () => "city-bldg-2";
+  mat.customProgramCacheKey = () => "city-bldg-3";
   return mat;
 }
 
@@ -309,31 +329,45 @@ function classify(ctx, ring, cx, cy, area, h){
     if (cx >= l.x0 && cx <= l.x1 && cy >= l.y0 && cy <= l.y1 && pointInRing(cx, cy, l.r)) return {t:l.t};
   return {t:null};
 }
+// Every map tile is read once and its buildings stay registered: moving or zooming never changes a house that is
+// already there. D.cver counts the changes per square, so only squares with really new content are built again.
+const tileOf = f => { const v = f._vectorTileFeature; return v && v._z !== undefined ? v._z + "/" + v._x + "/" + v._y : ""; };
+function registry(D, limit){
+  if (!D.reg || D.reg.size > limit){ D.reg = new Set(); D.tiles = new Set(); D.idx = new Map(); D.cver = new Map(); D.ver++; }
+  const fresh = new Set(), touched = new Set();
+  return {
+    take(f){ const k = tileOf(f); if (k && (D.tiles.has(k) || +k.split("/")[0] < 14)) return false; if (k) fresh.add(k); return true; },
+    add(k, key, e){ if (D.reg.has(key)) return; D.reg.add(key); let l = D.idx.get(k); if (!l) D.idx.set(k, l = []); l.push(e); touched.add(k); },
+    done(){ for (const k of fresh) D.tiles.add(k); for (const k of touched) D.cver.set(k, (D.cver.get(k) || 0) + 1);
+            D.featDirty = false; D.featAt = performance.now(); }
+  };
+}
+function cityResetBuildings(){ CITYLOOK.b.reg = null; CITYLOOK.b.idx = null; CITYLOOK.b.featDirty = true; }
 function cityBuildingFeatures(){
-  const B = CITYLOOK.b, idx = new Map(), seen = new Set(), ctx = cityContext();
+  const B = CITYLOOK.b, R = registry(B, 70000), ctx = cityContext(), lands = typeof underLandmark === "function";
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"building"})){
+    if (!R.take(f)) continue;
     const pr = f.properties || {};
     if (pr.hide_3d) continue;
     for (const poly of polysOf(f.geometry)){
       const ring = poly[0];
       if (!ring || ring.length < 4) continue;
       const key = ring[0][0].toFixed(6) + "," + ring[0][1].toFixed(6) + "," + ring.length + "," + (pr.render_height ?? "");
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (B.reg.has(key)) continue;
       let sx = 0, sy = 0;
       for (const q of ring){ sx += q[0]; sy += q[1]; }
       sx /= ring.length; sy /= ring.length;
+      if (lands && underLandmark(sx, sy)) continue;                      // has its own model (landmarks3d.js)
       const k = Math.floor(sx*C_KX/C_CHUNK) + "," + Math.floor(sy*C_KY/C_CHUNK);
-      let l = idx.get(k); if (!l) idx.set(k, l = []);
       const h = +(pr.render_height ?? 8) || 8;
       // rough footprint area in m2, for the type guess
       let ar = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) ar += (ring[j][0] - ring[i][0])*C_KX*(ring[j][1] + ring[i][1])*C_KY;
       ar = Math.abs(ar/2);
       const c = classify(ctx, ring, sx, sy, ar, h);
-      l.push({poly, h, mh:+(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:c.t, lm:c.lm || null});
+      R.add(k, key, {poly, h, mh:+(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:c.t, lm:c.lm || null});
     }
   }
-  B.idx = idx; B.ver++; B.featDirty = false; B.featAt = performance.now();
+  R.done();
 }
 function buildChunkBuildings(list, G, near){
   const P = [], C = [], W = [], S = [];
@@ -556,9 +590,12 @@ function buildChunkBuildings(list, G, near){
 /* ---------------- streets ---------------- */
 const ST_W = {motorway:13, trunk:12, primary:11, secondary:9.5, tertiary:8, minor:6.5, service:4.2, busway:6.5};
 const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
+const nodeKey = p => p[0].toFixed(5) + "," + p[1].toFixed(5);
 function cityStreetFeatures(){
-  const S = CITYLOOK.s, idx = new Map(), seen = new Set();
+  const S = CITYLOOK.s, before = S.reg, R = registry(S, 90000);
+  if (S.reg !== before){ S.nodes = new Map(); S.tracks = false; }
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
+    if (!R.take(f)) continue;
     const pr = f.properties || {};
     if (pr.brunnel === "tunnel") continue;          // bridges are drawn at deck height (heights from bridges.json)
     const cls = pr.class;
@@ -570,68 +607,110 @@ function cityStreetFeatures(){
     for (const ln of lines){
       if (ln.length < 2) continue;
       const key = ln[0][0].toFixed(6) + "," + ln[0][1].toFixed(6) + "," + ln[ln.length-1][0].toFixed(6) + "," + ln.length;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (S.reg.has(key)) continue;
       const m = ln[Math.floor(ln.length/2)];
       const k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
-      let l = idx.get(k); if (!l) idx.set(k, l = []);
-      l.push({ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls]});
+      if (kind === "road" && cls !== "service") ln.forEach((q, i) => {               // how many arms meet here: 3 or more = a junction
+        const n = nodeKey(q); S.nodes.set(n, (S.nodes.get(n) || 0) + (i === 0 || i === ln.length - 1 ? 1 : 2)); });
+      R.add(k, key, {ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls], bridge:pr.brunnel === "bridge"});
     }
   }
   // tram and railway tracks, from the page's own track data, in pieces that fit the squares
-  if (typeof TRACKS !== "undefined" && TRACKS) for (const f of TRACKS.features){
-    if (f.properties?.tunnel) continue;
-    const kind = f.properties?.kind === "rail" ? "rail" : "tram";
-    const lines = f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [f.geometry.coordinates];
-    for (const c of lines) for (let i = 0; i + 1 < c.length; ){
-      const ln = [c[i]]; let len = 0;
-      while (i + 1 < c.length && len < 120){ len += Math.hypot((c[i+1][0] - c[i][0])*C_KX, (c[i+1][1] - c[i][1])*C_KY); ln.push(c[++i]); }
-      const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
-      let l = idx.get(k); if (!l) idx.set(k, l = []);
-      l.push({ln, kind, cls:kind, w:kind === "rail" ? 3.0 : 2.5});
-    }
+  if (!S.tracks && typeof TRACKS !== "undefined" && TRACKS){
+    S.tracks = true;
+    TRACKS.features.forEach((f, fi) => {
+      if (f.properties?.tunnel) return;
+      const kind = f.properties?.kind === "rail" ? "rail" : "tram";
+      const lines = f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [f.geometry.coordinates];
+      lines.forEach((c, li) => { for (let i = 0, u0 = 0; i + 1 < c.length; ){
+        const ln = [c[i]], i0 = i; let len = 0;
+        while (i + 1 < c.length && len < 120){ len += Math.hypot((c[i+1][0] - c[i][0])*C_KX, (c[i+1][1] - c[i][1])*C_KY); ln.push(c[++i]); }
+        const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
+        R.add(k, "t" + fi + "," + li + "," + i0, {ln, kind, cls:kind, w:kind === "rail" ? 3.0 : 2.5, u0});
+        u0 += len;
+      } });
+    });
   }
-  S.tracks = typeof TRACKS !== "undefined" && !!TRACKS;
-  S.idx = idx; S.ver++; S.featDirty = false; S.featAt = performance.now();
+  R.done();
 }
 function streetMaterial(){
   const mat = new THREE.MeshLambertMaterial({vertexColors:true, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2});
-  mat.userData.u = {uNight:{value:0}};
+  mat.userData.u = {uNight:{value:0}, uSnow:{value:0}, uWet:{value:0}, ...FOG_U};
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, mat.userData.u);
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec4 suv;\nattribute float slen;\nvarying vec4 vS;\nvarying float vL;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvS = suv; vL = slen;");
+      .replace("#include <common>", "#include <common>\nattribute vec4 suv;\nattribute vec4 slen;\nvarying vec4 vS;\nvarying vec4 vL;\nvarying vec2 vW2;\nvarying float vDist;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvS = suv; vL = slen; vW2 = position.xy;")
+      // pavement, road and rails lie a few centimetres above each other: keep that order at any distance
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvDist = gl_Position.w;\ngl_Position.z -= gl_Position.w*(suv.w > 5.5 ? 9e-6 : suv.w > 2.5 && suv.w < 4.5 ? 3e-6 : 6e-6);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec4 vS;\nvarying float vL;\nuniform float uNight;")
+      .replace("#include <common>", `#include <common>
+varying vec4 vS, vL;                                  // vL: length, junction at the start, junction at the end, extra
+varying vec2 vW2; varying float vDist;
+uniform float uNight, uSnow, uWet, uFog; uniform vec3 uFogC;
+float sh1(vec2 p){ p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x*7.13); }
+float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(sh1(i), sh1(i + vec2(1,0)), f.x), mix(sh1(i + vec2(0,1)), sh1(i + vec2(1,1)), f.x), f.y); }
+float lb(float a, float b, float x, float w){ return clamp((x - a)/w + 0.5, 0.0, 1.0)*clamp((b - x)/w + 0.5, 0.0, 1.0); }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
-// x: metres along, y: metres across (0 = centre), z: half width, w: 1 road 2 road one-way 3 pavement 4 path
-if (vS.w > 0.5 && vS.w < 2.5){
-  float ay = abs(vS.y), hw = vS.z;
-  float edge = step(hw - 0.55, ay)*step(ay, hw - 0.4);                       // edge lines
-  float centre = vS.w < 1.5 ? step(ay, 0.09)*step(0.5, fract(vS.x/6.0)) : 0.0; // dashed centre line
-  float away = step(hw + 4.0, vS.x)*step(vS.x, vL - hw - 4.0);           // no markings inside junctions
-  float m = max(edge*step(7.5, 2.0*hw), centre*step(5.5, 2.0*hw))*away;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.9), m*(0.85 - 0.4*uNight));
-} else if (vS.w > 2.5 && vS.w < 3.5){
-  // paving slabs and the kerb on the road side
-  float slab = step(0.94, fract(vS.x/1.5));
-  diffuseColor.rgb *= 1.0 - 0.07*slab;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.69, 0.67), step(vS.z - 0.16, abs(vS.y)));
-} else if (vS.w > 5.5){
-  // tracks: 6 tram (rails in a paved bed), 7 railway (ballast and sleepers)
-  float ay = abs(vS.y), rail = step(abs(ay - 0.72), 0.055);
-  if (vS.w > 6.5){
-    float sl = step(fract(vS.x/0.65), 0.38)*step(ay, 1.25);
-    diffuseColor.rgb = mix(diffuseColor.rgb*(0.92 + 0.16*fract(sin(dot(floor(vS.xy*5.0), vec2(12.99, 78.23)))*43758.5)), vec3(0.42, 0.37, 0.32), sl);
-  } else {
-    diffuseColor.rgb *= 1.0 - 0.10*step(0.96, fract(vS.x/2.0));
-    diffuseColor.rgb *= 1.0 - 0.45*step(abs(ay - 0.64), 0.035);              // the groove
+// x: metres along, y: metres across (0 = centre), z: half width, w: 1 road, 2 road one-way, 3 pavement, 4 path, 5 junction, 6 tram, 7 railway
+float px = max(length(fwidth(vW2))*0.75, 0.002), near = 1.0 - smoothstep(0.12, 0.45, px), wy = max(fwidth(vS.y), 0.002), wx = max(fwidth(vS.x), 0.002);
+float snowy = 0.0;
+if (vS.w < 2.5 || (vS.w > 4.5 && vS.w < 5.5)){
+  // asphalt: large lighter and darker areas, repair patches, fine grain close up
+  float broad = sn(vW2*0.06), grain = sn(vW2*9.0) - 0.5, patchy = step(0.80, sh1(floor(vW2/vec2(7.0, 4.0))))*step(0.4, broad);
+  diffuseColor.rgb *= 0.96 + 0.08*broad + 0.12*grain*near - 0.04*patchy;
+  snowy = 0.45;
+  if (vS.w < 2.5){
+    float ay = abs(vS.y), hw = vS.z, big = step(7.5, 2.0*hw);
+    diffuseColor.rgb *= 1.0 - 0.07*lb(0.9, 1.7, abs(ay - hw*0.5 + 0.2)*1.6, 0.5)*big;         // worn wheel tracks
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.63, 0.62, 0.60), lb(hw - 0.28, hw + 1.0, ay, wy)*0.75*step(5.5, 2.0*hw));   // gutter
+    float s0 = vL.y > 0.5 ? vS.x - vL.y : 1e4, s1 = vL.z > 0.5 ? vL.x - vS.x - vL.z : 1e4, s = min(s0, s1);   // metres to the junction area
+    float open = step(0.0, s - 5.2);
+    float edge = lb(hw - 0.62, hw - 0.47, ay, wy)*big*open;
+    float centre = vS.w < 1.5 ? lb(-0.07, 0.07, vS.y, wy)*(s < 22.0 ? 1.0 : lb(0.0, 3.0, mod(vS.x, 7.5), wx)) : 0.0;
+    centre *= step(5.8, 2.0*hw)*open;
+    // the crossing for pedestrians: two dashed lines; the stop line lies before it, on the right half of the road
+    float dash = lb(0.0, 0.5, mod(vS.y, 1.0), wy), ford = (lb(0.6, 0.78, s, wx) + lb(3.6, 3.78, s, wx))*dash*big;
+    float lane = vS.w > 1.5 ? step(s1, s0) : (s1 < s0 ? step(vS.y, -0.1) : step(0.1, vS.y));
+    float stopl = lb(4.6, 5.05, s, wx)*lane*step(ay, hw - 0.5)*step(6.4, 2.0*hw);
+    float m = clamp(max(max(edge, centre), max(ford, stopl)), 0.0, 1.0)*(0.80 + 0.2*sn(vW2*3.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.95, 0.92), m*(0.88 - 0.35*uNight));
   }
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.77, 0.82), rail);
-}`);
+  diffuseColor.rgb *= 1.0 - 0.30*uWet;
+} else if (vS.w < 3.5){
+  // pavement: Leipzig's granite slabs in the middle, small stones on both sides, a pale kerb
+  float ay = abs(vS.y), e = vS.z - ay, slab = 1.0 - lb(0.02, 0.98, fract(vS.x/1.0), wx), cob = 1.0 - lb(0.12, 0.88, fract(vS.x*5.0), wx*5.0)*lb(0.12, 0.88, fract(vS.y*5.0), wy*5.0);
+  float mid = lb(0.55, 1.75, e, wy);
+  diffuseColor.rgb *= 0.95 + 0.08*sn(vW2*0.5);
+  diffuseColor.rgb *= 1.0 - mix(0.16*cob, 0.14*slab, mid)*near; diffuseColor.rgb *= 1.0 - 0.07*(1.0 - mid);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.69, 0.67), lb(-0.2, 0.12, e, wy)*0.7);
+  snowy = 0.8;
+} else if (vS.w < 4.5){ diffuseColor.rgb *= 0.94 + 0.12*sn(vW2*0.7) + 0.10*(sn(vW2*7.0) - 0.5)*near; snowy = 0.85; }
+else {
+  // tracks: rails with a bright running surface in paving, in grass or on ballast
+  float ay = abs(vS.y), rw = max(wy, 0.004), rail = lb(0.695, 0.765, ay, rw), shine = lb(0.705, 0.745, ay, rw);
+  if (vS.w > 6.5){
+    float st = sh1(floor(vW2*6.0)), sl = lb(0.0, 0.26, mod(vS.x, 0.65), wx)*lb(-1.3, 1.3, vS.y, wy);
+    diffuseColor.rgb *= mix(1.0, 0.82 + 0.36*st, near);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.64, 0.60)*(0.92 + 0.1*sn(vW2*4.0)), sl);
+    diffuseColor.rgb *= 1.0 - 0.35*lb(0.64, 0.83, ay, rw);
+    snowy = 0.7;
+  } else if (vL.w > 0.5){                            // own track bed: grass, as on many Leipzig lines
+    diffuseColor.rgb = mix(vec3(0.50, 0.64, 0.36), vec3(0.60, 0.72, 0.42), sn(vW2*0.8))*(0.92 + 0.16*(sn(vW2*8.0))*near);
+    diffuseColor.rgb *= 1.0 - 0.45*lb(0.62, 0.84, ay, rw); snowy = 0.95;
+  } else {
+    float slab = 1.0 - lb(0.01, 0.99, fract(vS.x/3.0), wx/3.0);
+    diffuseColor.rgb *= 0.95 + 0.10*sn(vW2*0.6) - 0.10*slab*near;
+    diffuseColor.rgb *= 1.0 - 0.10*lb(0.45, 1.0, ay, 0.1); diffuseColor.rgb *= 1.0 - 0.60*lb(0.635, 0.695, ay, rw); snowy = 0.45;     // groove
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.47, 0.46, 0.45), rail); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93), shine*(0.9 - 0.4*uNight));
+  snowy *= 1.0 - rail;
+}
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow*snowy*(0.75 + 0.35*sn(vW2*0.35)));`)
+      .replace("#include <dithering_fragment>", FOG_GLSL);
   };
-  mat.customProgramCacheKey = () => "city-street-2";
+  mat.customProgramCacheKey = () => "city-street-3";
   return mat;
 }
 // heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
@@ -658,16 +737,40 @@ function streetHeights(ln, kind){
 }
 const ST_COL = {asphalt:[0.47,0.49,0.52], asphaltMajor:[0.42,0.44,0.48], walk:[0.86,0.84,0.79], path:[0.90,0.84,0.72],
                 tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
+// is a road under the track? if not, the tram runs on its own bed (drawn as grass)
+function ownTrackBed(r){
+  if (r.own !== undefined) return r.own;
+  const m = r.ln[r.ln.length >> 1], mx = m[0]*C_KX, my = m[1]*C_KY, cx = Math.floor(mx/C_CHUNK), cy = Math.floor(my/C_CHUNK);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of CITYLOOK.s.idx.get((cx + i) + "," + (cy + j)) || []){
+    if (q.kind !== "road" && q.kind !== "path") continue;
+    for (let k = 0; k + 1 < q.ln.length; k++){
+      const ax = q.ln[k][0]*C_KX - mx, ay = q.ln[k][1]*C_KY - my, dx = q.ln[k+1][0]*C_KX - mx - ax, dy = q.ln[k+1][1]*C_KY - my - ay, L = dx*dx + dy*dy || 1;
+      const t = clamp(-(ax*dx + ay*dy)/L, 0, 1); if (Math.hypot(ax + dx*t, ay + dy*t) < q.w/2 + 2.4) return (r.own = false);
+    }
+  }
+  return (r.own = true);
+}
+// the contact wire over the track, and a mast every 36 m on the outer side
+function overhead(pts, len, r, wire, masts){
+  if (len < 8) return;
+  const hz = r.kind === "rail" ? 5.7 : 5.35;
+  for (let i = 0; i + 1 < pts.length; i++) for (const p of [pts[i], pts[i+1]]) wire.push(p[0], p[1], p[2] + hz);
+  const step = r.kind === "rail" ? 58 : 36, u0 = r.u0 || 0;
+  for (let s = step - (u0 % step); s < len; s += step){
+    const ln = {pts, len}, [x, y, a, z] = lanePoint(ln, s, 0), side = 2.35, mx = x + Math.sin(a)*side, my = y - Math.cos(a)*side;
+    if (Math.abs(z) < 0.05) masts.push([mx, my, a + Math.PI/2, z, r.kind === "rail" ? 1.12 : 1]);
+  }
+}
 function buildChunkStreets(list, G){
-  const P = [], C = [], S = [], E = [], lanes = [];
-  let total = 0;
+  const P = [], C = [], S = [], E = [], lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
+  let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
   const toLocal = ([lon, lat, z, corner]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
     return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0, corner ?? 1];
   };
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
-    let u = 0;
+    let u = uStart;
     for (let i = 0; i + 1 < pts.length; i++){
       const a = pts[i], b = pts[i+1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (L < 0.05) continue;
@@ -676,7 +779,7 @@ function buildChunkStreets(list, G){
       const v = [q(a, off0), q(b, off0), q(b, off1), q(a, off1)];
       const s = [[u, off0 - centreOff, halfW, kindW], [u + L, off0 - centreOff, halfW, kindW],
                  [u + L, off1 - centreOff, halfW, kindW], [u, off1 - centreOff, halfW, kindW]];
-      for (const k of [0, 1, 2, 0, 2, 3]){ P.push(...v[k]); C.push(...col); S.push(...s[k]); E.push(total); }
+      for (const k of [0, 1, 2, 0, 2, 3]){ P.push(...v[k]); C.push(...col); S.push(...s[k]); E.push(total, j0, j1, ex); }
       u += L;
     }
   };
@@ -696,7 +799,7 @@ function buildChunkStreets(list, G){
         const a0 = k/nseg*2*Math.PI, a1 = (k + 1)/nseg*2*Math.PI;
         const zz = p[2] + z, c0 = Math.cos(a0)*rad, s0 = Math.sin(a0)*rad, c1 = Math.cos(a1)*rad, s1 = Math.sin(a1)*rad;
         const v = [[p[0], p[1], zz], [p[0] + c0, p[1] + s0, zz + gx*c0 + gy*s0], [p[0] + c1, p[1] + s1, zz + gx*c1 + gy*s1]];
-        for (const q of v){ P.push(...q); C.push(...col); S.push(0, 0, rad, kindW); E.push(0); }
+        for (const q of v){ P.push(...q); C.push(...col); S.push(q[0] - p[0], q[1] - p[1], rad, kindW); E.push(0, 0, 0, 0); }
       }
     }
   };
@@ -704,13 +807,19 @@ function buildChunkStreets(list, G){
     const pts = streetHeights(r.ln, r.kind).map(toLocal), hw = r.w/2;
     let len = 0; for (let i = 0; i + 1 < pts.length; i++) len += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
     total = len;
+    j0 = j1 = ex = uStart = 0;
     if (r.kind === "tram" || r.kind === "rail"){
+      uStart = (r.u0 || 0) % 1950;                       // the pattern runs on from piece to piece
+      if (r.kind === "tram") ex = ownTrackBed(r) ? 1 : 0;
+      overhead(pts, len, r, wire, masts);
       ribbon(pts, -hw, hw, 0.15, ST_COL[r.kind], r.kind === "rail" ? 7 : 6, hw, 0);
       continue;
     }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); continue; }
     const major = ["motorway", "trunk", "primary", "secondary"].includes(r.cls);
     const col = major ? ST_COL.asphaltMajor : ST_COL.asphalt;
+    // real junctions only (three or more arms): there the markings stop and the crossing and stop line lie
+    if (len > 26 && r.cls !== "service"){ const mw = hw + 2.2; if ((nodes.get(nodeKey(r.ln[0])) || 0) > 2) j0 = mw; if ((nodes.get(nodeKey(r.ln[r.ln.length-1])) || 0) > 2) j1 = mw; }
     ribbon(pts, -hw, hw, 0.13, col, r.oneway ? 2 : 1, hw, 0);
     joins(pts, hw, 0.13, col, 5);
     const sw = ST_WALK[r.cls];
@@ -718,16 +827,16 @@ function buildChunkStreets(list, G){
       ribbon(pts, -hw - sw, hw + sw, 0.1, ST_COL.walk, 3, hw + sw, 0);
       joins(pts, hw + sw, 0.1, ST_COL.walk, 3);
     }
-    if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:sw ? hw + sw/2 : 0});
+    if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:sw ? hw + sw/2 : 0, j0, j1, bridge:r.bridge});
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
   g.setAttribute("suv", new THREE.Float32BufferAttribute(S, 4));
-  g.setAttribute("slen", new THREE.Float32BufferAttribute(E, 1));
+  g.setAttribute("slen", new THREE.Float32BufferAttribute(E, 4));
   const nrm = new Float32Array(P.length); for (let i = 2; i < nrm.length; i += 3) nrm[i] = 1;
   g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
-  return {g, lanes};
+  return {g, lanes:Object.assign(lanes, {wire, masts})};
 }
 
 /* ---------------- chunk management (shared by buildings and streets) ---------------- */
@@ -736,9 +845,10 @@ function cityChunks(D, opts){
   const z = map.getZoom();
   if (z < minZ || !vectorSrc || !map.getSource(vectorSrc)){ for (const ch of D.chunks.values()) ch.mesh.visible = false; return; }
   const t0 = performance.now();
-  if (!D.idx || (D.featDirty && t0 - D.featAt > 900)) featFn();
+  if (!D.idx || (D.featDirty && t0 - D.featAt > 900 && (!map.isZooming() || t0 - D.featAt > 2500))) featFn();
+  const verOf = k => D.ver + ":" + (D.cver?.get(k) || 0), pov = typeof POV !== "undefined" && POV.on ? POV : null;
   const cv = map.getCanvas(), Wd = cv.clientWidth, Ht = cv.clientHeight;
-  const near = map.unproject([Wd/2, Ht*0.85]);
+  const near = pov ? {lng:pov.lon, lat:pov.lat} : map.unproject([Wd/2, Ht*0.85]);
   const cm = maplibregl.MercatorCoordinate.fromLngLat(near, 0);
   if (!D.G || Math.hypot(cm.x - D.G.x, cm.y - D.G.y)/D.G.m > 6000){
     for (const ch of D.chunks.values()){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); }
@@ -746,20 +856,24 @@ function cityChunks(D, opts){
   }
   const b = map.getBounds(), C = C_CHUNK;
   const nx = near.lng*C_KX, ny = near.lat*C_KY, R = radius;
-  const x0 = Math.max(b.getWest()*C_KX - C, nx - R), x1 = Math.min(b.getEast()*C_KX + C, nx + R);
-  const y0 = Math.max(b.getSouth()*C_KY - C, ny - R), y1 = Math.min(b.getNorth()*C_KY + C, ny + R);
+  const x0 = pov ? nx - R : Math.max(b.getWest()*C_KX - C, nx - R), x1 = pov ? nx + R : Math.min(b.getEast()*C_KX + C, nx + R);
+  const y0 = pov ? ny - R : Math.max(b.getSouth()*C_KY - C, ny - R), y1 = pov ? ny + R : Math.min(b.getNorth()*C_KY + C, ny + R);
   const want = [];
   for (let cx = Math.floor(x0/C); cx <= Math.floor(x1/C); cx++)
     for (let cy = Math.floor(y0/C); cy <= Math.floor(y1/C); cy++){
       const d = Math.hypot((cx + 0.5)*C - nx, (cy + 0.5)*C - ny);
-      if (d <= R) want.push({k:cx + "," + cy, d});
+      if (d > R) continue;
+      if (pov && ((cx + 0.5)*C - pov.lon*C_KX)*pov.dx + ((cy + 0.5)*C - pov.lat*C_KY)*pov.dy < -C*0.75) continue;    // behind the viewer
+      want.push({k:cx + "," + cy, d});
     }
   want.sort((a, b) => a.d - b.d);
   const wanted = new Set(want.map(w => w.k));
   for (const w of want){
     let ch = D.chunks.get(w.k);
-    const nearK = w.d < opts.nearD;
-    if (ch && ch.ver === D.ver && ch.near === nearK){ ch.mesh.visible = true; ch.used = t0; continue; }
+    // the detail level has slack at its limit and does not change during a zoom: no popping
+    const nearK = !ch ? w.d < opts.nearD : ch.near ? w.d < opts.nearD*1.5 : !map.isZooming() && w.d < opts.nearD;
+    const ver = verOf(w.k);
+    if (ch && ch.ver === ver && ch.near === nearK){ ch.mesh.visible = true; ch.used = t0; continue; }
     if (performance.now() - t0 > budget){ if (ch) ch.mesh.visible = true; continue; }
     const list = D.idx.get(w.k) || [];
     const built = buildFn(list, D.G, nearK);
@@ -767,7 +881,7 @@ function cityChunks(D, opts){
     const mesh = new THREE.Mesh(built.g || built, opts.material);
     mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
     layer.scene.add(mesh);
-    ch = {mesh, ver:D.ver, near:nearK, used:t0, extra:built.lanes || null};
+    ch = {mesh, ver, near:nearK, used:t0, extra:built.lanes || null};
     D.chunks.set(w.k, ch);
     D.changed = true;
   }
@@ -776,8 +890,7 @@ function cityChunks(D, opts){
     ch.mesh.visible = false;
     if (t0 - ch.used > 20000){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); D.chunks.delete(k); D.changed = true; }
   }
-  if (performance.now() - t0 < budget && want.some(w => { const ch = D.chunks.get(w.k); return !ch || ch.ver !== D.ver; })) map.triggerRepaint();
-  else if (want.some(w => !D.chunks.get(w.k) || D.chunks.get(w.k).ver !== D.ver)) map.triggerRepaint();
+  if (want.some(w => D.chunks.get(w.k)?.ver !== verOf(w.k))) map.triggerRepaint();
 }
 function placeChunks(D, o, m0){
   if (!D.G) return;
@@ -786,7 +899,7 @@ function placeChunks(D, o, m0){
     ch.mesh.matrix.makeScale(k, k, k).setPosition((D.G.x - o.x)/m0, -(D.G.y - o.y)/m0, 0);
 }
 function cityCamera(L, matrix, o, m0){
-  L.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix)
+  L.camera.projectionMatrix = new THREE.Matrix4().fromArray(typeof povMatrix === "function" ? povMatrix(matrix) : matrix)
     .multiply(new THREE.Matrix4().makeTranslation(o.x, o.y, 0))
     .multiply(new THREE.Matrix4().makeScale(m0, -m0, m0));
 }
@@ -822,7 +935,7 @@ const cityBuildingsLayer = {
     try { this.renderSafe(gl, matrix); } catch (e){ console.warn(this.id, e); }
   },
   renderSafe(gl, matrix){
-    if (!state.opts.buildings3d) return;
+    if (!state.opts.buildings3d || typeof POV !== "undefined" && POV.tunnel) return;
     applyAtmosphereToScene(this);
     cityGrade(this);
     const u = this.mat.userData.u;
@@ -835,6 +948,7 @@ const cityBuildingsLayer = {
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.b, o, m0);
     if (typeof placeStops3D === "function") placeStops3D(this, o, m0);
+    if (typeof placeLandmarks === "function") placeLandmarks(this, o, m0);
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);
@@ -844,37 +958,17 @@ const cityBuildingsLayer = {
 /* ---------------- the streets + traffic layer (under the tram lines and labels) ---------------- */
 const CAR_COLS = ["#d8d8d8","#2f3338","#f2f2f2","#9aa3ad","#b3262e","#1f4e8c","#6f7d5a","#c9a227","#55606b","#e6e1d6"].map(hexRGB);
 const PED_COLS = ["#3b5b8c","#8c3b3b","#3b7d5b","#d0a040","#5e4b8c","#c06a2b","#2f2f2f","#e0e0e0"].map(hexRGB);
-function carGeometry(){
-  const g = new THREE.BoxBufferGeometry(4.2, 1.8, 0.85); g.translate(0, 0, 0.7);
-  const c = new THREE.BoxBufferGeometry(2.3, 1.62, 0.62); c.translate(-0.25, 0, 1.42);
-  const merged = new THREE.BufferGeometry();
-  const parts = [g, c].map(x => x.toNonIndexed());
-  const pos = [], nor = [], col = [];
-  parts.forEach((p, pi) => {
-    pos.push(...p.attributes.position.array); nor.push(...p.attributes.normal.array);
-    for (let i = 0; i < p.attributes.position.count; i++) col.push(...(pi === 1 ? [0.55, 0.62, 0.70] : [1, 1, 1]));
-  });
-  merged.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  merged.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  merged.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  return merged;
-}
-function pedGeometry(){
-  const g = new THREE.CylinderBufferGeometry(0.22, 0.26, 1.15, 6); g.rotateX(Math.PI/2); g.translate(0, 0, 0.62);
-  const h = new THREE.SphereBufferGeometry(0.17, 6, 4); h.translate(0, 0, 1.38);
-  const parts = [g, h].map(x => x.toNonIndexed()), pos = [], nor = [], col = [];
-  parts.forEach((p, pi) => {
-    pos.push(...p.attributes.position.array); nor.push(...p.attributes.normal.array);
-    for (let i = 0; i < p.attributes.position.count; i++) col.push(...(pi === 1 ? [0.93, 0.80, 0.68] : [1, 1, 1]));
-  });
-  const m = new THREE.BufferGeometry();
-  m.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  m.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  m.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  return m;
-}
+const KINDS3 = ["hatch", "saloon", "van"];
+// street furniture: a lamp (arm towards the road) and a mast of the overhead wire (arm over the track)
+const lampGeometry = () => mergeParts([[new THREE.CylinderBufferGeometry(0.05, 0.09, 6.4, 7).rotateX(Math.PI/2).translate(0, 0, 3.2), [0.30, 0.34, 0.36]],
+  [G3.box(1.3, 0.07, 0.07, 0.6, 0, 6.4), [0.30, 0.34, 0.36]], [G3.box(0.62, 0.24, 0.10, 1.25, 0, 6.36), [0.36, 0.40, 0.42]], [G3.box(0.5, 0.18, 0.03, 1.25, 0, 6.30), [1, 0.96, 0.84]]]);
+const mastGeometry = () => mergeParts([[new THREE.CylinderBufferGeometry(0.07, 0.12, 6.6, 7).rotateX(Math.PI/2).translate(0, 0, 3.3), [0.42, 0.47, 0.48]],
+  [G3.box(2.5, 0.05, 0.05, 1.2, 0, 6.05), [0.42, 0.47, 0.48]], [G3.box(2.1, 0.03, 0.03, 1.1, 0, 5.62), [0.42, 0.47, 0.48]], [G3.box(0.03, 0.03, 0.45, 2.35, 0, 5.82), [0.30, 0.32, 0.33]]]);
 const LANE_SPEED = {motorway:22, trunk:16, primary:13, secondary:12, tertiary:10, minor:7, service:4, busway:8};
 const LANE_DENS = {motorway:1/45, trunk:1/50, primary:1/55, secondary:1/70, tertiary:1/90, minor:1/170, service:1/400, busway:0};
+const LANE_LAMP = {primary:34, secondary:34, tertiary:32, minor:36};
+const PARKED = {tertiary:0.35, minor:0.62};
+function nearTram(x, y, masts){ for (const m of masts) if (Math.abs(m[0] - x) < 3 && Math.abs(m[1] - y) < 3) return true; return false; }
 function refreshTraffic(G){
   // cars and people for the street squares currently shown (deterministic per street)
   const T = CITYLOOK.traffic, cars = [], peds = [];
@@ -885,17 +979,45 @@ function refreshTraffic(G){
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
     for (let i = 0; i < n && cars.length < capC; i++){
       const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1);
-      cars.push({ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
+      cars.push({k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
                  lane:ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45), col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk){
       const np = Math.floor(ln.len/60);
       for (let i = 0; i < np && peds.length < capP; i++)
-        peds.push({ln, s:hash2(seed, i, 11)*ln.len, dir:hash2(seed, i, 13) < 0.5 ? 1 : -1, v:1.1 + 0.5*hash2(seed, i, 17),
+        peds.push({k:hash2(seed, i, 37) < 0.5 ? 1 : 0, ph:hash2(seed, i, 39)*6, ln, s:hash2(seed, i, 11)*ln.len, dir:hash2(seed, i, 13) < 0.5 ? 1 : -1, v:1.1 + 0.5*hash2(seed, i, 17),
                    off:(hash2(seed, i, 19) < 0.5 ? 1 : -1)*(ln.walk + (hash2(seed, i, 23) - 0.5)),
                    col:PED_COLS[Math.floor(hash2(seed, i, 29)*PED_COLS.length)]});
     }
   }
+  // parked cars along the kerb, street lamps, masts of the overhead wire
+  const parked = [], lamps = [], masts = [], capK = phone ? 260 : 700, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
+  for (const ch of chunks){
+    for (const m of ch.extra.masts || []) if (masts.length < capM && !masts.some(q => Math.abs(q[0] - m[0]) < 4.4 && Math.abs(q[1] - m[1]) < 4.4)) masts.push(m);
+    for (const ln of ch.extra){
+      const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
+      const share = ln.bridge ? 0 : PARKED[ln.cls] || 0;
+      if (share && ln.len > 30) for (const side of [-1, 1]) for (let s = 12, i = 0; s < ln.len - 12 && parked.length < capK; s += 5.9, i++){
+        if (hash2(seed + side, i, 41) > share) continue;
+        const [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 0.15)); if (Math.abs(z) > 0.05) continue;
+        const r = hash2(seed + side, i, 43);
+        parked.push([x, y, a + (side > 0 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(seed + side, i, 47)*CAR_COLS.length)]]);
+      }
+      const gap = LANE_LAMP[ln.cls];
+      if (gap && ln.walk) for (let s = gap*0.5, i = 0; s < ln.len && lamps.length < capL; s += gap, i++){
+        const side = i % 2 ? 1 : -1, [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 1.25)); if (Math.abs(z) > 0.05 || nearTram(x, y, masts)) continue;
+        lamps.push([x, y, a - side*Math.PI/2, z, 1]);
+      }
+    }
+  }
+  // people waiting at the stops
+  if (typeof STOPS3D !== "undefined" && STOPS3D.list) STOPS3D.list.forEach((s, i) => {
+    const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (peds.length >= 395 || Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) > 500) return;
+    const n = Math.floor(hash2(i, 3, 61)*(s.kind === "tram" ? 5.4 : 3.2));
+    for (let k = 0; k < n; k++){ const u = (hash2(i, k, 67) - 0.5)*(s.kind === "tram" ? 24 : 8), v = -0.7 - hash2(i, k, 71)*0.9, c = Math.cos(s.a), sn = Math.sin(s.a);
+      peds.push({fixed:[x + c*u - sn*v, y + sn*u + c*v, s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.kind === "tram" ? 0.24 : 0.15], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0}); }
+  });
+  T.parked = parked; T.lamps = lamps; T.masts = masts; T.fresh = true;
   T.cars = cars; T.peds = peds; T.G = G;
 }
 function lanePoint(ln, s, off){
@@ -917,16 +1039,20 @@ const cityStreetsLayer = {
   onAdd(m, gl){
     this.camera = new THREE.Camera(); this.scene = new THREE.Scene(); cityLights(this);
     this.mat = streetMaterial();
-    const carMat = new THREE.MeshLambertMaterial({vertexColors:true});
-    this.cars = new THREE.InstancedMesh(carGeometry(), carMat, 600);
-    this.cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.cars.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(600*3), 3);
-    this.cars.frustumCulled = false; this.cars.count = 0; this.cars.renderOrder = 5;
-    this.peds = new THREE.InstancedMesh(pedGeometry(), new THREE.MeshLambertMaterial({vertexColors:true}), 400);
-    this.peds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.peds.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(400*3), 3);
-    this.peds.frustumCulled = false; this.peds.count = 0; this.peds.renderOrder = 5;
-    this.scene.add(this.cars); this.scene.add(this.peds);
+    const inst = (geo, mat, cap, colour) => { const q = new THREE.InstancedMesh(geo, mat, cap); q.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (colour) q.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap*3), 3); q.frustumCulled = false; q.count = 0; q.renderOrder = 5; this.scene.add(q); return q; };
+    const carMat = paintedInstances("car"), pm = pedMaterial(), solid = withFog(new THREE.MeshLambertMaterial({vertexColors:true}), null, "plain");
+    this.solid = solid;
+    this.carM = KINDS3.map(k => inst(carMerged(k), carMat, 600, true)); this.parkM = this.carM.map(q => inst(q.geometry, carMat, 700, true));
+    this.pedM = [0, 1].map(k => { const g = pedMerged(k); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); });
+    this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
+    // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
+    this.poolMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8, uniforms:{uA:{value:0}},
+      vertexShader:"varying vec2 vU; void main(){ vU = uv*2.0 - 1.0; gl_Position = projectionMatrix*modelMatrix*instanceMatrix*vec4(position, 1.0); gl_Position.z -= gl_Position.w*1.4e-5; }",
+      fragmentShader:"varying vec2 vU; uniform float uA; void main(){ float d = 1.0 - min(length(vU), 1.0); gl_FragColor = vec4(vec3(1.0, 0.74, 0.40)*d*d*uA, 1.0); }"});
+    this.poolM = inst(new THREE.PlaneBufferGeometry(17, 17).translate(1.6, 0, 0.17), this.poolMat, 400); this.poolM.renderOrder = 4;
+    this.bulbM = inst(G3.box(0.56, 0.24, 0.09, 1.25, 0, 6.28), new THREE.MeshBasicMaterial({color:0xffe2a6}), 400);
+    this.wireMat = new THREE.LineBasicMaterial({color:0x2c3238, transparent:true, opacity:0.55}); this.wires = new Map();
     this.renderer = new THREE.WebGLRenderer({canvas:m.getCanvas(), context:gl, antialias:true});
     this.renderer.autoClear = false;
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.sc = new THREE.Vector3(1, 1, 1);
@@ -936,11 +1062,12 @@ const cityStreetsLayer = {
     try { this.renderSafe(gl, matrix); } catch (e){ console.warn(this.id, e); }
   },
   renderSafe(gl, matrix){
+    if (typeof POV !== "undefined" && POV.tunnel) return;             // riding through the City Tunnel
     const z = map.getZoom();
     applyAtmosphereToScene(this); cityGrade(this);
-    this.mat.userData.u.uNight.value = atm.night;
+    const SU = this.mat.userData.u; SU.uNight.value = atm.night; SU.uSnow.value = atm.snow ? 1 : 0; SU.uWet.value = atm.snow ? 0 : atm.wet || 0;
     const phone = phoneish();
-    if (!CITYLOOK.s.tracks && typeof TRACKS !== "undefined" && TRACKS) CITYLOOK.s.featDirty = true;
+    if (CITYLOOK.s.reg && !CITYLOOK.s.tracks && typeof TRACKS !== "undefined" && TRACKS) CITYLOOK.s.featDirty = true;
     if (!CITYLOOK.s.brReady && typeof BRIDGES !== "undefined" && BRIDGES.O){ CITYLOOK.s.brReady = true; CITYLOOK.s.ver++; }
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
@@ -951,37 +1078,49 @@ const cityStreetsLayer = {
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
     const showT = z >= 15.5 && G;
     if (showT && (CITYLOOK.s.changed || T.G !== G)){ CITYLOOK.s.changed = false; refreshTraffic(G); }
-    let nc = 0, np = 0;
+    const nc = [0, 0, 0], np = [0, 0], tw = this.tw || (this.tw = {});
     if (showT){
-      const k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, moving = state.playing ? 1 : 0;
-      const lightsK = atm.night;
+      const k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, moving = state.playing ? 1 : 0, dim = 1 - 0.35*atm.night;
+      T.cx = -gx/k; T.cy = -gy/k;
+      if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
+      const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
       for (const c of T.cars){
         c.s += c.dir*c.v*dt*moving;
         if (c.s > c.ln.len) c.s -= c.ln.len; else if (c.s < 0) c.s += c.ln.len;
-        const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane);
-        this.q.setFromAxisAngle(this.ax, a + (c.dir < 0 ? Math.PI : 0));
-        this.v.set(gx + x*k, gy + y*k, (0.13 + zz)*k); this.sc.set(k, k, k);
-        this.m4.compose(this.v, this.q, this.sc);
-        this.cars.setMatrixAt(nc, this.m4);
-        this.cars.instanceColor.setXYZ(nc, c.col[0]*(1 - 0.4*lightsK), c.col[1]*(1 - 0.4*lightsK), c.col[2]*(1 - 0.4*lightsK));
-        nc++;
+        const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane), M = this.carM[c.k], i = nc[c.k]++;
+        put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
       }
       for (const p of T.peds){
-        p.s += p.dir*p.v*dt*moving;
-        if (p.s > p.ln.len) p.s -= p.ln.len; else if (p.s < 0) p.s += p.ln.len;
-        const [x, y, a, zz] = lanePoint(p.ln, p.s, p.off);
-        this.q.setFromAxisAngle(this.ax, a);
-        this.v.set(gx + x*k, gy + y*k, (0.1 + zz)*k); this.sc.set(k, k, k);
-        this.m4.compose(this.v, this.q, this.sc);
-        this.peds.setMatrixAt(np, this.m4);
-        this.peds.instanceColor.setXYZ(np, p.col[0], p.col[1], p.col[2]);
-        np++;
+        const M = this.pedM[p.k], i = np[p.k]; if (i >= 400) continue; np[p.k]++;
+        if (p.fixed){ put(M, i, p.fixed[0], p.fixed[1], p.fixed[2], 0.1 + p.fixed[3]); M.geometry.attributes.pz.setXY(i, 0, 0.06); }
+        else {
+          p.s += p.dir*p.v*dt*moving; if (p.s > p.ln.len) p.s -= p.ln.len; else if (p.s < 0) p.s += p.ln.len;
+          const [x, y, a, zz] = lanePoint(p.ln, p.s, p.off);
+          put(M, i, x, y, a + (p.dir < 0 ? Math.PI : 0), 0.1 + zz); M.geometry.attributes.pz.setXY(i, p.ph + p.dir*p.s*4.3, 1);
+        }
+        M.instanceColor.setXYZ(i, p.col[0]*dim, p.col[1]*dim, p.col[2]*dim);
       }
+      // things that stand still: only written again when the list changed or the reference point moved
+      if (T.fresh || !tw.G){ T.fresh = false; tw.G = G; const n = [0, 0, 0], one = (mesh, i, r, z) => { this.q.setFromAxisAngle(this.ax, r[2]); const e = r[4] || 1; mesh.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + z), this.q, this.sc.set(e, e, e))); };
+        for (const r of T.parked){ const M = this.parkM[r[4]], i = n[r[4]]++; one(M, i, [r[0], r[1], r[2], r[3]], 0.13); M.instanceColor.setXYZ(i, ...r[5]); }
+        this.parkM.forEach((M, i) => { M.count = n[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = true; });
+        for (const [M, L] of [[this.lampM, T.lamps], [this.mastM, T.masts], [this.poolM, T.lamps], [this.bulbM, T.lamps]]){ L.forEach((r, i) => one(M, i, r, 0.1)); M.count = L.length; M.instanceMatrix.needsUpdate = true; }
+      }
+      for (const M of [...this.parkM, this.lampM, this.mastM, this.poolM, this.bulbM]){ M.position.set(gx, gy, 0); M.scale.setScalar(k); }
       if (state.playing) map.triggerRepaint();
     }
-    this.cars.count = nc; this.peds.count = np;
-    this.cars.instanceMatrix.needsUpdate = true; this.cars.instanceColor.needsUpdate = true;
-    this.peds.instanceMatrix.needsUpdate = true; this.peds.instanceColor.needsUpdate = true;
+    // the overhead wires, one line mesh per square
+    for (const [key, w] of this.wires){ const ch = CITYLOOK.s.chunks.get(key); if (!ch || w.ch !== ch){ this.scene.remove(w); w.geometry.dispose(); this.wires.delete(key); } else w.visible = false; }
+    if (showT && z >= 16.2) for (const [key, ch] of CITYLOOK.s.chunks){
+      if (!ch.mesh.visible || !ch.extra?.wire?.length) continue;
+      let w = this.wires.get(key); if (!w){ const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(ch.extra.wire, 3)); w = new THREE.LineSegments(g, this.wireMat); w.ch = ch; w.frustumCulled = false; w.renderOrder = 6; this.scene.add(w); this.wires.set(key, w); }
+      w.visible = true; w.position.set((G.x - o.x)/m0, -(G.y - o.y)/m0, 0); w.scale.setScalar(G.m/m0);
+    }
+    const still = showT && z >= 15.9;
+    for (const M of [...this.parkM, this.lampM, this.mastM]) M.visible = still;
+    this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.42*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
+    this.carM.forEach((M, i) => { M.count = nc[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = true; });
+    this.pedM.forEach((M, i) => { M.count = np[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = M.geometry.attributes.pz.needsUpdate = true; });
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);

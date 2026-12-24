@@ -106,7 +106,26 @@
   /* Explore (walk / drive) */
   .ex-ctrl button{width:38px!important;height:38px!important;font-size:19px;line-height:1}
   body.night .ex-ctrl button{background:#1d2633}
-  #exMenu{display:none;z-index:5;padding:10px 12px;font-size:13px;width:190px}
+  #exMenu{display:none;z-index:5;padding:10px 12px;font-size:13px;width:min(330px,calc(100vw - 76px));max-height:calc(100dvh - 120px);overflow:auto}
+  #exSights{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+  #exMenu #exSights button{display:flex;align-items:center;gap:7px;text-align:left;padding:7px 8px;font-size:12px;line-height:1.2;font-weight:600;min-width:0;overflow-wrap:anywhere;hyphens:auto}
+  #exSights i{font-style:normal;font-size:19px}
+  #exDo{display:none;left:50%;transform:translateX(-50%);z-index:4;padding:9px 12px;width:min(340px,calc(100% - 20px));font-size:13px;box-sizing:border-box}
+  #exDo .t{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #exDo .s{color:#5b6b7f;margin-top:3px;font-size:12.5px}
+  #exDo .b{display:flex;gap:6px;margin-top:8px} #exDo button{border:1px solid #d7dee8;background:#fff;color:inherit;border-radius:10px;padding:9px 8px;font:inherit;font-weight:650;cursor:pointer;flex:1;min-width:0}
+  #exDo button.main,#photoDlg button.main{background:#1a56db;border-color:#1a56db;color:#fff} #exDo button.on{background:#f5b800;border-color:#f5b800;color:#14213a}
+  #exDo .deps{display:grid;gap:5px;margin-top:7px} #exDo .dep{display:flex;align-items:center;gap:8px;padding:6px 8px;text-align:left} #exDo .dep .to{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #exDo .dep em{font-style:normal;color:#5b6b7f;font-weight:500;white-space:nowrap}
+  #exToast{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:rgba(16,22,32,.82);color:#fff;padding:9px 15px;border-radius:999px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .25s;z-index:21;text-align:center;max-width:80vw} #exToast.show{opacity:1}
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:19} #flash.go{animation:flash .35s ease-out} @keyframes flash{0%{opacity:.85}100%{opacity:0}}
+  #photoDlg{display:none;position:fixed;inset:0;background:rgba(12,18,28,.62);z-index:20;place-items:center;padding:14px}
+  #photoDlg .ph{max-width:min(760px,100%);text-align:center} #photoDlg img{max-width:100%;max-height:calc(100dvh - 150px);border-radius:8px;box-shadow:0 18px 50px rgba(0,0,0,.45);display:block;margin:0 auto}
+  #photoDlg .row{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap} #photoDlg button{border:0;background:#fff;color:#14213a;border-radius:12px;padding:11px 15px;font-size:14px;font-weight:650;cursor:pointer} #photoDlg small{color:#dfe6ee;display:block;margin-top:8px}
+  #exPad.off{visibility:hidden}
+  @media (min-width:1000px){ #exDo{left:14px;transform:none} }
+  body.pov #hist,body.pov #date,body.pov #slider,body.pov .ticks,body.pov #exBar .hint{display:none}
+  @media (max-width:700px){ body.pov #modes{display:none} }
+  body.pov #haze,body.pov .landmark{display:none} body.pov .maplibregl-ctrl-bottom-right .compass-ctrl{display:none}
+  body.night #exDo button,body.night #exMenu #exSights button{background:#1d2633;border-color:rgba(255,255,255,.18)} body.night #exDo button.main{background:#1a56db} body.night #exDo button.on{background:#f5b800} body.night #exDo .s,body.night #exDo .dep em{color:#a9b6c6}
   #exMenu b{display:block;margin-bottom:8px;font-size:14px}
   #exMenu .row{display:flex;gap:8px}
   #exMenu button{flex:1;border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:9px 4px;cursor:pointer;font-size:14px;font-weight:650}
@@ -436,9 +455,13 @@
 
 <div class="panel" id="exMenu"><b>Explore the city in 3D</b>
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
-  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.</small></div>
+  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.</small>
+  <b style="margin-top:10px">Walk to a sight</b><div id="exSights"></div>
+  <small>At a stop, tap a line to get on and ride along.</small></div>
 <div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
-  <button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
+  <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
+<div class="panel" id="exDo"></div><div id="exToast" role="status"></div><div id="flash"></div>
+<div id="photoDlg"><div class="ph"><img id="phImg" alt="Photo"><div class="row"><button id="phShare" class="main"></button><button id="phSave"></button><button id="phCopy"></button><button id="phClose"></button></div><small id="phNote"></small></div></div>
 <div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
   <div class="sw" id="exSw"><span class="ttl" style="margin:0 4px 0 0">Colour</span></div></div>
 <div id="exPad" role="application" aria-label="Steering wheel: slide to move">
@@ -478,7 +501,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
+  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Walk to a sight":"Zu Fuß zu Sehenswürdigkeiten", "At a stop, tap a line to get on and ride along.":"An einer Haltestelle eine Linie antippen und mitfahren.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
   "Base map":"Grundkarte", "Positions are calculated from the timetable":"Positionen aus dem Fahrplan berechnet",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -655,6 +678,7 @@ function applyLang(){
   if (lb){ lb.classList.toggle("de", LANG === "de"); lb.title = LANG === "de" ? "Sprache: Deutsch (zu English wechseln)" : "Language: English (switch to Deutsch)"; }
   if (typeof updateSkyUI === "function") updateSkyUI();
   if (typeof updateExHUD === "function" && EX.on) updateExHUD();
+  if (window.explore3dReady){ sightList(); if (EX.on) exPanel(true); }
   if ($("followBtn")) $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
   if (state.selected){ const p = positionNow(state.selected); if (p) updateCard(state.selected, p); }
   else if (selectedStop) showStop(selectedStop.key);
@@ -757,7 +781,7 @@ const TUNNEL_LINE = [[12.38043,51.34569],[12.3765,51.3432],[12.37465,51.34063],
 
 const map = new maplibregl.Map({
   container:"map",
-  pixelRatio: Math.min(window.devicePixelRatio || 1, 1.35),
+  pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), antialias:true,       // smooth edges: no flicker while zooming
   style:styleFor(startMap, false),
   transformRequest,
   ...CAMERAS.centre,
@@ -1368,6 +1392,7 @@ const vehicleLayer = {
     };
     const badgeItems = [];
     for (const veh of state.vehicles){
+      if (POV.tunnel || EX.ride && veh.trip === EX.ride.trip) continue;              // you sit in this one: explore3d.js draws its inside
       // v2-style smoothness: recompute exact position every rendered frame
       const live = positionNow(veh.trip);
       if (live){ veh.seg = live.seg; veh.dist = live.dist;
@@ -1405,6 +1430,8 @@ const vehicleLayer = {
     // the walker or the car of the explore mode
     if (!this.avatar) this.avatar = buildAvatars(this.scene);
     placeAvatar(this.avatar, o, m0);
+    placeExplore(this, o, m0);
+    placeWaterLife(this, o, m0);
     // building shadows were built around their own origin; shift into this frame's
     const bs = this.bldgShadow, bo = bldgShadowData.origin;
     bs.visible = castShadows && !!bo && state.opts.buildings3d && this.map.getZoom() >= 14;
@@ -1418,7 +1445,7 @@ const vehicleLayer = {
       const ks = bo.m / m0; bs.scale.set(ks, ks, 1);
       bs.updateMatrix();
     }
-    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix)
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(typeof povMatrix === "function" ? povMatrix(matrix) : matrix)
       .multiply(new THREE.Matrix4().makeTranslation(o.x, o.y, 0))
       .multiply(new THREE.Matrix4().makeScale(m0, -m0, m0));      // local y = north (right-handed)
     this.renderer.resetState();
@@ -1439,10 +1466,10 @@ const vehicleLayer = {
 // Vehicles of the garage: top speed (km/h), acceleration (m/s²), turn rate (°/s),
 // collision circles [offset along heading, radius] in metres, default colour, camera zoom.
 const VEH = {
-  hatch:    {name:"Hatchback",   de:"Kleinwagen",  icon:"🚗", kmh:60, acc:4.5, turn:70,  circles:[[1.45,1.05],[-1.45,1.05]], color:"#d62d2d", lead:14, zoom:19.1, scale:1.1},
-  trabi:    {name:"Trabant",     de:"Trabant",     icon:"🚘", kmh:45, acc:2.2, turn:65,  circles:[[1.1,0.85],[-1.1,0.85]], color:"#8fb7c9", lead:12, zoom:19.2, scale:1.1},
-  taxi:     {name:"Taxi",        de:"Taxi",        icon:"🚕", kmh:60, acc:4.5, turn:65,  circles:[[1.7,1.05],[-1.7,1.05]], color:"#efe6c8", lead:14, zoom:19.0, scale:1.1},
-  van:      {name:"Delivery van",de:"Lieferwagen", icon:"🚐", kmh:50, acc:3.0, turn:55,  circles:[[1.75,1.1],[-1.75,1.1]], color:"#f4f4f2", lead:15, zoom:18.9, scale:1.1},
+  hatch:    {name:"Hatchback",   de:"Kleinwagen",  icon:"🚗", kmh:60, acc:4.5, turn:70,  circles:[[1.45,1.05],[-1.45,1.05]], color:"#d62d2d", lead:14, zoom:19.1, scale:1.0},
+  trabi:    {name:"Trabant",     de:"Trabant",     icon:"🚘", kmh:45, acc:2.2, turn:65,  circles:[[1.1,0.85],[-1.1,0.85]], color:"#8fb7c9", lead:12, zoom:19.2, scale:1.0},
+  taxi:     {name:"Taxi",        de:"Taxi",        icon:"🚕", kmh:60, acc:4.5, turn:65,  circles:[[1.7,1.05],[-1.7,1.05]], color:"#efe6c8", lead:14, zoom:19.0, scale:1.0},
+  van:      {name:"Delivery van",de:"Lieferwagen", icon:"🚐", kmh:50, acc:3.0, turn:55,  circles:[[1.75,1.1],[-1.75,1.1]], color:"#f4f4f2", lead:15, zoom:18.9, scale:1.0},
   ambulance:{name:"Ambulance",   de:"Rettungswagen",icon:"🚑",kmh:70, acc:3.6, turn:58,  circles:[[1.8,1.15],[-1.8,1.15]], color:"#f7f7f5", lead:15, zoom:18.9, scale:1.1, siren:true},
   fire:     {name:"Fire truck",  de:"Feuerwehr",   icon:"🚒", kmh:55, acc:2.2, turn:44,  circles:[[2.7,1.3],[0,1.3],[-2.7,1.3]], color:"#c8161d", lead:18, zoom:18.5, scale:1.05, siren:true},
   truck:    {name:"Truck",       de:"Lkw",         icon:"🚚", kmh:40, acc:1.6, turn:42,  circles:[[2.6,1.3],[0,1.3],[-2.6,1.3]], color:"#f07c1b", lead:18, zoom:18.5, scale:1.05},
@@ -1531,7 +1558,7 @@ function hitVehicle(lon, lat, r){
 }
 // the avatar as circles along its heading (sized like the drawn model)
 function exCircles(lon, lat, heading){
-  const spec = EX.mode === "walk" ? {circles:[[0, 0.33]], scale:1.35} : VEH[EX.vtype];
+  const spec = EX.mode === "walk" ? {circles:[[0, 0.33]], scale:1} : VEH[EX.vtype];
   const [kx, ky] = exK(lat), h = heading*Math.PI/180;
   return spec.circles.map(([d, r]) => [lon + Math.sin(h)*d*spec.scale/kx, lat + Math.cos(h)*d*spec.scale/ky, r*spec.scale]);
 }
@@ -1545,7 +1572,7 @@ function exBlocked(lon, lat, heading){
 }
 function exStep(dt){
   if (!EX.on) return;
-  if (map.getZoom() < EX_MIN_ZOOM - 0.3){ stopExplore(); return; }       // zoomed out of 3D: leave
+  if (exSpecial(dt)) return;                                             // riding, waiting, sitting (explore3d.js)
   const [kx, ky] = exK(EX.lat);
   const far = Math.hypot((EX.lon - COL.lon0)*kx, (EX.lat - COL.lat0)*ky) > 160;
   if (far || (COL.stale && performance.now() - COL.at > 900)) buildColliders();
@@ -1598,15 +1625,12 @@ function exStep(dt){
   const diff = ((EX.heading - EX.camBrg + 540) % 360) - 180;
   EX.camBrg = (EX.camBrg + diff*Math.min(1, dt*(walk ? 5 : 3.2)) + 360) % 360;
   const L = EX.look;
-  if (!L.drag && performance.now() - L.releasedAt > 2000){
+  if (!L.drag && Math.abs(EX.speed) > 0.2 && performance.now() - L.releasedAt > 1200){       // walking on: the camera swings back behind
     const f = Math.exp(-dt*2.6); L.brg *= f; L.pitch *= f;
     if (Math.abs(L.brg) < 0.05) L.brg = 0; if (Math.abs(L.pitch) < 0.05) L.pitch = 0;
   }
-  const view = (EX.camBrg + L.brg + 360) % 360, cb = view*Math.PI/180;
-  const lead = walk ? 5 : VEH[EX.vtype].lead;
-  const basePitch = walk ? 70 : 66;
-  map.jumpTo({center:[EX.lon + Math.sin(cb)*lead/kx, EX.lat + Math.cos(cb)*lead/ky], bearing:view,
-              pitch:clamp(basePitch + L.pitch, 25, map.getMaxPitch()), ...camZoomStep(dt)});
+  const view = (EX.camBrg + L.brg + 360) % 360;
+  exCamera(dt, view);
   repaint();
 }
 /* ---- models (x = forward, y = left, z = up, metres) ---- */
@@ -1625,45 +1649,30 @@ function buildAvatars(scene){
     return out;
   };
   // a person; seated/standing poses are set on the returned limbs
-  function person(jacketM, helmet){
-    const g = new THREE.Group(), skin = lam(0xf0c39a), pants = lam(0x2b3440), shoe = lam(0x161616);
-    g.add(BOX(0.26, 0.42, 0.6, jacketM, 0, 0, 1.17), BOX(0.24, 0.38, 0.16, pants, 0, 0, 0.86), BOX(0.1, 0.1, 0.08, skin, 0, 0, 1.5));
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), skin); head.position.set(0, 0, 1.64); g.add(head);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(helmet ? 0.16 : 0.137, 16, 10, 0, Math.PI*2, 0, Math.PI*0.5), helmet ? lam(helmet) : lam(0x3a2a1e));
-    hair.rotation.x = Math.PI/2; hair.position.set(-0.012, 0, helmet ? 1.66 : 1.655); g.add(hair);
-    const limb = (side, z, len, w, m, endM, endZ, endX) => {
-      const l = new THREE.Group(); l.position.set(0, side, z);
-      l.add(BOX(w, w, len, m, 0, 0, -len/2), BOX(endX, w, endZ, endM, endX/2 - w/2, 0, -len - endZ/2 + 0.02));
-      g.add(l); return l;
-    };
-    return {g, legL:limb(0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26), legR:limb(-0.1, 0.86, 0.78, 0.14, pants, shoe, 0.08, 0.26),
-            armL:limb(0.27, 1.44, 0.6, 0.1, jacketM, skin, 0.1, 0.1), armR:limb(-0.27, 1.44, 0.6, 0.1, jacketM, skin, 0.1, 0.1)};
-  }
+  const person = (jacketM, helmet, o = {}) => personModel(jacketM, {...o, helmet:helmet && new THREE.Color(helmet).toArray()});     // models3d.js
+  const solidM = new THREE.MeshLambertMaterial({vertexColors:true});
+  // a rounded car body: painted parts in the chosen colour, the rest as modelled
+  const carBody = (g, kind, paint, whiteRoof) => { const P = carParts(kind, whiteRoof ? 0 : 1);
+    if (whiteRoof) for (const q of P) if (q[1][0] === 1 && !q[2]) q[1] = [0.95, 0.95, 0.93];
+    g.add(new THREE.Mesh(mergeParts(P.filter(q => q[2])), paint), new THREE.Mesh(mergeParts(P.filter(q => !q[2])), solidM)); };
   const models = {};
   const add = (key, g, paint, extra = {}) => { models[key] = Object.assign({g, paint}, extra); };
   // walker
-  { const paint = lam(0x1f6feb), p = person(paint);
-    p.g.add(BOX(0.13, 0.3, 0.36, lam(0xe0a030), -0.19, 0, 1.2));
+  { const paint = lam(0x1f6feb), p = person(paint, null, {bag:[0.88, 0.63, 0.19]});
     add("walk", p.g, paint, {p}); }
   // hatchback
   { const g = new THREE.Group(), paint = lam(0xd62d2d);
-    g.add(BOX(4.3, 1.8, 0.66, paint, 0, 0, 0.66), BOX(2.3, 1.62, 0.42, glassM, -0.3, 0, 1.2), BOX(2.16, 1.58, 0.1, paint, -0.36, 0, 1.46),
-          BOX(0.12, 1.82, 0.22, darkM, 2.16, 0, 0.42), BOX(0.12, 1.82, 0.22, darkM, -2.16, 0, 0.42));
-    for (const [x, y] of [[1.4, .86], [1.4, -.86], [-1.35, .86], [-1.35, -.86]]) g.add(wheel(0.34, 0.24, x, y));
-    add("hatch", g, paint, {lights:lightsOf(g, 2.16, -2.16, 0.6, 0.8)}); }
+    carBody(g, "hatch", paint);
+    add("hatch", g, paint, {lights:lightsOf(g, 2.02, -2.04, 0.54, 0.70)}); }
   // Trabant: small, white roof, chrome bumpers
   { const g = new THREE.Group(), paint = lam(0x8fb7c9);
-    g.add(BOX(3.55, 1.5, 0.6, paint, 0, 0, 0.6), BOX(1.85, 1.38, 0.42, glassM, -0.2, 0, 1.1), BOX(1.8, 1.42, 0.08, whiteM, -0.22, 0, 1.34),
-          BOX(0.1, 1.52, 0.14, chromeM, 1.8, 0, 0.42), BOX(0.1, 1.52, 0.14, chromeM, -1.8, 0, 0.42));
-    for (const [x, y] of [[1.15, .73], [1.15, -.73], [-1.1, .73], [-1.1, -.73]]) g.add(wheel(0.3, 0.2, x, y));
-    add("trabi", g, paint, {lights:lightsOf(g, 1.78, -1.78, 0.5, 0.72)}); }
+    carBody(g, "trabi", paint, true); g.add(BOX(0.1, 1.42, 0.12, chromeM, 1.74, 0, 0.44), BOX(0.1, 1.42, 0.12, chromeM, -1.74, 0, 0.44));
+    add("trabi", g, paint, {lights:lightsOf(g, 1.72, -1.72, 0.46, 0.70)}); }
   // taxi: sedan with roof sign
   { const g = new THREE.Group(), paint = lam(0xefe6c8);
-    g.add(BOX(4.8, 1.82, 0.66, paint, 0, 0, 0.66), BOX(2.6, 1.64, 0.42, glassM, -0.15, 0, 1.2), BOX(2.5, 1.6, 0.1, paint, -0.18, 0, 1.46),
-          BOX(0.12, 1.84, 0.22, darkM, 2.41, 0, 0.42), BOX(0.12, 1.84, 0.22, darkM, -2.41, 0, 0.42));
+    carBody(g, "saloon", paint);
     const sign = BOX(0.25, 0.6, 0.18, lam(0xffe27a), -0.1, 0, 1.6); sign.userData.sign = true; g.add(sign);
-    for (const [x, y] of [[1.55, .87], [1.55, -.87], [-1.5, .87], [-1.5, -.87]]) g.add(wheel(0.34, 0.24, x, y));
-    add("taxi", g, paint, {lights:lightsOf(g, 2.41, -2.41, 0.62, 0.8), sign}); }
+    add("taxi", g, paint, {lights:lightsOf(g, 2.29, -2.34, 0.55, 0.68), sign}); }
   // delivery van
   const vanBody = (g, paint, len, h) => {
     g.add(BOX(0.9, 1.95, 0.8, paint, len/2 - 0.45, 0, 0.75), BOX(len - 0.9, 1.95, h, paint, -0.45, 0, 0.38 + h/2),
@@ -1671,7 +1680,7 @@ function buildAvatars(scene){
           BOX(0.12, 1.97, 0.22, darkM, len/2, 0, 0.42), BOX(0.12, 1.97, 0.22, darkM, -len/2, 0, 0.42));
     for (const [x, y] of [[len/2 - 0.9, .9], [len/2 - 0.9, -.9], [-len/2 + 0.85, .9], [-len/2 + 0.85, -.9]]) g.add(wheel(0.36, 0.26, x, y));
   };
-  { const g = new THREE.Group(), paint = lam(0xf4f4f2); vanBody(g, paint, 5.0, 1.9);
+  { const g = new THREE.Group(), paint = lam(0xf4f4f2); carBody(g, "van", paint);
     add("van", g, paint, {lights:lightsOf(g, 2.5, -2.5, 0.65, 0.85)}); }
   // ambulance (German RTW): white box, red-orange bands, blue lights on the roof
   { const g = new THREE.Group(), paint = lam(0xf7f7f5); vanBody(g, paint, 5.3, 2.15);
@@ -1705,7 +1714,7 @@ function buildAvatars(scene){
     g.add(BOX(1.2, 0.5, 0.35, paint, -0.15, 0, 0.45), BOX(0.15, 0.55, 0.7, paint, 0.55, 0, 0.75), BOX(0.7, 0.38, 0.12, darkM, -0.25, 0, 0.78),
           BOX(0.08, 0.7, 0.06, darkM, 0.55, 0, 1.12), wheel(0.25, 0.12, 0.65, 0), wheel(0.25, 0.12, -0.65, 0));
     const p = person(lam(0x2b3440), 0xf4f4f2); p.g.position.set(-0.32, 0, -0.04);
-    p.legL.rotation.y = p.legR.rotation.y = -1.25; p.armL.rotation.y = p.armR.rotation.y = -1.15; g.add(p.g);
+    posePerson(p, "sit"); p.armL.rotation.y = p.armR.rotation.y = -1.0; for (const l of [p.armL, p.armR]) l.userData.bend.rotation.y = -0.25; g.add(p.g);
     add("scooter", g, paint, {lights:[BOX(0.05, 0.2, 0.12, lam(0xfff3c4), 0.64, 0, 1.0)].map(m => (g.add(m), m))}); }
   { const g = new THREE.Group(), paint = lam(0x1f6feb);
     g.add(BOX(0.95, 0.07, 0.07, paint, 0, 0, 0.62), BOX(0.06, 0.06, 0.45, paint, -0.25, 0, 0.8), BOX(0.06, 0.06, 0.5, paint, 0.38, 0, 0.86),
@@ -1724,19 +1733,20 @@ function buildAvatars(scene){
 }
 function placeAvatar(models, o, m0){
   const key = EX.mode === "walk" ? "walk" : EX.vtype;
-  for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && k === key;
-  if (!EX.on) return;
-  const m = models[key], spec = EX.mode === "walk" ? {scale:1.35} : VEH[key];
+  for (const [k, m] of Object.entries(models)) m.g.visible = EX.on && !EX.ride && k === key;
+  if (!EX.on || EX.ride) return;
+  const m = models[key], spec = EX.mode === "walk" ? {scale:1.04} : VEH[key];
   m.paint.color.set(exColor());
   const mc = maplibregl.MercatorCoordinate.fromLngLat([EX.lon, EX.lat], 0), k = mc.meterInMercatorCoordinateUnits()/m0;
   m.g.position.set((mc.x - o.x)/m0, -(mc.y - o.y)/m0, (0.02 + bridgeZ(EX.lon, EX.lat, EX.heading, "road"))*k);   // up onto road bridges
   m.g.rotation.set(0, 0, Math.PI/2 - EX.heading*Math.PI/180);
   m.g.scale.setScalar(k*spec.scale);
   if (key === "walk"){
-    const amp = 0.75*Math.min(1, Math.abs(EX.speed)/1.7), sw = Math.sin(EX.phase)*amp, p = m.p;
-    p.legL.rotation.y = sw; p.legR.rotation.y = -sw; p.armL.rotation.y = -sw*0.8; p.armR.rotation.y = sw*0.8;
+    const amp = Math.min(0.85, Math.abs(EX.speed)*0.36);
+    posePerson(m.p, EX.sit ? "sit" : "walk", EX.phase, amp, EX.wave ? performance.now()/1000 % 100 + 0.1 : 0);
+    if (EX.sit) m.g.position.z += (EX.sit.h - 0.88)*k*spec.scale;
   }
-  if (m.pedal){ const c = Math.sin(EX.phase*1.6)*0.55; m.p.legL.rotation.y = -0.55 + c; m.p.legR.rotation.y = -0.55 - c; }
+  if (m.pedal){ const c = Math.sin(EX.phase*1.6)*0.55; m.p.legL.rotation.y = -0.75 + c; m.p.legR.rotation.y = -0.75 - c; m.p.legL.userData.bend.rotation.y = 0.9 - c; m.p.legR.userData.bend.rotation.y = 0.9 + c; }
   const on = atm.lightsOn;
   (m.lights || []).forEach(l => l.material.emissive.setHex(on ? (l.material.color.r > 0.6 && l.material.color.g < 0.3 ? 0x8a0a0a : 0xffd27a) : 0x000000));
   if (m.sign) m.sign.material.emissive.setHex(on ? 0x7a6200 : 0x000000);
@@ -1748,7 +1758,7 @@ function placeAvatar(models, o, m0){
 }
 /* ---- start / stop, HUD, garage ---- */
 function startExplore(mode){
-  if (map.getZoom() < EX_MIN_ZOOM) return;
+  if (map.getZoom() < EX_MIN_ZOOM) map.jumpTo({zoom:17.6, pitch:60});              // from the overview: go down to the street first
   $("exMenu").style.display = "none";
   const first = !EX.on;
   EX.mode = mode; EX.speed = 0;
@@ -1770,7 +1780,7 @@ function startExplore(mode){
     map.getCanvasContainer().style.touchAction = map.getCanvas().style.touchAction = "none";
   }
   FZ.target = null;
-  map.jumpTo({zoom: mode === "walk" ? 20.1 : VEH[EX.vtype].zoom, pitch: mode === "walk" ? 70 : 66});
+  CAMX.vz = 20; CAMX.back = undefined; EX.sit = EX.wait = null; EX.selfie = EX.wave = false;
   updateExHUD();
   $("exBar").style.display = "flex";
   const touch = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
@@ -1790,6 +1800,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
 function stopExplore(){
   if (!EX.on) return;
   EX.on = false; EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
+  EX.ride = EX.wait = EX.sit = EX.sight = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
   map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
   map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
@@ -1826,11 +1837,12 @@ function updateExHUD(){
   }
   sw.querySelector(".ttl").textContent = de ? (walk ? "Jackenfarbe" : "Farbe") : (walk ? "Jacket colour" : "Colour");
   $("exVehWrap").querySelector(".ttl").textContent = de ? "Fahrzeug" : "Vehicle";
+  exExtraHUD();
 }
 function setVehicle(key){
   EX.vtype = key; EX.speed = 0; saveExStyle();
   freeSpot();
-  FZ.target = null; map.jumpTo({zoom:VEH[key].zoom});
+  FZ.target = null; CAMX.vz = 20; CAMX.back = undefined;
   updateExHUD(); placeExUI(); repaint();
 }
 function cycleAvatar(){                    // tap on the avatar: next vehicle / next jacket colour
@@ -1876,7 +1888,7 @@ class ExploreControl {
 const exploreCtrl = new ExploreControl();
 function updateExButton(){
   const b = exploreCtrl.box; if (!b) return;
-  const show = EX.on || map.getZoom() >= EX_MIN_ZOOM;          // only in the close-up 3D view
+  const show = true;                       // from the overview too: the sights are in this menu
   b.style.display = show ? "" : "none";
   b.querySelector("button").textContent = EX.on ? "✕" : "🚶";
   if (!show) $("exMenu").style.display = "none";
@@ -1908,7 +1920,7 @@ $("exStyle").onclick = () => {
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.moved = Math.max(d.moved, Math.hypot(dx, dy));
     EX.look.brg = clamp(d.brg + dx*0.35, -180, 180);           // drag right: look right
-    EX.look.pitch = clamp(d.pitch - dy*0.18, -40, 8);
+    EX.look.pitch = clamp(d.pitch - dy*0.18, -60, 46);
     repaint();
   });
   const end = e => {
@@ -1927,7 +1939,7 @@ $("exStyle").onclick = () => {
 const EX_KEYS = {ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right"};
 addEventListener("keydown", e => {
   if (!EX.on || e.target.closest?.("input,select,textarea")) return;
-  if (e.key === "Escape"){ stopExplore(); return; }
+  if (e.key === "Escape"){ if ($("photoDlg").style.display === "grid") $("phClose").click(); else stopExplore(); return; }
   if (e.key === "Shift"){ EX.run = true; $("exRun").classList.add("on"); }
   const k = EX_KEYS[e.code]; if (k){ EX.keys[k] = 1; e.preventDefault(); }
 });
@@ -1972,7 +1984,7 @@ function exWheelRelease(){
 const FZ = {target:null, on:false, ptrs:new Map(), pinch:null, orbit:null};
 function camFollowing(){ return EX.on || !!(state.follow && state.selected); }
 function camRange(){
-  if (EX.on) return EX.mode === "walk" ? [18.2, 21.2] : [VEH[EX.vtype].zoom - 1.8, VEH[EX.vtype].zoom + 1.3];
+  if (EX.on) return [17.2, 21.8];                       // explore: distance of the camera (20 = normal)
   return [14, 20];
 }
 function camZoomStep(dt){
@@ -1984,7 +1996,7 @@ function camZoomStep(dt){
 }
 function camZoomBy(dz){
   const [lo, hi] = camRange();
-  FZ.target = clamp((FZ.target ?? map.getZoom()) + dz, lo, hi);
+  FZ.target = clamp((FZ.target ?? camZ()) + dz, lo, hi);
   repaint();
 }
 function camZoomMode(){                     // swap the map's zoom handlers for ours while following
@@ -2019,7 +2031,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
     if (FZ.ptrs.size === 2){
       const [a, b] = [...FZ.ptrs.values()];
       FZ.orbit = null;
-      FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? map.getZoom(),
+      FZ.pinch = {d:Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z:FZ.target ?? camZ(),
                   ang:Math.atan2(b[1] - a[1], b[0] - a[0]), brg:map.getBearing(),
                   a0:a, b0:b, pitch:map.getPitch(), kind:null};      // kind: "tilt" or "pinch", decided once they move
     }
@@ -2514,10 +2526,11 @@ function maybeRebuildTrees(){
   // distances count from the ground just in front of the viewer (bottom of the screen), so a
   // tilted view gets full trees up close and thinner ones all the way to the far edge
   const cv = map.getCanvas(), W = cv.clientWidth, H = cv.clientHeight;
-  const b = map.getBounds(), c = map.unproject([W/2, H*0.9]), maxD = phone ? 3800 : 5500, C = TREE_CHUNK;
+  const pv = POV.on, c = pv ? new maplibregl.LngLat(POV.lon, POV.lat) : map.unproject([W/2, H*0.9]), maxD = pv ? 900 : phone ? 3800 : 5500, C = TREE_CHUNK;
+  const b = pv ? new maplibregl.LngLatBounds([c.lng - 0.02, c.lat - 0.012], [c.lng + 0.02, c.lat + 0.012]) : map.getBounds();
   const mpp = 40075016*Math.cos(c.lat*Math.PI/180)/(512*Math.pow(2, map.getZoom()));
   const mg = Math.max(0.15*W, 0.8*C/mpp);            // screen margin: about one square
-  const onScreen = (lon, lat) => { const q = map.project([lon, lat]);
+  const onScreen = (lon, lat) => { if (POV.on) return ((lon - POV.lon)*C_KX*POV.dx + (lat - POV.lat)*C_KY*POV.dy) > -C; const q = map.project([lon, lat]);
     return q.x > -mg && q.x < W + mg && q.y > -mg && q.y < H + mg; };
   // the fixed reference point of the tree matrices (moved only after a long trip: then all redone)
   const cm = maplibregl.MercatorCoordinate.fromLngLat(c, 0);
@@ -2841,6 +2854,7 @@ function drawBadges(items){
   // project, cull, and draw far-to-near so nearer badges sit on top; selected last
   const pts = [];
   for (const it of items){
+    if (POV.on && ((it.lon - POV.lon)*C_KX*POV.dx + (it.lat - POV.lat)*C_KY*POV.dy < 12 || Math.hypot((it.lon - POV.lon)*C_KX, (it.lat - POV.lat)*C_KY) > 420 || it.veh.trip === EX.ride?.trip)) continue;     // behind the viewer
     const p = map.project([it.lon, it.lat]);
     if (p.x < -40 || p.x > W+40 || p.y < -40 || p.y > H+40) continue;
     pts.push({it, x:p.x, y:p.y, sel: it.veh.id === selId});
@@ -3271,7 +3285,7 @@ function setBaseStyle(name){
 
 map.on("zoom", () => document.body.classList.toggle("zoomed-out", map.getZoom() < 12.6));
 // 3D tilt only when zoomed in: flat below z12, full tilt from z14.
-const maxPitchAt = z => z <= 12 ? 0 : z >= 14 ? 72 : (z - 12)/2*72;
+const maxPitchAt = z => typeof POV !== "undefined" && POV.on ? 85 : z <= 12 ? 0 : z >= 14 ? 72 : (z - 12)/2*72;
 let autoTilted = false;
 map.on("moveend", () => {                 // after every camera move (gesture or animation)
   if (map.isMoving()) return;
@@ -4290,7 +4304,7 @@ function buildStopIndex(){
       if (s === trip.stops[trip.stops.length-1]) continue;   // terminus: arrivals only
       e.towards.set(trip.headsign, (e.towards.get(trip.headsign) || 0) + 1);
       const dep = {t:s[1], line:r.name, type:r.type, headsign:trip.headsign,
-                   color:colorOf(trip)};
+                   color:colorOf(trip), trip};
       e.deps.push(dep);
       if (s[1] >= 86400 && !state.data.meta.carryover) e.deps.push({...dep, t:s[1] - 86400});   // after the 24:00 wrap
     }
@@ -4422,6 +4436,7 @@ function renderVehicles(ts, dt){
   const b = map.getBounds();
   const padX = (b.getEast()-b.getWest())*0.25, padY = (b.getNorth()-b.getSouth())*0.25;
   const view = {w:b.getWest()-padX, e:b.getEast()+padX, s:b.getSouth()-padY, n:b.getNorth()+padY};
+  if (typeof POV !== "undefined" && POV.on) Object.assign(view, {w:POV.lon - 0.013, e:POV.lon + 0.013, s:POV.lat - 0.008, n:POV.lat + 0.008});
   const vehicles = [];
   let nTram=0, nBus=0, nTrain=0;
   for (const trip of state.data.trips){
@@ -4639,5 +4654,8 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="search.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
+<script src="landmarks3d.js"></script>
+<script src="models3d.js"></script>
+<script src="explore3d.js"></script>
 </body>
 </html>

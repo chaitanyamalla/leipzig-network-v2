@@ -35,7 +35,7 @@ OpenStreetMap tram tracks (`public/tracks.json`, built by `scripts/build_tracks.
 OSM extract: main tracks, sidings, spurs and crossovers; no depot yards), one continuous line
 per physical track. Vehicles follow their route geometry, which lies on the same tracks.
 
-**3D city (`city3d.js`, `scene3d.js`):** drawn by the page from the base map's building outlines, streets and
+**3D city (`city3d.js`, `scene3d.js`, `models3d.js`):** drawn by the page from the base map's building outlines, streets and
 water: stucco facades with framed windows and shop fronts, gabled and mansard roofs with dormers and chimneys,
 parapets on flat roofs, tram and railway tracks with real rails, platforms with shelters and "H" signs at the
 timetable's stops, and water below street level with ripples and sky reflection. Roof shapes, colours and shop
@@ -46,8 +46,14 @@ fronts are generated (the map data has only outlines and heights); landmarks hav
 `scripts/build_trees.py` from the Overture Maps "land" data (ODbL). Woods, and parks without mapped trees, are
 filled in from the land cover.
 
-**Explore (walk or drive):** zoom into the 3D view (zoom 15+) and tap the 🚶 button on the
-right. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
+**Landmarks (`landmarks3d.js`, `landmarks.json`):** 25 sights and official buildings have their own 3D model.
+Outlines, heights and roof shapes come from the Overture Maps buildings and building parts (ODbL), fetched by
+`scripts/build_landmarks.py`; towers, domes, porticos and statues are modelled in code and simplified.
+
+**Explore (walk, drive, ride; `explore3d.js`):** tap the 🚶 button on the right. The menu also lists sights to
+walk to; each has benches to sit on. At a stop, tap a line, wait (or skip the wait) and ride inside the tram, bus or
+S-Bahn with a window seat, front view or standing place; get off at the next stop. 📷 takes a picture as a
+postcard, which can be shared, copied or saved; it stays on the device until then. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
 arrow pad on phones. Buildings (from the base map's vector tiles) and the trams, buses and
 S-Bahn trains are solid; a moving tram pushes you aside. Raster base maps have no building
 data, so walls are not solid there.

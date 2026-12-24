@@ -31,7 +31,7 @@ function tileCut(a, b){
   return false;
 }
 function waterGeometry(){
-  const G = WATER.G, top = [], wall = [], foam = [], D = WATER.depth, seen = new Set();
+  const G = WATER.G, top = [], wall = [], foam = [], kind = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"water"})){
     if (f.properties?.brunnel === "tunnel" || f.properties?.class === "swimming_pool") continue;
     for (const poly of polysOf(f.geometry)){
@@ -47,6 +47,10 @@ function waterGeometry(){
       });
       const v = rings.map(r => r.xy.map(p => new THREE.Vector2(p[0], p[1]))), all = rings.flatMap(r => r.xy);
       for (const t of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1))) for (const k of t) top.push(all[k][0], all[k][1], 0);
+      // rivers and lakes with many bends get grass banks and reeds; pools and straight canals keep their stone edge
+      const O = rings[0].xy, area = Math.abs(O.reduce((s, p, i) => { const q = O[(i + 1) % O.length]; return s + p[0]*q[1] - q[0]*p[1]; }, 0))/2;
+      const natural = area > 1500 && O.length > 14 ? 1 : 0;
+      if (natural) waterLife(life, rings.map(r => r.xy), area);
       for (const {ll, xy} of rings) for (let i = 0; i < xy.length; i++){
         const j = (i + 1) % xy.length;
         if (tileCut(ll[i], ll[j])) continue;
@@ -54,13 +58,54 @@ function waterGeometry(){
         if (L < 0.05) continue;
         // the bank, seen from the water side
         wall.push(b[0], b[1], 0, a[0], a[1], 0, a[0], a[1], -D, b[0], b[1], 0, a[0], a[1], -D, b[0], b[1], -D);
-        const nx = -(b[1] - a[1])/L*1.6, ny = (b[0] - a[0])/L*1.6;
+        for (let k = 0; k < 6; k++) kind.push(natural);
+        const wide = natural ? 5.5 : 1.8, nx = -(b[1] - a[1])/L*wide, ny = (b[0] - a[0])/L*wide;
+        if (natural) for (let s = 1.5, n = 0; s < L; s += 1.7, n++){              // reeds in patches at the edge
+          const x = a[0] + (b[0] - a[0])*s/L, y = a[1] + (b[1] - a[1])*s/L; if (hash2(Math.floor(x/16), Math.floor(y/16), 91) > 0.42) continue;
+          const d = 0.3 + hash2(Math.round(x*3), Math.round(y*3), 92)*1.3; life.reeds.push([x + nx/wide*d, y + ny/wide*d, hash2(Math.round(x*3), Math.round(y*3), 93)]); }
         for (const [p, e] of [[a, 1], [b, 1], [[b[0] + nx, b[1] + ny], 0], [a, 1], [[b[0] + nx, b[1] + ny], 0], [[a[0] + nx, a[1] + ny], 0]])
           foam.push(p[0], p[1], e);
       }
     }
   }
-  return {top, wall, foam};
+  return {top, wall, foam, kind};
+}
+const inRings = (x, y, rings) => pointInRing(x, y, rings[0]) && !rings.slice(1).some(r => pointInRing(x, y, r));
+// ducks and swans, and a few rowing boats on the larger waters
+function waterLife(life, rings, area){
+  const R = rings[0], xs = R.map(p => p[0]), ys = R.map(p => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, seed = Math.round(x0 + y0);
+  const free = (x, y, d) => [[0, 0], [d, 0], [-d, 0], [0, d], [0, -d]].every(q => inRings(x + q[0], y + q[1], rings));
+  const want = Math.min(26, Math.round(area/900)); let n = 0, b = 0;
+  for (let i = 0; i < want*7 && n < want; i++){ const x = x0 + hash2(seed, i, 94)*w, y = y0 + hash2(seed, i, 95)*h; if (!free(x, y, 4)) continue; life.birds.push([x, y, hash2(seed, i, 96)]); n++; }
+  for (let i = 0; i < 40 && b < Math.min(3, area/9000); i++){ const x = x0 + hash2(seed, i, 97)*w, y = y0 + hash2(seed, i, 98)*h; if (!free(x, y, 7)) continue; life.boats.push([x, y, hash2(seed, i, 99)]); b++; }
+}
+// drawn by the vehicle layer, because they stand up from the water
+function placeWaterLife(L, o, m0){
+  if (!WATER.G || !WATER.life) return;
+  if (!L.reedM){
+    const mk = (g, n) => { const M = new THREE.InstancedMesh(g, L.lifeMat, n); M.frustumCulled = false; M.matrixAutoUpdate = false; M.count = 0; L.scene.add(M); return M; };
+    L.lifeMat = withFog(new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}), null, "plain");
+    const reeds = []; for (let i = 0; i < 9; i++){ const a = i*2.4, r = 0.10 + 0.045*i, t = 1.5 + (i*37 % 10)/12, g = new THREE.BufferGeometry(), x = Math.cos(a)*r, y = Math.sin(a)*r, c = Math.cos(a + 1)*0.05, s = Math.sin(a + 1)*0.05;
+      g.setAttribute("position", new THREE.Float32BufferAttribute([x - c, y - s, 0, x + c, y + s, 0, x*1.9, y*1.9, t], 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute([0,0,1, 0,0,1, 0,0,1], 3)); reeds.push([g, i % 3 ? [0.50, 0.60, 0.28] : [0.66, 0.62, 0.36]]);
+      if (i % 4 === 0) reeds.push([new THREE.CylinderBufferGeometry(0.035, 0.035, 0.24, 5).rotateX(Math.PI/2).translate(x*1.6, y*1.6, t*0.92), [0.36, 0.23, 0.13]]); }
+    const bird = (body, head, beak, k) => mergeParts([[G3.ball(0.2*k, 0, 0, 0.09*k, 1.55, 0.85, 0.75), body], [G3.ball(0.09*k, -0.3*k, 0, 0.17*k, 1.4, 0.7, 0.6), body], [G3.ball(0.055*k, 0.25*k, 0, 0.26*k, 0.9, 0.9, 2.6), k > 1.5 ? body : head], [G3.ball(0.085*k, 0.29*k, 0, 0.42*k), head], [G3.box(0.12*k, 0.06*k, 0.03*k, 0.41*k, 0, 0.40*k), beak]]);
+    const boat = mergeParts([[loftGeo([[-1.9, 0.45, 0.02, 0.42], [-1.4, 0.62, -0.08, 0.42], [0, 0.70, -0.10, 0.42], [1.4, 0.52, -0.08, 0.46], [2.1, 0.10, 0.05, 0.56]], 1.0), [0.62, 0.36, 0.20]], [G3.box(2.9, 0.98, 0.02, -0.15, 0, 0.435), [0.36, 0.22, 0.13]], [G3.box(0.24, 1.3, 0.05, -0.9, 0, 0.47), [0.86, 0.72, 0.50]], [G3.box(0.24, 1.34, 0.05, 0.3, 0, 0.47), [0.86, 0.72, 0.50]], [G3.box(0.06, 2.9, 0.05, 0.0, 0, 0.55), [0.86, 0.72, 0.50]]]);
+    L.reedM = mk(mergeParts(reeds), 1400); L.duckM = mk(bird([0.50, 0.42, 0.33], [0.10, 0.36, 0.24], [0.95, 0.72, 0.15], 1), 60); L.swanM = mk(bird([0.97, 0.97, 0.95], [0.97, 0.97, 0.95], [0.92, 0.45, 0.12], 2.1), 30); L.boatM = mk(boat, 24);
+    L.lT = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(0, 0, 1)];
+  }
+  const G = WATER.G, k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, z = map.getZoom(), on = z > 15.6 && state.opts.water && state.opts.buildings3d, life = WATER.life, [m, q, v, s, ax] = L.lT, t = (performance.now()/1000) % 36000;
+  for (const M of [L.reedM, L.duckM, L.swanM, L.boatM]){ M.visible = on; M.matrix.makeScale(k, k, k).setPosition(gx, gy, 0); }
+  if (!on) return;
+  // what lies around the viewer; chosen again after moving on
+  let cx = -gx/k, cy = -gy/k; if (POV.on) [cx, cy] = mercLocal(G, POV.lon, POV.lat);
+  const key = life.v + "," + Math.round(cx/90) + "," + Math.round(cy/90), put = (M, i, x, y, zz, a, e) => M.setMatrixAt(i, m.compose(v.set(x, y, zz), q.setFromAxisAngle(ax, a), s.set(e, e, e)));
+  if (L.lifeKey !== key){ L.lifeKey = key; const near = (l, d, n) => l.filter(p => Math.abs(p[0] - cx) < d && Math.abs(p[1] - cy) < d).slice(0, n);
+    const r = near(life.reeds, 330, 1400); r.forEach((p, i) => put(L.reedM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 0.75 + p[2]*0.6)); L.reedM.count = r.length; L.reedM.instanceMatrix.needsUpdate = true;
+    const b = near(life.boats, 700, 24); b.forEach((p, i) => put(L.boatM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 1)); L.boatM.count = b.length; L.boatM.instanceMatrix.needsUpdate = true; L.birds = atm.snow ? [] : near(life.birds, 330, 60); }
+  let nd = 0, ns = 0;
+  for (const p of L.birds){ const w = (0.06 + p[2]*0.05)*(p[2] > 0.5 ? 1 : -1), a = p[2]*6.28 + t*w, r = 1.2 + p[2]*2.2, sw = p[2] > 0.72, M = sw ? L.swanM : L.duckM; if (sw && ns >= 30) continue;
+    put(M, sw ? ns++ : nd++, p[0] + Math.cos(a)*r, p[1] + Math.sin(a)*r, -WATER.depth, a + Math.sign(w)*Math.PI/2, 1); }
+  L.duckM.count = nd; L.swanM.count = ns; L.duckM.instanceMatrix.needsUpdate = L.swanM.instanceMatrix.needsUpdate = true;
 }
 const WATER_NOISE = `
 float wh(vec2 p){ p = fract(p*vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x*7.13); }
@@ -95,8 +140,11 @@ const waterLayer = {
         float F = 0.05 + 0.95*pow(1.0 - max(dot(N, V), 0.0), 4.0);
         vec3 R = reflect(-V, N);
         vec3 sky = mix(uHor, uSky, clamp(R.z*1.3, 0.0, 1.0));
+        // the far bank mirrored in the water: a dark, uneven line of trees just above the horizon
+        float line = 0.10 + 0.16*wn(vec2(atan(R.y, R.x)*9.0, 3.0)) + 0.05*wn(vec2(atan(R.y, R.x)*41.0, 7.0));
+        sky = mix(sky, uDeep*0.45 + uHor*vec3(0.10, 0.15, 0.08), (1.0 - smoothstep(line*0.55, line, R.z))*0.62);
         float broad = wn(p*0.018 + uT*0.01);                       // calm and ruffled areas
-        vec3 c = uDeep*(0.88 + 0.26*broad + 0.30*(h - 0.5)*fade);
+        vec3 c = mix(uDeep, uDeep*vec3(1.10, 1.02, 0.78), wn(p*0.006 + 9.0))*(0.86 + 0.28*broad + 0.30*(h - 0.5)*fade);
         c = mix(c, sky, F*0.85);
         c += uSunC*pow(max(dot(R, uSun), 0.0), 220.0)*0.9*(1.0 - uIce);
         c += uSunC*pow(max(dot(R, uSun), 0.0), 18.0)*0.10;
@@ -107,13 +155,21 @@ const waterLayer = {
     this.foam = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, transparent:true, side:THREE.DoubleSide, uniforms:U, vertexShader:`
         uniform float uZ; varying float vE; varying vec2 vQ;
         void main(){ vE = position.z; vec4 w = modelMatrix*vec4(position.xy, uZ, 1.0); vQ = w.xy; gl_Position = projectionMatrix*w; }`,
-      fragmentShader:`varying float vE; varying vec2 vQ; uniform vec2 uOff; uniform float uT; uniform vec3 uHor;
+      fragmentShader:`varying float vE; varying vec2 vQ; uniform vec2 uOff; uniform float uT; uniform vec3 uHor, uDeep, uBank;
         ${WATER_NOISE}
-        void main(){ float w = 0.5 + 0.5*wn((vQ + uOff)*0.8 + uT*0.3); gl_FragColor = vec4(uHor, smoothstep(0.15, 1.0, vE*w)*0.55); }`}));
-    this.bank = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, side:THREE.FrontSide, uniforms:U, vertexShader:vs, fragmentShader:`
-        varying vec3 vP; uniform vec3 uBank; uniform float uZ;
+        void main(){ vec2 q = vQ + uOff; float w = 0.6 + 0.4*wn(q*0.8 + uT*0.3), lap = smoothstep(0.90, 0.99, vE + 0.10*wn(q*1.7 + uT*0.5) - 0.06);
+          vec3 shallow = mix(uDeep, uBank, 0.42)*(0.94 + 0.12*wn(q*2.0));           // you see the ground near the bank
+          gl_FragColor = vec4(mix(shallow, uHor, lap*0.75), max(smoothstep(0.05, 1.0, vE*w)*0.62, lap*0.7)); }`}));
+    this.bank = new THREE.Mesh(empty(), new THREE.ShaderMaterial({...base, side:THREE.DoubleSide, uniforms:U, vertexShader:"attribute float kind; varying float vK;\n" + vs.replace("{ vP", "{ vK = kind; vP"), fragmentShader:`
+        varying vec3 vP; varying float vK; uniform vec3 uBank, uDeep; uniform vec2 uOff; uniform float uZ, uIce;
+        ${WATER_NOISE}
         void main(){ float k = clamp(1.0 - vP.z/uZ, 0.0, 1.0);
-          gl_FragColor = vec4(uBank*(0.58 + 0.34*k)*(k > 0.86 ? 1.14 : 1.0), 1.0); }`}));
+          vec2 q = vP.xy + uOff; float u = q.x + q.y;
+          float joint = max(step(0.93, fract(vP.z*2.2)), step(0.95, fract(u*0.55 + floor(vP.z*2.2)*0.5)));
+          vec3 stone = uBank*(0.56 + 0.34*k)*(k > 0.86 ? 1.16 : 1.0 - 0.14*joint)*(0.92 + 0.16*wn(vec2(u*1.3, vP.z*3.0)));
+          vec3 grass = mix(uBank*vec3(0.52, 0.46, 0.36), uBank*vec3(0.72, 0.92, 0.50), smoothstep(0.10, 0.50, k + 0.25*wn(vec2(u*0.9, 2.0)) - 0.12))*(0.80 + 0.30*wn(vec2(u*3.0, vP.z*5.0)));
+          vec3 c = mix(stone, grass, vK); c = mix(c, vec3(0.92, 0.95, 0.98), uIce*vK*smoothstep(0.3, 0.7, k)*0.85);
+          gl_FragColor = vec4(c, 1.0); }`}));
     [this.mask, this.surf, this.foam, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
     this.scene.children.forEach(o => { o.material.transparent = true; });       // one queue: drawn strictly in this order
     this.renderer = new THREE.WebGLRenderer({canvas:m.getCanvas(), context:gl, antialias:true});
@@ -136,20 +192,23 @@ const waterLayer = {
         mesh.geometry.dispose(); mesh.geometry = new THREE.BufferGeometry();
         mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
       }
+      this.bank.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.kind, 1));
     } else if (WATER.dirty) setTimeout(() => map.triggerRepaint(), 720);
     if (!this.mask.geometry.attributes.position?.count) return;
     for (const mesh of [this.mask, this.bank, this.foam]) mesh.matrix.makeScale(k, k, k).setPosition(gx, gy, 0);
     this.surf.matrix.makeScale(16000, 16000, 1).setPosition(0, 0, -WATER.depth);
+    if (POV.on){ const p = mercLocal(G, POV.lon, POV.lat); this.pv = [gx + p[0]*k, gy + p[1]*k, POV.z]; }
     // camera position in metres around the map centre
     const tr = map.transform, ppm = 512*2**z/(40075016*Math.cos(c.lat*Math.PI/180));
     const d = (tr.cameraToCenterDistance || 1000)/ppm, p = map.getPitch()*Math.PI/180, b = map.getBearing()*Math.PI/180, U = this.u;
     U.uCam.value.set(-Math.sin(b)*Math.sin(p)*d, -Math.cos(b)*Math.sin(p)*d, Math.cos(p)*d);
+    if (POV.on) U.uCam.value.set(...this.pv);
     U.uOff.value.set(-gx, -gy);
     U.uT.value = (now/1000) % 3600;
     const a = atm.az*Math.PI/180, e = Math.max(atm.alt, 6)*Math.PI/180, day = atm.day, gold = atm.golden, wet = atm.wet || 0;
     U.uSun.value.set(Math.sin(a)*Math.cos(e), Math.cos(a)*Math.cos(e), Math.sin(e));
     const set = (u, day3, gold3, night3) => u.value.setRGB(...mixRGB(mixRGB(mixRGB(day3, gold3, gold), [0.45, 0.50, 0.55], wet*0.6), night3, 1 - day));
-    set(U.uDeep, [0.16, 0.44, 0.56], [0.24, 0.37, 0.47], [0.07, 0.13, 0.24]);
+    set(U.uDeep, [0.16, 0.40, 0.46], [0.24, 0.35, 0.42], [0.07, 0.13, 0.24]);
     set(U.uSky, [0.40, 0.68, 0.90], [0.62, 0.60, 0.70], [0.08, 0.13, 0.27]);
     set(U.uHor, [0.80, 0.90, 0.96], [1.0, 0.78, 0.58], [0.20, 0.26, 0.42]);
     set(U.uBank, [0.74, 0.71, 0.64], [0.80, 0.66, 0.52], [0.34, 0.37, 0.46]);
