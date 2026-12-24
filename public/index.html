@@ -107,9 +107,6 @@
   .ex-ctrl button{width:38px!important;height:38px!important;font-size:19px;line-height:1}
   body.night .ex-ctrl button{background:#1d2633}
   #exMenu{display:none;z-index:5;padding:10px 12px;font-size:13px;width:min(330px,calc(100vw - 76px));max-height:calc(100dvh - 120px);overflow:auto}
-  #exSights{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
-  #exMenu #exSights button{display:flex;align-items:center;gap:7px;text-align:left;padding:7px 8px;font-size:12px;line-height:1.2;font-weight:600;min-width:0;overflow-wrap:anywhere;hyphens:auto}
-  #exSights i{font-style:normal;font-size:19px}
   #exDo{display:none;left:50%;transform:translateX(-50%);z-index:4;padding:9px 12px;width:min(340px,calc(100% - 20px));font-size:13px;box-sizing:border-box}
   #exDo .t{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} #exDo .s{color:#5b6b7f;margin-top:3px;font-size:12.5px}
   #exDo .b{display:flex;gap:6px;margin-top:8px} #exDo button{border:1px solid #d7dee8;background:#fff;color:inherit;border-radius:10px;padding:9px 8px;font:inherit;font-weight:650;cursor:pointer;flex:1;min-width:0}
@@ -125,7 +122,7 @@
   body.pov #hist,body.pov #date,body.pov #slider,body.pov .ticks,body.pov #exBar .hint{display:none}
   @media (max-width:700px){ body.pov #modes{display:none} }
   body.pov #haze,body.pov .landmark{display:none} body.pov .maplibregl-ctrl-bottom-right .compass-ctrl{display:none}
-  body.night #exDo button,body.night #exMenu #exSights button{background:#1d2633;border-color:rgba(255,255,255,.18)} body.night #exDo button.main{background:#1a56db} body.night #exDo button.on{background:#f5b800} body.night #exDo .s,body.night #exDo .dep em{color:#a9b6c6}
+  body.night #exDo button{background:#1d2633;border-color:rgba(255,255,255,.18)} body.night #exDo button.main{background:#1a56db} body.night #exDo button.on{background:#f5b800} body.night #exDo .s,body.night #exDo .dep em{color:#a9b6c6}
   #exMenu b{display:block;margin-bottom:8px;font-size:14px}
   #exMenu .row{display:flex;gap:8px}
   #exMenu button{flex:1;border:1px solid #d7dee8;background:#fff;border-radius:10px;padding:9px 4px;cursor:pointer;font-size:14px;font-weight:650}
@@ -451,13 +448,13 @@
   <p id="cardBody"></p>
   <p id="cardNext"></p>
   <button class="ctl" id="followBtn" style="margin-top:8px">Follow vehicle</button>
+  <button class="ctl" id="rideBtn" style="margin-top:8px">🪟 Ride inside</button>
 </section>
 
 <div class="panel" id="exMenu"><b>Explore the city in 3D</b>
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
   <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.</small>
-  <b style="margin-top:10px">Walk to a sight</b><div id="exSights"></div>
-  <small>At a stop, tap a line to get on and ride along.</small></div>
+  <small>To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.</small></div>
 <div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
   <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
 <div class="panel" id="exDo"></div><div id="exToast" role="status"></div><div id="flash"></div>
@@ -501,7 +498,7 @@ const DE = {
   "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
-  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "Walk to a sight":"Zu Fuß zu Sehenswürdigkeiten", "At a stop, tap a line to get on and ride along.":"An einer Haltestelle eine Linie antippen und mitfahren.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
+  "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
   "Base map":"Grundkarte", "Positions are calculated from the timetable":"Positionen aus dem Fahrplan berechnet",
   "Light":"Licht", "☀️ Day":"☀️ Tag", "🌙 Night":"🌙 Nacht", "🌗 Auto":"🌗 Auto", "Weather":"Wetter",
   "Clear":"Klar", "🌧 Rain":"🌧 Regen", "❄️ Snow":"❄️ Schnee",
@@ -678,7 +675,7 @@ function applyLang(){
   if (lb){ lb.classList.toggle("de", LANG === "de"); lb.title = LANG === "de" ? "Sprache: Deutsch (zu English wechseln)" : "Language: English (switch to Deutsch)"; }
   if (typeof updateSkyUI === "function") updateSkyUI();
   if (typeof updateExHUD === "function" && EX.on) updateExHUD();
-  if (window.explore3dReady){ sightList(); if (EX.on) exPanel(true); }
+  if (window.explore3dReady && EX.on) exPanel(true);
   if ($("followBtn")) $("followBtn").textContent = t(state.follow ? "Stop following" : "Follow vehicle");
   if (state.selected){ const p = positionNow(state.selected); if (p) updateCard(state.selected, p); }
   else if (selectedStop) showStop(selectedStop.key);
@@ -1371,7 +1368,7 @@ const vehicleLayer = {
         this.bodyDims[name] = {hl:Math.max(-b.min.x, b.max.x), hw:Math.max(-b.min.y, b.max.y)};
       }
     }
-    CAR_RECTS.length = 0;                 // solid bodies for the walk/drive mode
+    CAR_RECTS.length = 0; TRAM_AHEAD.length = 0;                 // solid bodies for the walk/drive mode
     const BKIND = {0:"tram", 2:"rail", 3:"road"};
     const placeCar = (model, veh, centre, half, flip) => {
       const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
@@ -1385,14 +1382,15 @@ const vehicleLayer = {
       }
       const pitch = Math.max(-0.12, Math.min(0.12, Math.atan2(flip ? -dz : dz, span)));
       if (flip) brg = (brg + 180) % 360;
-      put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
+      if (!hidden) put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
       const d = this.bodyDims[model];
       if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
     };
+    let hidden = false;
     const badgeItems = [];
     for (const veh of state.vehicles){
-      if (POV.tunnel || EX.ride && veh.trip === EX.ride.trip) continue;              // you sit in this one: explore3d.js draws its inside
+      const mine = EX.ride && veh.trip === EX.ride.trip; if (POV.tunnel) continue;
       // v2-style smoothness: recompute exact position every rendered frame
       const live = positionNow(veh.trip);
       if (live){ veh.seg = live.seg; veh.dist = live.dist;
@@ -1403,6 +1401,8 @@ const vehicleLayer = {
       if (!live || veh.tunnel) continue;          // underground S-Bahn: number pill only
       veh.si = live.si;
       const lay = LAYOUT[veh.type] || LAYOUT[3];
+      hidden = mine;                                                    // you sit in this one: explore3d.js draws its inside
+      if (veh.type !== 3 && !live.atStop && map.getZoom() > 15.4) for (const d of [4, 9, 14, 19]){ const q = pointOnTrip(veh, lay.nose + d); TRAM_AHEAD.push([q.lon, q.lat]); }
       let frontBrg = 0;
       lay.cars.forEach(([model, centre, flip], n) => {
         const b = placeCar(model, veh, centre, lay.half, flip);
@@ -1486,7 +1486,7 @@ try { const v = JSON.parse(localStorage.getItem("exStyle") || "{}");
 function saveExStyle(){ try { localStorage.setItem("exStyle", JSON.stringify({vtype:EX.vtype, colors:EX.colors})); } catch(_){} }
 const exColor = () => EX.mode === "walk" ? EX.colors.walk : (EX.colors[EX.vtype] || VEH[EX.vtype].color);
 const EX_MIN_ZOOM = 15;
-const CAR_RECTS = [];
+const CAR_RECTS = [], TRAM_AHEAD = [];
 const COL = {lon0:0, lat0:0, kx:1, ky:1, polys:[], grid:new Map(), cell:8, at:0, stale:true};
 map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) COL.stale = true; });
 const exK = lat => [111320*Math.cos(lat*Math.PI/180), 110574];      // metres per degree lon / lat
@@ -2518,6 +2518,16 @@ function packTrees(trees){
   }
   return P;
 }
+// no trees on roads and tracks: one at the edge moves beside the road, one in the middle goes
+function offRoad(list){
+  if (typeof segAt !== "function" || !CITYLOOK.s.seg) return list;
+  return list.filter(t => {
+    let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
+    const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
+    x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path")) return false;
+    t.lon = x/TREE_KX; t.lat = y/TREE_KY; const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0); t.mx = mc.x; t.my = mc.y; return true;
+  });
+}
 // called every frame: work out a few squares (time budget), then show the nearest ones
 function maybeRebuildTrees(){
   if (!treesOn()){ if (TREES.list.length){ TREES.list = []; TREES.order = []; TREES.listKey = ""; TREES.dirty = true; } return; }
@@ -2551,14 +2561,16 @@ function maybeRebuildTrees(){
     }
   want.sort((p, q) => p.d - q.d);
   const budget = phone ? 3 : 5;
+  let all = true;
   for (const w of want){
-    if (performance.now() - t0 > budget) break;
+    if (performance.now() - t0 > budget){ all = false; break; }
     const k = w.cx + "," + w.cy, ch = TREES.chunks.get(k);
-    if (ch && ch.ver === TREES.featVer) continue;
-    const bucket = TREES.feat.get(k) || [];
-    if (ch && ch.n === bucket.length){ ch.ver = TREES.featVer; continue; }   // nothing new loaded here
-    TREES.chunks.set(k, {pack:packTrees(chunkTrees(w.cx, w.cy, bucket)), ver:TREES.featVer, n:bucket.length, used:t0});
+    if (ch && ch.ver === TREES.featVer && (w.d >= 1600 || TREES.streets === CITYLOOK.s.reg?.size)) continue;
+    const bucket = TREES.feat.get(k) || [], sv = w.d < 1600 && typeof streetVer === "function" ? streetVer((w.cx + 0.5)*C, (w.cy + 0.5)*C, C/2) : ch?.sv || 0;
+    if (ch && ch.n === bucket.length && ch.sv === sv){ ch.ver = TREES.featVer; continue; }   // nothing new loaded here
+    TREES.chunks.set(k, {pack:packTrees(offRoad(chunkTrees(w.cx, w.cy, bucket))), ver:TREES.featVer, sv, n:bucket.length, used:t0});
   }
+  if (all) TREES.streets = CITYLOOK.s.reg?.size;
   // the whole view shares the tree budget: if it does not fit, thin out (far ones first) until it does
   const cap = phone ? 3600 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
   let f = 1;
@@ -2574,7 +2586,7 @@ function maybeRebuildTrees(){
     let lv = treeLevel(w.d/f), n = ch.pack.at[lv];
     if (count + n.trunk > cap){ lv = 0.04; n = ch.pack.at[lv]; if (count + n.trunk > cap) continue; }
     count += n.trunk; order.push({P:ch.pack, n, shadow:w.d < TREE_SHADOW_D});
-    key += w.cx + "," + w.cy + ":" + ch.pack.trees.length + ":" + lv + ";";
+    key += w.cx + "," + w.cy + ":" + ch.pack.trees.length + ":" + ch.sv + ":" + lv + ";";
   }
   if (key !== TREES.listKey && t0 - TREES.lastUpload > 120){
     TREES.order = order; TREES.listKey = key; TREES.dirty = true; TREES.lastUpload = t0;
@@ -4286,7 +4298,8 @@ function tunnelSpans(seg){
     if (!under && start !== null){ spans.push([start, d - 5]); start = null; }
   }
   if (start !== null) spans.push([start, seg.total]);
-  return (seg.tun = spans);
+  // the map data also calls a 20 m passage under a bridge a tunnel: only long ones count
+  return (seg.tun = spans.filter(([a, b]) => b - a > 80 || a < 10 || b > seg.total - 10));
 }
 const stopIndex = new Map();
 const tripById = new Map();
@@ -4332,7 +4345,7 @@ function showStop(key){
   map.getSource("route-line")?.setData({type:"FeatureCollection",features:[]});
   LINES3D.sel = null;
   $("card").style.display = "block";
-  $("followBtn").style.display = "none";
+  $("followBtn").style.display = $("rideBtn").style.display = "none";
   $("cardTitle").textContent = "🚏 " + e.name;
   setTimeout(() => { positionCard(); repaint(); });
   const lines = [...e.lines.values()]
@@ -4463,7 +4476,7 @@ function renderVehicles(ts, dt){
 
 function select(trip){
   state.selected = trip; state.follow = false; selectedStop = null;
-  $("followBtn").style.display = "";
+  $("followBtn").style.display = $("rideBtn").style.display = "";
   $("followBtn").textContent = t("Follow vehicle");
   const coords = [];
   for (let i=0;i<trip.stops.length-1;i++){
@@ -4610,6 +4623,7 @@ $("followBtn").onclick = () => {
     followFrom = performance.now() + 1250;
   }
 };
+$("rideBtn").onclick = () => { const trip = state.selected, p = trip && positionNow(trip); if (!p) return; map.jumpTo({center:[p.lon, p.lat], zoom:17.6, pitch:60}); startExplore("walk"); board(trip); };
 map.on("click", e => {
   if (window.ADMIN?.capturing) return;                          // the line editor handles taps
   if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap

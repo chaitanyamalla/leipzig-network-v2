@@ -342,6 +342,59 @@ function registry(D, limit){
             D.featDirty = false; D.featAt = performance.now(); }
   };
 }
+// Neighbouring map tiles overlap by a strip, so what crosses a tile edge comes twice (and flickers where both copies
+// have the same wall). Buildings: the tile with the middle keeps a whole one; one that a tile cuts off is cut at the edge.
+function tileBox(k){ const [z, x, y] = k.split("/").map(Number), n = 2**z, la = v => Math.atan(Math.sinh(Math.PI*(1 - 2*v/n)))*180/Math.PI; return {w:x/n*360 - 180, e:(x + 1)/n*360 - 180, n:la(y), s:la(y + 1), bx:360/n*63/4096, by:(la(y) - la(y + 1))*63/4096}; }
+function tileClip(r, B){
+  for (const [ax, v, sg] of [[0, B.w, 1], [0, B.e, -1], [1, B.s, 1], [1, B.n, -1]]){
+    const out = []; for (let i = 0; i + 1 < r.length; i++){ const a = r[i], b = r[i+1], ia = (a[ax] - v)*sg >= 0, ib = (b[ax] - v)*sg >= 0;
+      if (ia) out.push(a); if (ia !== ib){ const t = (v - a[ax])/(b[ax] - a[ax]); out.push(ax ? [a[0] + (b[0] - a[0])*t, v] : [v, a[1] + (b[1] - a[1])*t]); } }
+    if (out.length < 3) return null; out.push(out[0]); r = out;
+  }
+  return r;
+}
+function tilePoly(poly, B){
+  const xs = poly[0].map(q => q[0]), ys = poly[0].map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (x0 >= B.w && x1 <= B.e && y0 >= B.s && y1 <= B.n) return poly;
+  const cutX = (x0 < B.w && (x0 < B.w - B.bx || x1 > B.w + B.bx)) || (x1 > B.e && (x1 > B.e + B.bx || x0 < B.e - B.bx)), cutY = (y0 < B.s && (y0 < B.s - B.by || y1 > B.s + B.by)) || (y1 > B.n && (y1 > B.n + B.by || y0 < B.n - B.by));
+  if (!cutX && !cutY){ const cx = (x0 + x1)/2, cy = (y0 + y1)/2; return cx >= B.w && cx < B.e && cy >= B.s && cy < B.n ? poly : null; }
+  const o = tileClip(poly[0], B); return o && [o, ...poly.slice(1).map(r => tileClip(r, B)).filter(Boolean)];
+}
+function tileLine(ln, B){                             // the parts of a line inside its own tile
+  if (ln.every(q => q[0] >= B.w && q[0] <= B.e && q[1] >= B.s && q[1] <= B.n)) return [ln];
+  const out = []; let cur = null;
+  for (let i = 0; i + 1 < ln.length; i++){
+    const a = ln[i], b = ln[i+1], dx = b[0] - a[0], dy = b[1] - a[1]; let t0 = 0, t1 = 1;
+    for (const [p, q] of [[-dx, a[0] - B.w], [dx, B.e - a[0]], [-dy, a[1] - B.s], [dy, B.n - a[1]]]){ if (p === 0){ if (q < 0) t1 = -1; } else if (p < 0) t0 = Math.max(t0, q/p); else t1 = Math.min(t1, q/p); }
+    if (t0 >= t1){ cur = null; continue; }
+    const P = t => t === 0 ? a : t === 1 ? b : [a[0] + dx*t, a[1] + dy*t];
+    if (!cur || t0 > 0){ cur = [P(t0)]; out.push(cur); } cur.push(P(t1)); if (t1 < 1) cur = null;
+  }
+  return out;
+}
+/* roads and tracks as short pieces in a grid: "what lies at this point?" (metres: lon*C_KX, lat*C_KY) */
+const SEG_CELL = 24;
+function segAdd(S, r){
+  if (!S.seg) S.seg = new Map();
+  for (let i = 0; i + 1 < r.ln.length; i++){
+    const ax = r.ln[i][0]*C_KX, ay = r.ln[i][1]*C_KY, bx = r.ln[i+1][0]*C_KX, by = r.ln[i+1][1]*C_KY, L = Math.hypot(bx - ax, by - ay); if (L < 0.05) continue;
+    const s = {ax, ay, dx:(bx - ax)/L, dy:(by - ay)/L, L, hw:r.w/2, r}, m = r.w/2 + 3;
+    for (let cx = Math.floor((Math.min(ax, bx) - m)/SEG_CELL); cx <= Math.floor((Math.max(ax, bx) + m)/SEG_CELL); cx++) for (let cy = Math.floor((Math.min(ay, by) - m)/SEG_CELL); cy <= Math.floor((Math.max(ay, by) + m)/SEG_CELL); cy++){
+      const k = cx + "," + cy; let l = S.seg.get(k); if (!l) S.seg.set(k, l = []); l.push(s); }
+  }
+}
+// the nearest road/track whose edge is closer than pad (below 3 m); test(r, piece) chooses what counts
+function segAt(x, y, pad, test){
+  let best = null;
+  for (const s of CITYLOOK.s.seg?.get(Math.floor(x/SEG_CELL) + "," + Math.floor(y/SEG_CELL)) || []){
+    const t = Math.max(0, Math.min(s.L, (x - s.ax)*s.dx + (y - s.ay)*s.dy)), d = Math.hypot(s.ax + s.dx*t - x, s.ay + s.dy*t - y) - s.hw;
+    if (d < pad && (!best || d < best.d) && (!test || test(s.r, s))) best = {d, s};
+  }
+  return best;
+}
+const isRoad = r => r.kind === "road", isTrack = r => r.kind === "tram" || r.kind === "rail";
+const streetVer = (x, y, r = 0) => { let v = CITYLOOK.s.ver*1000 || 0; const c = CITYLOOK.s.cver; if (!c) return 0; for (let i = Math.floor((x - r)/C_CHUNK); i <= Math.floor((x + r)/C_CHUNK); i++) for (let j = Math.floor((y - r)/C_CHUNK); j <= Math.floor((y + r)/C_CHUNK); j++) v += c.get(i + "," + j) || 0; return v; };
+const localKX = (G, x, y) => { const mx = G.x + x*G.m, my = G.y - y*G.m; return [(mx*360 - 180)*C_KX, Math.atan(Math.sinh(Math.PI*(1 - 2*my)))*180/Math.PI*C_KY]; };
 function cityResetBuildings(){ CITYLOOK.b.reg = null; CITYLOOK.b.idx = null; CITYLOOK.b.featDirty = true; }
 function cityBuildingFeatures(){
   const B = CITYLOOK.b, R = registry(B, 70000), ctx = cityContext(), lands = typeof underLandmark === "function";
@@ -349,7 +402,10 @@ function cityBuildingFeatures(){
     if (!R.take(f)) continue;
     const pr = f.properties || {};
     if (pr.hide_3d) continue;
-    for (const poly of polysOf(f.geometry)){
+    const tk = tileOf(f), TB = tk && tileBox(tk);
+    for (const poly0 of polysOf(f.geometry)){
+      if (!poly0[0] || poly0[0].length < 4) continue;
+      const poly = TB ? tilePoly(poly0, TB) : poly0; if (!poly) continue;
       const ring = poly[0];
       if (!ring || ring.length < 4) continue;
       const key = ring[0][0].toFixed(6) + "," + ring[0][1].toFixed(6) + "," + ring.length + "," + (pr.render_height ?? "");
@@ -593,7 +649,7 @@ const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
 const nodeKey = p => p[0].toFixed(5) + "," + p[1].toFixed(5);
 function cityStreetFeatures(){
   const S = CITYLOOK.s, before = S.reg, R = registry(S, 90000);
-  if (S.reg !== before){ S.nodes = new Map(); S.tracks = false; }
+  if (S.reg !== before){ S.nodes = new Map(); S.seg = new Map(); S.tracks = false; }
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
     if (!R.take(f)) continue;
     const pr = f.properties || {};
@@ -604,7 +660,8 @@ function cityStreetFeatures(){
     else if (cls === "path" && ["footway", "pedestrian", "cycleway", "path"].includes(pr.subclass)) kind = "path";
     else continue;
     const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
-    for (const ln of lines){
+    const tk = tileOf(f), TB = tk && tileBox(tk);
+    for (const ln of TB ? lines.flatMap(l => tileLine(l, TB)) : lines){
       if (ln.length < 2) continue;
       const key = ln[0][0].toFixed(6) + "," + ln[0][1].toFixed(6) + "," + ln[ln.length-1][0].toFixed(6) + "," + ln.length;
       if (S.reg.has(key)) continue;
@@ -612,7 +669,8 @@ function cityStreetFeatures(){
       const k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
       if (kind === "road" && cls !== "service") ln.forEach((q, i) => {               // how many arms meet here: 3 or more = a junction
         const n = nodeKey(q); S.nodes.set(n, (S.nodes.get(n) || 0) + (i === 0 || i === ln.length - 1 ? 1 : 2)); });
-      R.add(k, key, {ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls], bridge:pr.brunnel === "bridge"});
+      const e = {ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls], bridge:pr.brunnel === "bridge"};
+      R.add(k, key, e); segAdd(S, e);
     }
   }
   // tram and railway tracks, from the page's own track data, in pieces that fit the squares
@@ -626,7 +684,7 @@ function cityStreetFeatures(){
         const ln = [c[i]], i0 = i; let len = 0;
         while (i + 1 < c.length && len < 120){ len += Math.hypot((c[i+1][0] - c[i][0])*C_KX, (c[i+1][1] - c[i][1])*C_KY); ln.push(c[++i]); }
         const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
-        R.add(k, "t" + fi + "," + li + "," + i0, {ln, kind, cls:kind, w:kind === "rail" ? 3.0 : 2.5, u0});
+        const e = {ln, kind, cls:kind, w:kind === "rail" ? 3.0 : 2.5, u0, tid:fi + "," + li}; R.add(k, "t" + fi + "," + li + "," + i0, e); segAdd(S, e);
         u0 += len;
       } });
     });
@@ -737,18 +795,23 @@ function streetHeights(ln, kind){
 }
 const ST_COL = {asphalt:[0.47,0.49,0.52], asphaltMajor:[0.42,0.44,0.48], walk:[0.86,0.84,0.79], path:[0.90,0.84,0.72],
                 tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
-// is a road under the track? if not, the tram runs on its own bed (drawn as grass)
-function ownTrackBed(r){
-  if (r.own !== undefined) return r.own;
-  const m = r.ln[r.ln.length >> 1], mx = m[0]*C_KX, my = m[1]*C_KY, cx = Math.floor(mx/C_CHUNK), cy = Math.floor(my/C_CHUNK);
-  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of CITYLOOK.s.idx.get((cx + i) + "," + (cy + j)) || []){
-    if (q.kind !== "road" && q.kind !== "path") continue;
-    for (let k = 0; k + 1 < q.ln.length; k++){
-      const ax = q.ln[k][0]*C_KX - mx, ay = q.ln[k][1]*C_KY - my, dx = q.ln[k+1][0]*C_KX - mx - ax, dy = q.ln[k+1][1]*C_KY - my - ay, L = dx*dx + dy*dy || 1;
-      const t = clamp(-(ax*dx + ay*dy)/L, 0, 1); if (Math.hypot(ax + dx*t, ay + dy*t) < q.w/2 + 2.4) return (r.own = false);
-    }
-  }
-  return (r.own = true);
+// cut a piece of track into parts with grass and parts with paving: [points, own bed?, metres from the start]
+function trackBeds(pts, len, G){
+  const n = Math.max(1, Math.round(len/3)), own = [], ln = {pts, len};
+  for (let i = 0; i <= n; i++){ const [x, y] = lanePoint(ln, len*i/n, 0), [X, Y] = localKX(G, x, y); own.push(!segAt(X, Y, 1.9, r => r.kind === "road" || r.kind === "path")); }
+  // no short grass islands, and a little distance to the road
+  const g = own.map((v, i) => v && own[Math.max(0, i - 1)] && own[Math.min(n, i + 1)]);
+  for (let i = 0; i <= n; ){ let j = i; while (j <= n && g[j] === g[i]) j++; if (g[i] && (j - i)*len/n < 11 && i > 0 && j <= n) for (let k = i; k < j; k++) g[k] = false; i = j; }
+  const out = []; let from = 0;
+  const part = (a, b) => { const q = [], p0 = lanePoint(ln, a, 0), p1 = lanePoint(ln, b, 0); q.push([p0[0], p0[1], p0[3], 0]); let s = 0; for (let i = 0; i + 1 < pts.length; i++){ s += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]); if (s > a + 0.05 && s < b - 0.05) q.push(pts[i+1]); } q.push([p1[0], p1[1], p1[3], 0]); return q; };
+  for (let i = 1; i <= n; i++) if (i === n || g[i] !== g[from]){ const a = from ? (from - 0.5)*len/n : 0, b = i === n ? len : (i - 0.5)*len/n; out.push([part(a, b), g[from], a]); from = i; }
+  return out;
+}
+// squares with tram tracks are also built again when a road next door arrives (grass or paving?)
+function streetSquareVer(k){
+  const S = CITYLOOK.s; let v = 0; const l = S.idx?.get(k);
+  if (l && l.some(r => r.kind === "tram")){ const [x, y] = k.split(",").map(Number); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (i || j) v += S.cver.get((x + i) + "," + (y + j)) || 0; }
+  return S.ver + ":" + (S.cver?.get(k) || 0) + ":" + v;
 }
 // the contact wire over the track, and a mast every 36 m on the outer side
 function overhead(pts, len, r, wire, masts){
@@ -810,9 +873,10 @@ function buildChunkStreets(list, G){
     j0 = j1 = ex = uStart = 0;
     if (r.kind === "tram" || r.kind === "rail"){
       uStart = (r.u0 || 0) % 1950;                       // the pattern runs on from piece to piece
-      if (r.kind === "tram") ex = ownTrackBed(r) ? 1 : 0;
       overhead(pts, len, r, wire, masts);
-      ribbon(pts, -hw, hw, 0.15, ST_COL[r.kind], r.kind === "rail" ? 7 : 6, hw, 0);
+      if (r.kind === "rail"){ ribbon(pts, -hw, hw, 0.15, ST_COL.rail, 7, hw, 0); continue; }
+      // grass only where the track really has its own bed; paving at every road, crossing and path
+      for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : 0; uStart = ((r.u0 || 0) + u) % 1950; ribbon(part, -hw, hw, 0.15, ST_COL.tram, 6, hw, 0); }
       continue;
     }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); continue; }
@@ -846,7 +910,7 @@ function cityChunks(D, opts){
   if (z < minZ || !vectorSrc || !map.getSource(vectorSrc)){ for (const ch of D.chunks.values()) ch.mesh.visible = false; return; }
   const t0 = performance.now();
   if (!D.idx || (D.featDirty && t0 - D.featAt > 900 && (!map.isZooming() || t0 - D.featAt > 2500))) featFn();
-  const verOf = k => D.ver + ":" + (D.cver?.get(k) || 0), pov = typeof POV !== "undefined" && POV.on ? POV : null;
+  const verOf = opts.verOf || (k => D.ver + ":" + (D.cver?.get(k) || 0)), pov = typeof POV !== "undefined" && POV.on ? POV : null;
   const cv = map.getCanvas(), Wd = cv.clientWidth, Ht = cv.clientHeight;
   const near = pov ? {lng:pov.lon, lat:pov.lat} : map.unproject([Wd/2, Ht*0.85]);
   const cm = maplibregl.MercatorCoordinate.fromLngLat(near, 0);
@@ -967,7 +1031,7 @@ const mastGeometry = () => mergeParts([[new THREE.CylinderBufferGeometry(0.07, 0
 const LANE_SPEED = {motorway:22, trunk:16, primary:13, secondary:12, tertiary:10, minor:7, service:4, busway:8};
 const LANE_DENS = {motorway:1/45, trunk:1/50, primary:1/55, secondary:1/70, tertiary:1/90, minor:1/170, service:1/400, busway:0};
 const LANE_LAMP = {primary:34, secondary:34, tertiary:32, minor:36};
-const PARKED = {tertiary:0.35, minor:0.62};
+const PARKED = {tertiary:0.05, minor:0.13};
 function nearTram(x, y, masts){ for (const m of masts) if (Math.abs(m[0] - x) < 3 && Math.abs(m[1] - y) < 3) return true; return false; }
 function refreshTraffic(G){
   // cars and people for the street squares currently shown (deterministic per street)
@@ -978,9 +1042,9 @@ function refreshTraffic(G){
     const n = Math.floor(ln.len*(LANE_DENS[ln.cls] || 0));
     const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
     for (let i = 0; i < n && cars.length < capC; i++){
-      const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1);
+      const dir = ln.oneway ? 1 : (i % 2 ? -1 : 1), lane = freeLane(ln, dir, G); if (lane === null) continue;       // this lane belongs to the tram
       cars.push({k:hash2(seed, i, 31) < 0.5 ? 0 : hash2(seed, i, 31) < 0.86 ? 1 : 2, ln, s:hash2(seed, i, 3)*ln.len, dir, v:(LANE_SPEED[ln.cls] || 8)*(0.8 + 0.4*hash2(seed, i, 5)),
-                 lane:ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45), col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
+                 lane, col:CAR_COLS[Math.floor(hash2(seed, i, 7)*CAR_COLS.length)]});
     }
     if (ln.walk){
       const np = Math.floor(ln.len/60);
@@ -991,34 +1055,73 @@ function refreshTraffic(G){
     }
   }
   // parked cars along the kerb, street lamps, masts of the overhead wire
-  const parked = [], lamps = [], masts = [], capK = phone ? 260 : 700, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
+  const stops = []; if (typeof STOPS3D !== "undefined" && STOPS3D.list) for (const s of STOPS3D.list){ const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) < 1500) stops.push([x, y]); }
+  // a parked car must not stand on another road, a path, a track, at a corner or near a stop
+  const parkOk = (ln, x, y, a) => { if (stops.some(q => Math.abs(q[0] - x) < 28 && Math.abs(q[1] - y) < 28)) return false;
+    for (const d of [-2.6, 0, 2.6]){ const [X, Y] = localKX(G, x + Math.cos(a)*d, y + Math.sin(a)*d); if (segAt(X, Y, 2.6, (r, s) => isTrack(r) || r.kind === "path" || (r.kind === "road" && Math.abs(s.dx*Math.cos(a) + s.dy*Math.sin(a)) < 0.94)) || segAt(X, Y, -0.9, isRoad)) return false; }
+    return true; };
+  const parked = [], lamps = [], masts = [], capK = phone ? 70 : 170, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
   for (const ch of chunks){
-    for (const m of ch.extra.masts || []) if (masts.length < capM && !masts.some(q => Math.abs(q[0] - m[0]) < 4.4 && Math.abs(q[1] - m[1]) < 4.4)) masts.push(m);
+    for (const m of ch.extra.masts || []) if (masts.length < capM && mastOk(m, G) && !masts.some(q => Math.abs(q[0] - m[0]) < 4.4 && Math.abs(q[1] - m[1]) < 4.4)) masts.push(m);
     for (const ln of ch.extra){
       const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
       const share = ln.bridge ? 0 : PARKED[ln.cls] || 0;
-      if (share && ln.len > 30) for (const side of [-1, 1]) for (let s = 12, i = 0; s < ln.len - 12 && parked.length < capK; s += 5.9, i++){
+      if (share && ln.len > 30) for (const side of [-1, 1]) for (let s = 18, i = 0; s < ln.len - 18 && parked.length < capK; s += 6.4, i++){
         if (hash2(seed + side, i, 41) > share) continue;
-        const [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 0.15)); if (Math.abs(z) > 0.05) continue;
+        const [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 0.15)); if (Math.abs(z) > 0.05 || !parkOk(ln, x, y, a)) continue;
         const r = hash2(seed + side, i, 43);
         parked.push([x, y, a + (side > 0 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(seed + side, i, 47)*CAR_COLS.length)]]);
       }
       const gap = LANE_LAMP[ln.cls];
       if (gap && ln.walk) for (let s = gap*0.5, i = 0; s < ln.len && lamps.length < capL; s += gap, i++){
         const side = i % 2 ? 1 : -1, [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 1.25)); if (Math.abs(z) > 0.05 || nearTram(x, y, masts)) continue;
+        { const [X, Y] = localKX(G, x, y); if (segAt(X, Y, 0.4, r => isRoad(r) || isTrack(r))) continue; }
         lamps.push([x, y, a - side*Math.PI/2, z, 1]);
       }
     }
   }
   // people waiting at the stops
   if (typeof STOPS3D !== "undefined" && STOPS3D.list) STOPS3D.list.forEach((s, i) => {
-    const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (peds.length >= 395 || Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) > 500) return;
+    if (s.hide) return; const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (peds.length >= 395 || Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) > 500) return;
     const n = Math.floor(hash2(i, 3, 61)*(s.kind === "tram" ? 5.4 : 3.2));
     for (let k = 0; k < n; k++){ const u = (hash2(i, k, 67) - 0.5)*(s.kind === "tram" ? 24 : 8), v = -0.7 - hash2(i, k, 71)*0.9, c = Math.cos(s.a), sn = Math.sin(s.a);
       peds.push({fixed:[x + c*u - sn*v, y + sn*u + c*v, s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.kind === "tram" ? 0.24 : 0.15], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0}); }
   });
   T.parked = parked; T.lamps = lamps; T.masts = masts; T.fresh = true;
+  // cars of the same lane, so that they keep their distance
+  const lanes = new Map(); for (const c of cars){ let l = c.ln.q || (c.ln.q = {}); const k = c.dir; if (!lanes.has(l)) lanes.set(l, {}); const m = lanes.get(l); (m[k] || (m[k] = [])).push(c); c.mates = m[k]; }
   T.cars = cars; T.peds = peds; T.G = G;
+}
+const mastOk = (m, G) => { const [X, Y] = localKX(G, m[0], m[1]); return !segAt(X, Y, 0.45, isTrack) && !segAt(X, Y, 0.3, isRoad); };
+// where in the road can cars of this direction drive without being on tram tracks? null: nowhere
+function freeLane(ln, dir, G){
+  let c = ln.free; if (!c || c.n !== CITYLOOK.s.reg.size) c = ln.free = {n:CITYLOOK.s.reg.size}; if (c[dir] !== undefined) return c[dir];
+  const std = ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45);
+  for (const lane of ln.oneway ? [0, 1.6, -1.6, 2.6, -2.6] : [std, ln.hw - 1.2]){
+    if (Math.abs(lane) > ln.hw - 1) continue; let bad = 0, n = 0;
+    for (let s = 3; s < ln.len; s += 7, n++){ const [x, y, a] = lanePoint(ln, s, -dir*lane), [X, Y] = localKX(G, x, y); if (segAt(X, Y, 1.0, (r, q) => isTrack(r) && Math.abs(q.dx*Math.cos(a) + q.dy*Math.sin(a)) > 0.8)) bad++; }
+    if (bad <= Math.min(1, n*0.1)) return (c[dir] = lane);
+  }
+  return (c[dir] = null);
+}
+// trams, trains and buses as boxes in the metres of the traffic; "ahead": the track just in front of a moving tram
+const TBOX = {list:[], ahead:[]};
+function trafficBoxes(G, T){
+  TBOX.list = []; TBOX.ahead = [];
+  const loc = (lon, lat) => { const q = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0); return [(q.x - G.x)/G.m, -(q.y - G.y)/G.m]; };
+  for (const c of CAR_RECTS){ const [x, y] = loc(c.lon, c.lat); if (Math.abs(x - T.cx) > 900 || Math.abs(y - T.cy) > 900) continue; const a = c.brg*Math.PI/180; TBOX.list.push([x, y, Math.sin(a), Math.cos(a), c.hl, c.hw]); }
+  for (const p of TRAM_AHEAD) TBOX.ahead.push(loc(p[0], p[1]));
+}
+function boxHit(x, y, gl, gw){ for (const b of TBOX.list){ const dx = x - b[0], dy = y - b[1]; if (Math.abs(dx) > 30 || Math.abs(dy) > 30) continue; if (Math.abs(dx*b[2] + dy*b[3]) < b[4] + gl && Math.abs(dx*b[3] - dy*b[2]) < b[5] + gw) return b; } return null; }
+function driveCar(c, dt){                                 // returns false while a tram or bus is where the car would be
+  const [x, y, a] = lanePoint(c.ln, c.s, -c.dir*c.lane), ux = Math.cos(a)*c.dir, uy = Math.sin(a)*c.dir;
+  let want = 1;
+  for (const d of [4, 7, 10]){ const X = x + ux*d, Y = y + uy*d; if (boxHit(X, Y, 1.2, 1.1) || TBOX.ahead.some(p => Math.abs(p[0] - X) < 3 && Math.abs(p[1] - Y) < 3)){ want = 0; break; } }
+  if (want && c.mates) for (const m of c.mates) if (m !== c){ const g = (m.s - c.s)*c.dir; if (g > 0 && g < 8.5){ want = Math.min(want, g < 6.5 ? 0 : (m.go ?? 1)*0.9); } }
+  // already on the tracks when a tram comes, or a bus right behind: drive on instead of stopping there
+  if (TBOX.ahead.some(p => Math.abs(p[0] - x) < 3.4 && Math.abs(p[1] - y) < 3.4) || boxHit(x - ux*8, y - uy*8, 1, 0.5)) want = 1.6;
+  c.go = (c.go ?? 1) + (want - (c.go ?? 1))*Math.min(1, dt*(want ? 1.6 : 5)); c.s += c.dir*c.v*c.go*dt;
+  return ![-1.9, 0, 1.9].some(d => boxHit(x + ux*d, y + uy*d, 0.5, 0.75));
 }
 function lanePoint(ln, s, off){
   s = Math.max(0, Math.min(ln.len - 0.01, s));
@@ -1069,7 +1172,7 @@ const cityStreetsLayer = {
     const phone = phoneish();
     if (CITYLOOK.s.reg && !CITYLOOK.s.tracks && typeof TRACKS !== "undefined" && TRACKS) CITYLOOK.s.featDirty = true;
     if (!CITYLOOK.s.brReady && typeof BRIDGES !== "undefined" && BRIDGES.O){ CITYLOOK.s.brReady = true; CITYLOOK.s.ver++; }
-    cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6,
+    cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6, verOf:streetSquareVer,
                         featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.s, o, m0);
@@ -1084,10 +1187,13 @@ const cityStreetsLayer = {
       T.cx = -gx/k; T.cy = -gy/k;
       if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
       const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
+      trafficBoxes(G, T);
       for (const c of T.cars){
-        c.s += c.dir*c.v*dt*moving;
+        const clear = driveCar(c, dt*moving);
         if (c.s > c.ln.len) c.s -= c.ln.len; else if (c.s < 0) c.s += c.ln.len;
-        const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane), M = this.carM[c.k], i = nc[c.k]++;
+        const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane);
+        if (!clear) continue;
+        const M = this.carM[c.k], i = nc[c.k]++;
         put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
       }
       for (const p of T.peds){

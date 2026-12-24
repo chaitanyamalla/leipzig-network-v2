@@ -294,6 +294,7 @@ function stopList(){
     // beside the track or lane: at the mapped platform when it lies there, otherwise right next to the vehicle
     const off = (D.s[2] - D.x)*C_KX*rx + (D.s[3] - D.y)*C_KY*ry, side = tram ? clamp(off, 1.6, 3.2) : clamp(off, 3.2, 7);
     out.push({kind:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", a:D.a,
+              kind0:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", X:D.x*C_KX, Y:D.y*C_KY, rx, ry, side,
               ...mercOrigin(D.x + rx*side/C_KX, D.y + ry*side/C_KY)});
   }
   // one platform per place (several entries can describe the same one)
@@ -302,6 +303,21 @@ function stopList(){
     if (!kept.some(k => Math.abs(k.x - s.x) < 2*18*s.m && Math.hypot(k.x - s.x, k.y - s.y) < (k.kind === "tram" && s.kind === "tram" ? 14 : 18)*s.m
                         && Math.cos(k.a - s.a) > 0.3)) kept.push(s);
   return kept;
+}
+// Move a stop off the road: the platform stays beside the track if there is room; otherwise a shelter or just the
+// sign goes to the pavement. Done once the streets around it are loaded (they are drawn wider than a line).
+const STOP_FORM = {tram:[[-14, -9, -4, 0, 4, 9, 14], [0.25, 1.2, 2.2]], bus:[[-6, -3, 0, 3, 6], [0.3, 1.2, 2.1]], pole:[[0], [0.5]]};
+function settleStop(s){
+  if (!CITYLOOK.s.reg) return; const v = streetVer(s.X, s.Y, 60); if (s.sv === v) return; s.sv = v;
+  const free = (kind, side) => { const [U, V] = STOP_FORM[kind], fx = -s.ry, fy = s.rx; let bad = 0;
+    for (const u of U) for (const w of V){ const x = s.X + s.rx*(side + w) + fx*u, y = s.Y + s.ry*(side + w) + fy*u; if (segAt(x, y, 0.15, isRoad) || segAt(x, y, -0.1, isTrack)) bad++; }
+    return bad <= (kind === "tram" ? 1 : 0); };
+  let got = null;
+  const tries = s.kind0 === "tram" ? [["tram", s.side, s.side + 1.6], ["bus", 1.6, 13], ["pole", 1.6, 15]] : s.kind0 === "bus" ? [["bus", s.side, 11], ["pole", 2, 13]] : [["pole", s.side, 13]];
+  for (const [kind, a, b] of tries){ for (let d = a; d <= b + 0.01 && !got; d += 0.4) if (free(kind, d)) got = [kind, d]; if (got) break; }
+  const was = s.kind + s.x + s.hide; s.hide = !got;
+  if (got){ s.kind = got[0]; Object.assign(s, mercOrigin((s.X + s.rx*got[1])/C_KX, (s.Y + s.ry*got[1])/C_KY)); }
+  if (was !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true;                      // people and parked cars follow
 }
 function placeStops3D(L, o, m0){
   if (!L.stops3d){
@@ -317,8 +333,9 @@ function placeStops3D(L, o, m0){
     const T = L.stopTmp, R = phoneish() ? 900 : 1500;
     for (const s of STOPS3D.list){
       const x = (s.x - o.x)/m0, y = -(s.y - o.y)/m0;
-      if (x*x + y*y > R*R || n[s.kind] >= 160) continue;
-      const k = s.m/m0; T.q.setFromAxisAngle(T.z, s.a); T.v.set(x, y, 0.1); T.s.set(k, k, k);
+      if (x*x + y*y > R*R) continue;
+      settleStop(s); if (s.hide || n[s.kind] >= 160) continue;
+      const k = s.m/m0; T.q.setFromAxisAngle(T.z, s.a); T.v.set((s.x - o.x)/m0, -(s.y - o.y)/m0, 0.1); T.s.set(k, k, k);
       L.stops3d[s.kind].setMatrixAt(n[s.kind]++, T.m.compose(T.v, T.q, T.s));
     }
   }

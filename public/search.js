@@ -18,7 +18,9 @@
 #searchPanel li{display:flex;gap:10px;align-items:center;padding:9px 14px;cursor:pointer}
 #searchPanel li:hover,#searchPanel li.on{background:#eef4ff}
 #searchPanel li .ic{width:22px;text-align:center;flex:none}
-#searchPanel li .tx{min-width:0}
+#searchPanel li .tx{min-width:0;flex:1}
+#searchPanel li .walk{border:0;background:#eef1f5;border-radius:10px;width:40px;height:36px;font-size:17px;cursor:pointer;flex:none}
+body.night #searchPanel li .walk{background:#2a3342}
 #searchPanel li .t1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #searchPanel li .t2{font-size:12.5px;color:#6b7686;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #searchPanel .msg{padding:12px 14px;color:#6b7686;font-size:13.5px}
@@ -44,8 +46,8 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
   const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss")
                      .replace(/str\.?(\s|$)/g, "strasse$1").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   function open(){
-    input.placeholder = T("Stop, street or place in Leipzig", "Haltestelle, Straße oder Ort in Leipzig");
-    panel.style.display = "block"; input.value = ""; render([], ""); setTimeout(() => input.focus(), 30);
+    input.placeholder = T("Address, stop or sight", "Adresse, Haltestelle, Sehenswürdigkeit");
+    panel.style.display = "block"; input.value = ""; render(sightsFor(""), ""); setTimeout(() => input.focus(), 30);
   }
   function close(){ panel.style.display = "none"; input.blur(); }
   btn.onclick = open;
@@ -56,6 +58,13 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
         && !/input|textarea|select/i.test(document.activeElement?.tagName || "")){ e.preventDefault(); open(); }
   });
 
+  // the sights of explore3d.js: a tap moves the map there, the button on the right starts a walk
+  function sightsFor(q){
+    if (typeof SIGHTS === "undefined") return [];
+    const nq = norm(q);
+    return SIGHTS.filter(s => !nq || norm(s.en).includes(nq) || norm(s.de).includes(nq))
+      .map(s => ({kind:"sight", ic:s.icon, t1:T(s.en, s.de), t2:T("Sight", "Sehenswürdigkeit"), lon:s.lon, lat:s.lat, sight:s}));
+  }
   function stopsFor(q){
     if (typeof stopIndex === "undefined" || !stopIndex.size) return [];
     const nq = norm(q), seen = new Map();
@@ -104,14 +113,15 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
       li.innerHTML = `<span class="ic"></span><div class="tx"><div class="t1"></div><div class="t2"></div></div>`;
       li.querySelector(".ic").textContent = it.ic; li.querySelector(".t1").textContent = it.t1; li.querySelector(".t2").textContent = it.t2 || "";
       li.onclick = () => go(it);
+      if (it.sight){ const b = document.createElement("button"); b.className = "walk"; b.textContent = "🚶"; b.title = b.ariaLabel = T("Walk there: ", "Zu Fuß dorthin: ") + it.t1; b.onclick = e => { e.stopPropagation(); close(); goToSight(it.sight); }; li.appendChild(b); }
       list.appendChild(li);
     });
   }
   input.addEventListener("input", () => {
     const q = input.value.trim(), my = ++seq;
     clearTimeout(timer);
-    if (q.length < 2){ render([], ""); return; }
-    const stops = stopsFor(q);
+    if (q.length < 2){ render(sightsFor(""), ""); return; }
+    const stops = sightsFor(q).concat(stopsFor(q));
     render(stops, T("Searching…", "Suche…"));
     timer = setTimeout(async () => {
       const places = await placesFor(q, my);
@@ -137,6 +147,7 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
     close();
     if (typeof state !== "undefined"){ state.follow = false; }
     if (marker){ marker.remove(); marker = null; }
+    if (it.kind === "sight"){ map.flyTo({center:[it.lon, it.lat], zoom:17, pitch:60, bearing:it.sight.look, speed:1.4}); return; }
     if (it.kind === "stop"){
       map.flyTo({center:[it.lon, it.lat], zoom:Math.max(map.getZoom(), 16.5), speed:1.4});
       if (typeof showStop === "function") setTimeout(() => showStop(it.key), 300);

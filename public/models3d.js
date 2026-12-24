@@ -281,6 +281,9 @@ function interiorGeometry(key){
   for (let i = 0; i < p.count; i++){                         // baked light: from the ceiling strips and the windows
     const k = 0.70 + 0.16*n.getZ(i) + 0.12*Math.abs(n.getX(i)) + 0.10*clamp((p.getZ(i) - F)/(T - F), 0, 1);
     c.setXYZ(i, c.getX(i)*k, c.getY(i)*k, c.getZ(i)*k);
+    // what you see of the vehicle from outside (looking back along it in a curve): its real colours
+    const y = p.getY(i), z = p.getZ(i), out = Math.abs(y) > h + 0.015 && n.getY(i)*y > 0, top = z > T + 0.05 && n.getZ(i) > 0.5;
+    if (out || top){ const o = top ? (sb ? C.sbTop : C.roof) : z > V.wz[0] - 0.03 && z < V.wz[1] + 0.03 && k && c.getX(i) < 0.3 ? C.mask : sb ? (z < 1.3 ? C.green : C.white) : C.yellow; c.setXYZ(i, ...o); }
   }
   g.userData = {seats, x0, x1};
   return g;

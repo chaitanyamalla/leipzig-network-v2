@@ -50,9 +50,10 @@ filled in from the land cover.
 Outlines, heights and roof shapes come from the Overture Maps buildings and building parts (ODbL), fetched by
 `scripts/build_landmarks.py`; towers, domes, porticos and statues are modelled in code and simplified.
 
-**Explore (walk, drive, ride; `explore3d.js`):** tap the 🚶 button on the right. The menu also lists sights to
-walk to; each has benches to sit on. At a stop, tap a line, wait (or skip the wait) and ride inside the tram, bus or
-S-Bahn with a window seat, front view or standing place; get off at the next stop. 📷 takes a picture as a
+**Explore (walk, drive, ride; `explore3d.js`):** tap the 🚶 button on the right. Sights are in the search
+(🔍, together with addresses and stops); the 🚶 beside a sight walks there, and each has benches to sit on. To ride inside
+a tram, bus or S-Bahn, tap it on the map and choose "Ride inside", or walk to any stop and tap a line; choose a window seat,
+front view or standing place and get off at the next stop. 📷 takes a picture as a
 postcard, which can be shared, copied or saved; it stays on the device until then. Walk as a person or drive a car; arrow keys / W A S D (Shift to run, Esc to stop), or the
 arrow pad on phones. Buildings (from the base map's vector tiles) and the trams, buses and
 S-Bahn trains are solid; a moving tram pushes you aside. Raster base maps have no building

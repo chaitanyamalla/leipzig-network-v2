@@ -313,8 +313,6 @@ function exToast(t){ const b = $("exToast"); b.textContent = t; b.classList.add(
 $("exSit").onclick = () => { EX.selfie = false; if (EX.sit) standUp(); else sitDown(); };
 $("exSelfie").onclick = selfie;
 $("exPhoto").onclick = () => takePhoto();
-function sightList(){ const g = $("exSights"); g.innerHTML = ""; for (const s of SIGHTS){ const b = document.createElement("button"); b.innerHTML = `<i>${s.icon}</i>${L2(s.en, s.de)}`; b.onclick = () => goToSight(s); g.appendChild(b); } }
-sightList();
 function exExtraHUD(){
   const walk = EX.mode === "walk", ride = !!EX.ride;
   $("exSit").style.display = walk && !ride ? "" : "none"; $("exSit").innerHTML = `<span class="ic">${EX.sit ? "🧍" : "🪑"}</span><span class="txt"> ${EX.sit ? L2("Stand up", "Aufstehen") : L2("Sit", "Sitzen")}</span>`;
