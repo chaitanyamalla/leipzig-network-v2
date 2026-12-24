@@ -64,15 +64,18 @@ const camZ = () => EX.on ? CAMX.vz : map.getZoom();
 function exCamera(dt, view){
   if (FZ.target !== null){ FZ.target = clamp(FZ.target, ...camRange()); CAMX.vz += (FZ.target - CAMX.vz)*Math.min(1, dt*10); if (Math.abs(FZ.target - CAMX.vz) < 0.004){ CAMX.vz = FZ.target; FZ.target = null; } }
   const sit = !!EX.sit, dist = exBaseDist()*2**(20 - CAMX.vz), b = view*Math.PI/180, k = exK(EX.lat), head = sit ? 1.05 : EX.mode === "walk" ? 1.55 : 1.2;
-  const elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch, 2, 74)*Math.PI/180, zb = Math.max(0, bridgeZ(EX.lon, EX.lat, EX.heading, "road")) + wetZ();
+  const elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch, 2, 74)*Math.PI/180, zb = exZ() + wetZ();
   // keep the camera out of the walls behind us
   let back = dist*Math.cos(elev);
   if (back < 40) for (let d = 0.8; d < back; d += 0.5){
     const x = (EX.lon - COL.lon0)*COL.kx - Math.sin(b)*d, y = (EX.lat - COL.lat0)*COL.ky - Math.cos(b)*d;
+    if (zb < -1 && zb + head + d*Math.tan(elev) < 0.5 && !inOpening(EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1])){ back = Math.max(3, d - 0.6); break; }      // the wall of an underpass
     if (hitBuilding(x, y, 0.25)){ back = Math.max(EX.mode === "walk" ? 2 : 5, d - 0.4); break; }
   }
   CAMX.back = CAMX.back === undefined || back < CAMX.back ? back : CAMX.back + (back - CAMX.back)*Math.min(1, dt*3);
-  const z = Math.max(0.9, head + CAMX.back*Math.tan(elev));
+  let z = Math.max(0.9, head + CAMX.back*Math.tan(elev));
+  if (zb < -2.5 && [0, 0.5, 1].some(f => onSlab(EX.lon - Math.sin(b)*CAMX.back*f/k[0], EX.lat - Math.cos(b)*CAMX.back*f/k[1]))) CAMX.roof = Math.min(1, (CAMX.roof || 0) + dt*3); else CAMX.roof = Math.max(0, (CAMX.roof || 0) - dt*1.5);
+  if (CAMX.roof) z += (Math.min(z, -1.5 - zb) - z)*CAMX.roof;                      // duck under the bridge
   POV.near = 0.35;
   povCamera(EX.lon - Math.sin(b)*CAMX.back/k[0], EX.lat - Math.cos(b)*CAMX.back/k[1], zb + z, view, 90 - elev*180/Math.PI + 6, EX.mode === "walk" ? 55 : 50, EX.look.pitch - 9);
 }
@@ -355,7 +358,7 @@ const WET = {v:0, on:false, at:0, rings:[], drops:[], next:0};
 const wetZ = () => -WATER.depth*WET.v;                       // how far below the street the walker or car is
 function wetStep(dt){
   const now = performance.now();
-  if (now - WET.at > 90){ WET.at = now; const x = EX.lon*C_KX, y = EX.lat*C_KY, dry = !state.opts.water || atm.snow || bridgeZ(EX.lon, EX.lat, EX.heading, "road") > 0 || segAt(x, y, 0.6, r => r.kind !== "tram");       // on a bridge
+  if (now - WET.at > 90){ WET.at = now; const x = EX.lon*C_KX, y = EX.lat*C_KY, dry = !state.opts.water || atm.snow || exZ() > 0.05 || segAt(x, y, 0.6, r => r.kind !== "tram");       // on a bridge
     const wet = !dry && waterAt(EX.lon, EX.lat);
     if (wet && !WET.on){ splash(EX.mode === "walk" ? 26 : 60, EX.mode === "walk" ? 2.2 : 4); EX.speed *= 0.35; exToast(EX.mode === "walk" ? L2("🏊 Splash! You are swimming", "🏊 Platsch! Du schwimmst") : L2("🛟 Splash! The car floats", "🛟 Platsch! Das Auto schwimmt")); }
     else if (!wet && WET.on) splash(10, 1.4);

@@ -44,7 +44,7 @@ fronts are generated (the map data has only outlines and heights); landmarks hav
 
 **Bridges, cuttings and the City Tunnel:** `scripts/refine_bridges.py` runs after `build_bridges.py` and must be given
 that script's own output, not an already refined file. It gives every tram and S-Bahn track one smooth height, merges
-neighbouring trenches into one cutting and street bridges over it into one slab. Vehicles, the ride view and the drawn
+neighbouring trenches into one cutting and street bridges over it into one slab; road underpasses get the same treatment. Vehicles, the ride view and the drawn
 tracks share these heights (`bridgeZ`, `tripZ`). The tunnel tube, its stations and the S-Bahn platforms are modelled
 along the real tracks and simplified.
 

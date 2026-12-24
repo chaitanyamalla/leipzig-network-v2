@@ -24,10 +24,15 @@ xy = lambda p: ((p[0] - LON0)*KX, (p[1] - LAT0)*KY)
 ll = lambda x, y: [round(LON0 + x/KX, 7), round(LAT0 + y/KY, 7)]
 src, tracksf, out = sys.argv[1:4]
 B = json.load(open(src)); items = B["items"]; T = json.load(open(tracksf))
-CFG = {"rail": dict(low=-6.8, g=0.036, half=2.7, step=5.0), "tram": dict(low=-5.8, g=0.07, half=1.9, step=4.0)}
+CFG = {"rail": dict(low=-6.8, g=0.036, half=2.7, step=5.0), "tram": dict(low=-5.8, g=0.07, half=1.9, step=4.0),
+       "road": dict(low=-5.8, g=0.07, half=6.0, step=4.0)}
 MOUTH = -6.4
 polys = lambda g: [] if g.is_empty else [g] if g.geom_type == "Polygon" else [q for q in getattr(g, "geoms", []) if q.geom_type == "Polygon"]
 for it in items: it["xy"] = [xy(p) for p in it["p"]]
+for it in items:                                                 # street-level bridges lie flush with the street, without a step
+    m = max(p[2] for p in it["p"])
+    if it["b"] in (0, 1) and 0 < m <= 0.5:
+        for p in it["p"]: p[2] = round(p[2]*0.06/m, 3)
 
 
 def segs(sel):
@@ -41,8 +46,8 @@ def segs(sel):
 
 
 class Node:
-    __slots__ = ("x", "y", "z", "fix", "nb", "line", "dx", "dy", "own", "mouth")
-    def __init__(s, x, y, line): s.x, s.y, s.line, s.z, s.fix, s.nb, s.dx, s.dy, s.own, s.mouth = x, y, line, 0.0, False, [], 0, 0, None, False
+    __slots__ = ("x", "y", "z", "fix", "nb", "line", "dx", "dy", "own", "mouth", "h")
+    def __init__(s, x, y, line): s.x, s.y, s.line, s.z, s.fix, s.nb, s.dx, s.dy, s.own, s.mouth, s.h = x, y, line, 0.0, False, [], 0, 0, None, False, 0
 
 
 def tris(poly):
@@ -71,6 +76,16 @@ def resample(pts, step):
 
 
 new, opens, dropped = [], [], set()
+# a footbridge a few metres high right over a street junction: really the pavement of that junction
+under = [LineString(it["xy"]) for it in items if it["k"] == "road" and it["b"] == 2]
+level = [LineString(it["xy"]) for it in items if it["k"] == "road" and it["b"] == 1 and max(p[2] for p in it["p"]) < 1.2]
+for it in items:
+    if it["k"] != "path" or it["b"] != 1 or not 1.2 < max(p[2] for p in it["p"]) < 3.2: continue
+    L = LineString(it["xy"])
+    if not any(L.distance(u) < 1 for u in under) or not any(L.distance(u) < 12 for u in level): continue
+    for k, r in enumerate(items):
+        if r["k"] == "path" and r["b"] == 0 and min(math.dist(a, b) for a in (r["xy"][0], r["xy"][-1]) for b in (it["xy"][0], it["xy"][-1])) < 1.5: dropped.add(k)
+    for p in it["p"]: p[2] = 0.06
 for kind, C in CFG.items():
     lines, mouths = [], []
     for f in T["features"]:
@@ -83,10 +98,16 @@ for kind, C in CFG.items():
                 if LineString(pts).length > 80: mouths += [pts[0], pts[-1]]          # short ones are passages under bridges
                 else: lines.append((pts, None))
             else: lines.append((pts, None))
-    known = STRtree([LineString(p) for p, _ in lines])
+    known = STRtree([LineString(p) for p, _ in lines]) if kind != "road" else None
+    for k, it in enumerate(items):                               # road underpasses: the build step gives one trench per bridge above
+        if kind == "road" and it["k"] == "road" and it["b"] == 2:
+            dropped.add(k); L = LineString(it["xy"]); twin = next((q for q in lines if LineString(q[0]).buffer(1).intersection(L).length > 0.6*L.length), None)
+            if twin is None:
+                if L.length > 5: lines.append((it["xy"], it))
+            elif L.length > LineString(twin[0]).length + 5: lines[lines.index(twin)] = (it["xy"], it)
     # tracks the page does not draw itself (sidings, freight lines): keep them as they are, with rails
     for k, it in enumerate(items):
-        if it["k"] == kind and it["b"] == 2 and len(it["xy"]) > 1:
+        if kind != "road" and it["k"] == kind and it["b"] == 2 and len(it["xy"]) > 1:
             L = LineString(it["xy"]); near = known.query(L, predicate="dwithin", distance=1.6)
             cover = unary_union([known.geometries[i] for i in near]).buffer(1.7) if len(near) else None
             if L.length > 5 and (cover is None or L.intersection(cover).length < 0.6*L.length): lines.append((it["xy"], it))
@@ -96,7 +117,7 @@ for kind, C in CFG.items():
         ch = [Node(x, y, li) for x, y in resample(pts, C["step"])]
         for i, n in enumerate(ch):
             a, b = ch[max(0, i - 1)], ch[min(len(ch) - 1, i + 1)]; d = math.hypot(b.x - a.x, b.y - a.y) or 1
-            n.dx, n.dy, n.own = (b.x - a.x)/d, (b.y - a.y)/d, own
+            n.dx, n.dy, n.own = (b.x - a.x)/d, (b.y - a.y)/d, own; n.h = own["w"]/2 + 0.2 if kind == "road" else C["half"]
             if i: e = math.hypot(n.x - ch[i-1].x, n.y - ch[i-1].y); n.nb.append((ch[i-1], e)); ch[i-1].nb.append((n, e))
         nodes += ch; chains.append(ch)
     tree = STRtree([Point(n.x, n.y) for n in nodes])
@@ -105,7 +126,7 @@ for kind, C in CFG.items():
             best = min(((math.hypot(nodes[j].x - e.x, nodes[j].y - e.y), j) for j in tree.query(Point(e.x, e.y).buffer(7)) if nodes[j].line != e.line), default=None)
             if best and best[0] < (6.2 if kind == "rail" and len(e.nb) == 1 else 3.2): m = nodes[best[1]]; e.nb.append((m, max(best[0], 0.5))); m.nb.append((e, max(best[0], 0.5)))
     # heights that are given: own bridges and embankments
-    st, SL, SM = segs(lambda it: it["k"] == kind and it["b"] in (0, 1))
+    st, SL, SM = segs(lambda it: it["k"] == kind and it["b"] in (0, 1) and (kind != "road" or max(p[2] for p in it["p"]) > 1.2))
     tt, TL, TM = segs(lambda it: it["k"] == kind and it["b"] == 2)
     dt, DL, DM = segs(lambda it: it["b"] == 1 and max(p[2] for p in it["p"]) < 1.2)
     free = []
@@ -127,6 +148,13 @@ for kind, C in CFG.items():
                 if kind == "rail" and it["k"] == "rail" and not len(tt.query(P, predicate="dwithin", distance=60)): continue
                 if kind == "tram" and not len(tt.query(P, predicate="dwithin", distance=60)): continue
                 n.z, n.fix = C["low"], True; break
+    if kind == "road":
+        for ch in chains:                                        # nothing crosses at street level: keep the heights as built
+            it = ch[0].own; ch[0].z = ch[-1].z = 0; ch[0].fix = ch[-1].fix = True
+            if not any(n.fix for n in ch[1:-1]):
+                L = LineString(it["xy"]); cum = [L.project(Point(p)) for p in it["xy"]]
+                for n in ch[1:-1]:
+                    s = L.project(Point(n.x, n.y)); i = max(0, min(len(cum) - 2, sum(c <= s for c in cum) - 1)); n.z = it["p"][i][2] + (it["p"][i+1][2] - it["p"][i][2])*min(1, max(0, (s - cum[i])/((cum[i+1] - cum[i]) or 1))); n.fix = True
     for m in mouths:
         for j in tree.query(Point(m).buffer(3)):
             if not nodes[j].fix: nodes[j].z, nodes[j].fix, nodes[j].mouth = MOUTH, True, True
@@ -164,7 +192,7 @@ for kind, C in CFG.items():
     # the opening: the space of all low tracks, gaps between neighbours closed, tracks at ground level left out
     h = C["half"]; low, high = [], []
     for ch in chains:
-        run = []; hr = []
+        h = ch[0].h
         for a, b in zip(ch, ch[1:]):
             s = LineString([(a.x, a.y), (b.x, b.y)])
             (low if min(a.z, b.z) < -0.25 else high).append(s.buffer(h, cap_style="flat") if min(a.z, b.z) < -0.25 else s.buffer(h*0.72, cap_style="flat"))
@@ -181,7 +209,7 @@ for kind, C in CFG.items():
     def depth(x, y):
         j = sgt.nearest(Point(x, y)); _, a, b = segM[j]; L = segL[j]; u = L.project(Point(x, y))/max(L.length, 0.01); return a.z + (b.z - a.z)*u
     for ci, ch in enumerate(chains):
-        i = 0
+        i = 0; h = ch[0].h
         while i < len(ch):                                       # floors
             if ch[i].z > -0.05: i += 1; continue
             j = i
@@ -195,9 +223,9 @@ for kind, C in CFG.items():
                     for q in sgt.query(ray, predicate="intersects"):
                         if segM[q][0] != ci:
                             p = ray.intersection(segL[q])
-                            if not p.is_empty: w = min(w, max(0.8, Point(n.x, n.y).distance(p)/2 + 0.25))
+                            if not p.is_empty: w = min(w, max(0.8, Point(n.x, n.y).distance(p)/2 + (1.6 if kind != "tram" else 0.6)))
                     arr.append(ll(n.x + nx*(w + 0.12), n.y + ny*(w + 0.12)))
-            if len(part) > 1: new.append({"k": kind, "b": 5, "w": 2*h, "p": [ll(n.x, n.y) + [round(n.z, 2)] for n in part], "l": l, "r": r, **({"rail": 1} if ch[0].own else {})})
+            if len(part) > 1: new.append({"k": kind, "b": 5, "w": 2*h, "p": [ll(n.x, n.y) + [round(n.z, 2)] for n in part], "l": l, "r": r, **({"rail": 1} if ch[0].own and kind != "road" else {})})
             i = j + 1
         for n in ch:
             if n.mouth: new.append({"k": kind, "b": 10, "w": 2*h, "p": [ll(n.x, n.y) + [round(n.z, 2)]], "a": round(math.atan2(n.dy, n.dx), 3)})
@@ -219,9 +247,9 @@ for kind, C in CFG.items():
             if len(q) > 1: new.append({"k": kind, "b": 0, "w": 4.4 if kind == "rail" else 3.0, "p": [ll(n.x, n.y) + [round(max(0, n.z), 2)] for n in q]})
             i = j + 1
     # slabs: all street-level decks across the opening as one surface
-    deck = [k for k, it in enumerate(items) if it["b"] == 1 and it["k"] != "water" and max(p[2] for p in it["p"]) < 1.2 and it["k"] != kind and LineString(it["xy"]).buffer(it["w"]/2, cap_style="flat").intersection(O).area > 4]
+    deck = [k for k, it in enumerate(items) if it["b"] == 1 and it["k"] != "water" and max(p[2] for p in it["p"]) < 1.2 and (kind == "road" or it["k"] != kind) and not it.get("h") and LineString(it["xy"]).buffer(it["w"]/2, cap_style="flat").intersection(O).area > 4]
     grown = set(deck); shapes = {k: LineString(items[k]["xy"]).buffer(items[k]["w"]/2 + 0.2, cap_style="square") for k in deck}
-    allLow = {k: LineString(it["xy"]).buffer(it["w"]/2 + 0.2, cap_style="square") for k, it in enumerate(items) if it["b"] == 1 and it["k"] not in ("water", kind) and max(p[2] for p in it["p"]) < 1.2}
+    allLow = {k: LineString(it["xy"]).buffer(it["w"]/2 + 0.2, cap_style="square") for k, it in enumerate(items) if it["b"] == 1 and it["k"] not in ("water", kind if kind != "road" else "") and not it.get("h") and max(p[2] for p in it["p"]) < 1.2}
     for _ in range(3):
         U2 = unary_union(list(shapes.values()))
         for k, s in allLow.items():
@@ -234,7 +262,7 @@ for kind, C in CFG.items():
             c = list(LineString(ring.coords).segmentize(3).coords)
             e.append([ll(*p) for p in c])
             f.append([1 if O.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) else 0 for a, b in zip(c, c[1:])]); boundary += sum(f[-1])
-        new.append({"k": "road", "b": 7, "w": 1, "p": [ll(*q.representative_point().coords[0]) + [0.33]], **tris(q), "e": e, "f": f})
+        new.append({"k": "road", "b": 7, "w": 1, "p": [ll(*q.representative_point().coords[0]) + [0.04]], **tris(q), "e": e, "f": f})
     for k in grown: items[k]["h"] = 1
     shapely.prepare(S)
     for q in polys(O):                                           # walls and the hole in the ground
@@ -243,6 +271,7 @@ for kind, C in CFG.items():
             under = [1 if S.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) else 0 for a, b in zip(c, c[1:])]
             new.append({"k": kind, "b": 6, "w": 1, "p": [ll(*p) + [z] for p, z in zip(c, d)], "u": under})
         new.append({"k": kind, "b": 9, "w": 1, "p": [ll(*q.representative_point().coords[0]) + [0]], **tris(q)})
+    if kind == "road": print("road ends deeper than 0.3 m:", sum(1 for ch in chains for n in (ch[0], ch[-1]) if n.z < -0.3), "lines", len(chains))
     print(kind, "openings", len(polys(O)), round(O.area), "m2; slabs", len(polys(S)), "decks merged", len(grown), "railing pieces", boundary)
 
 res = [{k: v for k, v in it.items() if k != "xy"} for i, it in enumerate(items) if i not in dropped] + new
