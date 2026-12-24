@@ -453,9 +453,9 @@
 
 <div class="panel" id="exMenu"><b>Explore the city in 3D</b>
   <div class="row"><button data-ex="walk">🚶 Walk</button><button data-ex="car">🚗 Drive</button></div>
-  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.</small>
+  <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel to move, drag the picture to turn.</small>
   <small>To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.</small></div>
-<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to look · Esc</span>
+<div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to turn · Esc</span>
   <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
 <div class="panel" id="exDo"></div><div id="exToast" role="status"></div><div id="flash"></div>
 <div id="photoDlg"><div class="ph"><img id="phImg" alt="Photo"><div class="row"><button id="phShare" class="main"></button><button id="phSave"></button><button id="phCopy"></button><button id="phClose"></button></div><small id="phNote"></small></div></div>
@@ -519,9 +519,9 @@ const DE = {
   "Time of day":"Tageszeit", "Camera view":"Kameraansicht", "Day / night and weather":"Tag / Nacht und Wetter",
   "Close":"Schließen", "Point north":"Nach Norden ausrichten",
   "Explore the city in 3D":"Die Stadt in 3D erkunden", "🚶 Walk":"🚶 Gehen", "🚗 Drive":"🚗 Fahren",
-  "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel.":
-    "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: das Rad schieben.",
-  "Arrows / WASD · drag to look · Esc":"Pfeile / WASD · ziehen zum Umsehen · Esc",
+  "Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel to move, drag the picture to turn.":
+    "Pfeiltasten oder W A S D zum Bewegen, Umschalt zum Rennen, Esc zum Beenden. Am Handy: mit dem Rad bewegen, zum Drehen über das Bild ziehen.",
+  "Arrows / WASD · drag to turn · Esc":"Pfeile / WASD · ziehen zum Drehen · Esc",
   "🏃 Run":"🏃 Rennen", "✕ Exit":"✕ Beenden", "Run":"Rennen", "Exit":"Beenden", "Forward":"Vorwärts", "Left":"Links", "Back":"Zurück", "Right":"Rechts",
   "Walk or drive through the city (3D)":"Zu Fuß oder mit dem Fahrzeug durch die Stadt (3D)", "Walk or drive":"Gehen oder fahren",
   "Tram":"Straßenbahn", "in City Tunnel":"im City-Tunnel", "inside City Tunnel":"im City-Tunnel",
@@ -1578,27 +1578,32 @@ function exStep(dt){
   if (far || (COL.stale && performance.now() - COL.at > 900)) buildColliders();
   // keys (on/off) plus the thumb wheel (how far it is pushed: -1 .. 1)
   const k = EX.keys, walk = EX.mode === "walk", st = EX.stick;
-  const fwd = clamp(k.up - k.down + st.y, -1, 1), turn = clamp(k.right - k.left + st.x, -1, 1);
-  const h0 = EX.heading;
+  // The wheel (or keys) moves: ahead, back, left, right as seen on the screen. Only a drag turns the view.
+  const fwd = clamp(k.up - k.down + st.y, -1, 1), side = clamp(k.right - k.left + st.x, -1, 1), push = Math.min(1, Math.hypot(fwd, side));
+  const h0 = EX.heading, viewBrg = EX.camBrg + EX.look.brg, angTo = b => ((b - EX.heading + 900) % 360 + 360) % 360 - 180;
+  const goal = push ? viewBrg + Math.atan2(side, fwd)*180/Math.PI : 0;
   if (walk){
-    const run = EX.run || st.y > 0.9;                      // the wheel pushed to the edge: jog
-    const target = fwd > 0 ? (run ? 4.3 : 1.7)*Math.min(1, fwd/0.6) : fwd < 0 ? -1.1*Math.min(1, -fwd/0.6) : 0;
+    const run = EX.run || Math.hypot(st.x, st.y) > 0.9;   // the wheel pushed to the edge: jog
+    const target = push ? (run ? 4.3 : 1.7)*Math.min(1, push/0.6) : 0;
     EX.speed += clamp(target - EX.speed, -9*dt, 9*dt);
-    EX.heading += turn*150*dt;
+    if (push){ EX.moveBrg = goal; EX.heading += angTo(goal)*Math.min(1, dt*12); }      // the person turns to where they walk
   } else {
-    const v = VEH[EX.vtype], vmax = v.kmh/3.6, a = Math.abs(fwd);
-    if (fwd > 0) EX.speed += (EX.speed < 0 ? 2.2*v.acc : v.acc)*a*dt;
-    else if (fwd < 0) EX.speed -= (EX.speed > 0 ? 2.2*v.acc : 0.7*v.acc)*a*dt;
-    else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
-    // a half-pushed wheel holds about half speed (keys: full)
-    if (st.y > 0 && !k.up) EX.speed = Math.min(EX.speed, vmax*Math.max(0.15, st.y));
-    EX.speed = clamp(EX.speed, -Math.min(5, vmax*0.3), vmax);
-    EX.heading += turn*Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed))*Math.sign(EX.speed)*dt;
+    // a car cannot go sideways: it steers until it drives that way; straight back is reverse gear
+    const v = VEH[EX.vtype], vmax = v.kmh/3.6;
+    if (push){
+      const back = fwd < 0 && Math.abs(side) < -fwd*0.9 && Math.abs(angTo(goal)) > (EX.rev ? 80 : 110); EX.rev = back;
+      const top = back ? -Math.min(5, vmax*0.3)*push : vmax*Math.max(0.15, push), dir = back ? -1 : 1;
+      const d = angTo(goal + (back ? 180 : 0)), lim = Math.abs(d) > 35 && !back ? Math.min(top, 6) : top;             // slower in a tight bend
+      if (EX.speed*dir < 0 || Math.abs(EX.speed) > Math.abs(lim)) EX.speed += clamp(lim - EX.speed, -2.2*v.acc*dt, 2.2*v.acc*dt);
+      else EX.speed += clamp(lim - EX.speed, -(back ? 0.7 : 1)*v.acc*push*dt, v.acc*push*dt);
+      const rate = Math.min(v.turn, v.turn*0.4*Math.abs(EX.speed));
+      EX.heading += clamp(d*3, -rate, rate)*dt;
+    } else EX.speed -= Math.sign(EX.speed)*Math.min(Math.abs(EX.speed), 2.5*dt);
   }
   EX.heading = (EX.heading + 360) % 360;
   const stuck = exBlocked(EX.lon, EX.lat, h0);
   if (!walk && !stuck && EX.heading !== h0 && exBlocked(EX.lon, EX.lat, EX.heading)) EX.heading = h0;   // nose into a wall
-  const d = EX.speed*dt, h = EX.heading*Math.PI/180, dx = Math.sin(h)*d, dy = Math.cos(h)*d;
+  const d = EX.speed*dt, h = (walk ? EX.moveBrg ?? EX.heading : EX.heading)*Math.PI/180, dx = Math.sin(h)*d, dy = Math.cos(h)*d;
   const tryMove = (ex, ny) => {
     const lo = EX.lon + ex/kx, la = EX.lat + ny/ky;
     if (stuck || !exBlocked(lo, la, EX.heading)){ EX.lon = lo; EX.lat = la; return true; }
@@ -1620,16 +1625,8 @@ function exStep(dt){
     if (!walk) EX.speed *= 0.5;
   }
   EX.phase += EX.speed*dt*(walk ? 3.4 : 2.2);
-  // third-person camera behind the avatar, turning smoothly with it; a drag swings it
-  // around, and a couple of seconds after letting go it settles back behind
-  const diff = ((EX.heading - EX.camBrg + 540) % 360) - 180;
-  EX.camBrg = (EX.camBrg + diff*Math.min(1, dt*(walk ? 5 : 3.2)) + 360) % 360;
-  const L = EX.look;
-  if (!L.drag && Math.abs(EX.speed) > 0.2 && performance.now() - L.releasedAt > 1200){       // walking on: the camera swings back behind
-    const f = Math.exp(-dt*2.6); L.brg *= f; L.pitch *= f;
-    if (Math.abs(L.brg) < 0.05) L.brg = 0; if (Math.abs(L.pitch) < 0.05) L.pitch = 0;
-  }
-  const view = (EX.camBrg + L.brg + 360) % 360;
+  // the camera follows the avatar but keeps its direction: only a drag turns it
+  const view = ((EX.camBrg + EX.look.brg) % 360 + 360) % 360;
   exCamera(dt, view);
   repaint();
 }
@@ -1919,7 +1916,7 @@ $("exStyle").onclick = () => {
     const d = EX.look.drag; if (!EX.on || !d || !ptrs.has(e.pointerId)) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     d.moved = Math.max(d.moved, Math.hypot(dx, dy));
-    EX.look.brg = clamp(d.brg + dx*0.35, -180, 180);           // drag right: look right
+    EX.look.brg = EX.ride ? clamp(d.brg + dx*0.35, -180, 180) : (d.brg + dx*0.35) % 360;           // drag right: look right
     EX.look.pitch = clamp(d.pitch - dy*0.18, -60, 46);
     repaint();
   });
