@@ -622,7 +622,7 @@ function aboutHTML(o){
   <div class="maker"><b>Gemacht von Malla</b><br>Ideen, Feedback oder Zusammenarbeit:<br>${mail}</div>
   <h3>Quellen &amp; Dank</h3>
   <p class="credits">Fahrplan: DELFI e.V. über gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland.
-    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen von Gleisen und Brücken: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
+    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen, Bäume und Grünflächen aus Höhen- und Luftbilddaten: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
     Gebaut mit MapLibre GL und three.js. Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
   return `
   <h2>Leipzig Network Replay</h2>
@@ -655,7 +655,7 @@ function aboutHTML(o){
   <div class="maker"><b>Made by Malla</b><br>Ideas, feedback or collaboration:<br>${mail}</div>
   <h3>Credits</h3>
   <p class="credits">Timetable: DELFI e.V. via gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland.
-    Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights of tracks and bridges: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
+    Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights, trees and green areas from terrain data and aerial photos: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
     Built with MapLibre GL and three.js. Operator names only identify the lines. Vehicle models are simplified.</p>`;
 }
 function renderDataTexts(){
@@ -966,8 +966,22 @@ const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
-  brDecode(d.items); BRIDGES.items = d.items; brIndex(); repaint();
+  brDecode(d.items); BRIDGES.items = d.items; brIndex(); TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
+// mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
+const PLACES = {ready:false, stops:[], grid:new Map()};
+fetch("places.json").then(r => r.ok ? r.json() : null).catch(() => null).then(d => {
+  if (d){ PLACES.stops = d.stops;
+    for (const k of ["shelter", "roof"]) for (let i = 0; i < d[k].length; i += 2){ const key = Math.floor(d[k][i]*500) + "," + Math.floor(d[k][i+1]*800); let l = PLACES.grid.get(key); if (!l) PLACES.grid.set(key, l = []); l.push([d[k][i], d[k][i+1], k]); } }
+  PLACES.ready = true; if (typeof cityResetBuildings === "function") cityResetBuildings(); bldgShadowData.stale = COL.stale = true; repaint();
+});
+// "shelter", "roof" or null for a building outline
+function smallRoof(ring){
+  if (ring.length > 60) return null; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of ring){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  for (let i = Math.floor(x0*500); i <= Math.floor(x1*500); i++) for (let j = Math.floor(y0*800); j <= Math.floor(y1*800); j++)
+    for (const p of PLACES.grid.get(i + "," + j) || []) if (p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1 && inRing(p[0], p[1], ring)) return p[2];
+  return null;
+}
 function brXY(lon, lat){                           // local metres around the bridges' origin (x east, y north)
   const O = BRIDGES.O, mx = (lon + 180)/360, s = Math.sin(lat*Math.PI/180);
   const my = 0.5 - 0.25*Math.log((1 + s)/(1 - s))/Math.PI;
@@ -986,7 +1000,7 @@ function brIndex(){
   const c = maplibregl.MercatorCoordinate.fromLngLat([12.37, 51.34], 0);
   BRIDGES.O = {x:c.x, y:c.y, m:c.meterInMercatorCoordinateUnits()};
   for (const it of BRIDGES.items){
-    if (it.b === 11){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
+    if (it.b === 11 || it.b === 13){ for (const p of it.p) [p[0], p[1]] = brXY(p[0], p[1]); it.xy = it.p; continue; }      // ground: one list of [x, y, z] for both, to save memory
     it.xy = it.p.map(p => brXY(p[0], p[1]));
     if (it.b >= 3 && it.b !== 8) continue;         // rivers stay low
     const pad = it.k === "road" ? it.w/2 + 2 : 4;
@@ -1109,7 +1123,7 @@ function buildBridgeMesh(L, list){
         for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
       continue;
     }
-    if (it.b === 8 || it.h) continue;                              // heights only, or part of a slab
+    if (it.b === 8 || it.b === 13 || it.h) continue;                              // heights only, or part of a slab
     if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
       const col = GROUND[it.c], high = it.c === "road" && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
       for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? PAVE2 : col);
@@ -1611,7 +1625,7 @@ function buildColliders(){
       const rings = poly.map(r => r.map(([lo, la]) => [(lo - COL.lon0)*COL.kx, (la - COL.lat0)*COL.ky]));
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const [x, y] of rings[0]){ x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-      if (x1 < -R || x0 > R || y1 < -R || y0 > R) continue;
+      if (x1 < -R || x0 > R || y1 < -R || y0 > R || smallRoof(poly[0])) continue;
       const id = COL.polys.push({rings, x0, y0, x1, y1}) - 1;
       for (let cx = Math.floor(x0/C); cx <= Math.floor(x1/C); cx++)
         for (let cy = Math.floor(y0/C); cy <= Math.floor(y1/C); cy++){
@@ -2399,7 +2413,7 @@ function updateAtmosphere(){
   let w = mixRGB(rgbOf(cleanOn() ? "#5aa8c2" : "#35a7e8"), rgbOf("#5f7d93"), wet*0.6);
   w = mixRGB(w, rgbOf("#1d4a70"), night);
   if (snow) w = mixRGB(rgbOf("#eef4f9"), rgbOf("#b9c7d7"), night*0.7);    // lakes and rivers frozen: pale ice, also at dusk/night
-  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : css(mixRGB(rgbOf("#5aa8c2"), rgbOf("#1d4a70"), night)));
+  setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : css(mixRGB(rgbOf("#3b8091"), rgbOf("#1d4a70"), night)));
   if (dark) w = rgbOf("#14304a");
   setPaint("water-colour", "fill-color", css(w));
   setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#f6f8fa"), snow*0.7), rgbOf("#121a2e"), night)));
@@ -2474,7 +2488,7 @@ function maybeRebuildShadows(){
     const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
     for (const poly of polys){
       const ring = poly[0];
-      if (!ring || ring.length < 4 || !inCity(ring[0][0], ring[0][1])) continue;   // no shadows outside the city
+      if (!ring || ring.length < 4 || !inCity(ring[0][0], ring[0][1]) || smallRoof(ring) === "shelter") continue;   // no shadows outside the city
       const key = ring[0][0].toFixed(6) + "," + ring[0][1].toFixed(6) + "," + ring.length;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -2497,8 +2511,8 @@ function maybeRebuildShadows(){
   repaint();
 }
 /* ---------- Trees: woods, parks and cemeteries in the 3D view, swaying in the wind ----------
-   Placed from the base map's land cover on a fixed grid (a little jittered): woods dense,
-   parks and cemeteries sparser, none on water, only in the city. The city is cut into
+   The real trees of the city (trees.bin); until that file is there, or without it, placed from the
+   base map's land cover on a fixed grid: woods dense, parks sparser. The city is cut into
    400 m squares; each square's trees are worked out once and kept, a few milliseconds per
    frame, nearest first - so trees fill the view while you move, without stalls. Crowns sway
    on the GPU (each tree in its own rhythm, more in rain), carry snow on top in winter
@@ -2536,17 +2550,23 @@ function bboxOf(ring){
   for (const [x, y] of ring){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return [x0, y0, x1, y1];
 }
-// real trees (streets, parks, squares) from OpenStreetMap: scripts/build_trees.py, filed by 400 m square
-fetch("trees.json").then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
-  if (!j?.d) return;
-  const idx = new Map(); let x = Math.round(j.o[0]*j.s), y = Math.round(j.o[1]*j.s);
-  for (let i = 0; i < j.d.length; i += 2){
-    x += j.d[i]; y += j.d[i+1];
-    const lon = x/j.s, lat = y/j.s, k = Math.floor(lon*TREE_KX/TREE_CHUNK) + "," + Math.floor(lat*TREE_KY/TREE_CHUNK);
-    let l = idx.get(k); if (!l) idx.set(k, l = []); l.push([lon, lat]);
-  }
-  TREES.real = idx; TREES.chunks.clear(); TREES.listKey = ""; repaint();
+// every tree at its real place and height, found in the state's height data and infrared aerial photos
+// (scripts/build_trees.py): 3 bytes each, filed by 400 m square; a square is unpacked when it comes into view
+const TREE_H = [4, 6.5, 9, 12, 15, 18.5, 22, 26];
+fetch("trees.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null).then(buf => {
+  if (!buf) return;
+  const v = new DataView(buf), n = v.getUint32(0, true), idx = new Map(); let at = 4 + n*6;
+  for (let i = 0; i < n; i++){ const o = 4 + i*6, c = v.getUint16(o + 4, true); idx.set(v.getInt16(o, true) + "," + v.getInt16(o + 2, true), [at, c]); at += c*3; }
+  TREES.bytes = new Uint8Array(buf); TREES.real = idx; TREES.chunks.clear(); TREES.listKey = ""; repaint();
 });
+function realTrees(cx, cy){
+  const [at, n] = TREES.real.get(cx + "," + cy) || [0, 0], B = TREES.bytes, out = [];
+  for (let i = 0, p = at; i < n; i++, p += 3){
+    const w = B[p] << 16 | B[p+1] << 8 | B[p+2], a = w >> 14, b = (w >> 4) & 1023;
+    out.push([(cx + (a + 0.5)/1024)*TREE_CHUNK/TREE_KX, (cy + (b + 0.5)/1024)*TREE_CHUNK/TREE_KY, TREE_H[(w >> 1) & 7], w & 1]);
+  }
+  return out;
+}
 // the green areas (and water) of the loaded map tiles, filed by 400 m square
 function treeFeatures(){
   const idx = new Map();
@@ -2573,11 +2593,13 @@ function treeFeatures(){
 function chunkTrees(cx, cy, bucket){
   const lo0 = cx*TREE_CHUNK/TREE_KX, lo1 = (cx + 1)*TREE_CHUNK/TREE_KX, la0 = cy*TREE_CHUNK/TREE_KY, la1 = (cy + 1)*TREE_CHUNK/TREE_KY;
   const areas = bucket.filter(a => a.kind > 0), water = bucket.filter(a => a.kind === 0), out = [];
-  const real = TREES.real?.get(cx + "," + cy) || [];
-  for (const [lon, lat] of real){
-    const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0), a = Math.round(lon*1e5), b = Math.round(lat*1e5);
-    out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
-              h:7 + 7*hash2(a, b, 3), conif:hash2(a, b, 4) < 0.05, rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
+  if (TREES.real){
+    for (const [lon, lat, h, green] of realTrees(cx, cy)){
+      const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0), a = Math.round(lon*1e6), b = Math.round(lat*1e6);
+      out.push({lon, lat, mx:mc.x, my:mc.y, mk:mc.meterInMercatorCoordinateUnits(),
+                h:h*(0.88 + 0.24*hash2(a, b, 3)), conif:!!green && h > 5 && hash2(a, b, 4) < 0.7, rot:hash2(a, b, 5)*Math.PI*2, tint:hash2(a, b, 6)});
+    }
+    return out;
   }
   if (!areas.length) return out;
   // the city border: test each tree only where it crosses this square
@@ -2587,7 +2609,6 @@ function chunkTrees(cx, cy, bucket){
   const wet = (lon, lat) => water.some(w => lon >= w.bb[0] && lon <= w.bb[2] && lat >= w.bb[1] && lat <= w.bb[3] && inPoly(lon, lat, w.p));
   const seen = new Set();
   for (const a of areas){
-    if (a.kind !== 1 && real.length > 40) continue;      // parks here have their real trees
     const x0 = Math.max(a.bb[0], lo0), x1 = Math.min(a.bb[2], lo1), y0 = Math.max(a.bb[1], la0), y1 = Math.min(a.bb[3], la1);
     if (x0 >= x1 || y0 >= y1) continue;
     const sp = a.spacing;
@@ -2621,8 +2642,8 @@ function packTrees(trees){
   const P = {trees, trunk:new Float32Array(trees.length*16), leafy:new Float32Array(nL*16), conifer:new Float32Array(nC*16),
              leafyC:new Float32Array(nL*3), coniferC:new Float32Array(nC*3), n:{leafy:0, conifer:0}};
   trees.forEach((t, i) => {
-    const k = t.mk/G.m, w = t.h*(t.conif ? 0.9 : 1.05);
-    v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, hillZ(t.lon, t.lat)*k); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
+    const k = t.mk/G.m, w = t.h*(t.conif ? 0.9 : 1.05)*Math.min(1, Math.pow(15/t.h, 0.4));      // tall trees are slimmer
+    v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, (t.z || 0)*k); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
     m4.compose(v, q, s); m4.toArray(P.trunk, i*16);
     const kind = t.conif ? "conifer" : "leafy", [a, b] = TREE_GREEN[kind], j = P.n[kind]++;
     m4.toArray(P[kind], j*16);
@@ -2638,13 +2659,13 @@ function packTrees(trees){
 }
 // no trees on roads and tracks: one at the edge moves beside the road, one in the middle goes
 function offRoad(list){
+  for (const t of list) t.z = groundZ(t.lon, t.lat) || 0;                 // on the slope of a cutting or bank
   if (typeof segAt !== "function" || !CITYLOOK.s.seg) return list;
   return list.filter(t => {
-    if (Math.abs(groundZ(t.lon, t.lat) || 0) > 0.4 || inOpening(t.lon, t.lat, 2)) return false;
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
     x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path")) return false;
-    t.lon = x/TREE_KX; t.lat = y/TREE_KY; const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0); t.mx = mc.x; t.my = mc.y; return true;
+    t.lon = x/TREE_KX; t.lat = y/TREE_KY; const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0); t.mx = mc.x; t.my = mc.y; t.z = groundZ(t.lon, t.lat) || 0; return true;
   });
 }
 // called every frame: work out a few squares (time budget), then show the nearest ones
@@ -2691,7 +2712,7 @@ function maybeRebuildTrees(){
   }
   if (all) TREES.streets = CITYLOOK.s.reg?.size;
   // the whole view shares the tree budget: if it does not fit, thin out (far ones first) until it does
-  const cap = phone ? 3600 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
+  const cap = phone ? 2800 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
   let f = 1;
   for (let a = 0; a < 8; a++){
     let tot = 0;
@@ -3168,7 +3189,8 @@ const CLEAN_RULES = [
   [/^landuse_hospital$/, {"fill-color":"#f0e2dc"}],
   [/^landuse_school$/, {"fill-color":"#efe6d2"}],
   [/^water$/, {"fill-color":"#6bb3cb"}],
-  [/^waterway_(river|other|tunnel)$/, {"line-color":"#6bb3cb"}],
+  [/^waterway_(river|other)$/, {"line-color":"#3b8091"}],
+  [/^waterway_tunnel$/, null, {visibility:"none"}],
   [/^aeroway_fill$/, {"fill-color":"#e8ebee"}],
   [/^aeroway_(runway|taxiway)$/, {"line-color":"#d6dbe1"}],
   [/^road_area_pattern$/, null, {visibility:"none"}],
@@ -3250,8 +3272,15 @@ function addMapLayers(){
   if (hasVector && !rasterBase && state.opts.water && !map.getLayer("water-colour")){
     map.addLayer({id:"water-colour", type:"fill", source:vectorSrc,
       "source-layer":"water",
+      filter:["!=", ["get", "brunnel"], "tunnel"],            // no water where it runs below ground
       paint:{"fill-color": state.opts.night ? "#144a73" : "#35a7e8",
              "fill-opacity":0.78}}, waterBefore);
+  }
+  // where the aerial photos show grass and plants (scripts/build_green.py): right on the bare ground, below the map's own parks
+  if (hasVector && !rasterBase && !useStyle3D && !map.getSource("green")){
+    map.addSource("green", {type:"raster", tiles:[new URL("green/", location.href).href + "{z}/{x}/{y}.png"], tileSize:512, minzoom:14, maxzoom:15, bounds:[12.233, 51.235, 12.546, 51.452], attribution:"GeoSN, dl-de/by-2-0"});
+    map.addLayer({id:"green", type:"raster", source:"green", minzoom:13.5, paint:{"raster-fade-duration":200, "raster-opacity":["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.95]}},
+                 base.find(l => l.type !== "background" && l.type !== "raster" && l["source-layer"])?.id);
   }
   // snow cover (only shown in snow): above the map's land and water, below its roads
   if (hasVector && !rasterBase)
@@ -3262,7 +3291,7 @@ function addMapLayers(){
     map.addLayer({id:"river-flow", type:"line", source:vectorSrc,
       "source-layer":"waterway",
       filter:["!=",["get","brunnel"],"tunnel"],
-      paint:{"line-color":"#5aa8c2",
+      paint:{"line-color":"#3b8091",
              "line-width":["interpolate",["exponential",2],["zoom"],13,0.8,16,3.5,19,24]},
       layout:{"line-cap":"round"}}, map.getLayer("water-3d") ? "water-3d" : "water-colour");
   }

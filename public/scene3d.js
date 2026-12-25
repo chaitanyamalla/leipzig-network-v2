@@ -99,6 +99,12 @@ function waterLife(life, rings, area){
   for (let i = 0; i < want*7 && n < want; i++){ const x = x0 + hash2(seed, i, 94)*w, y = y0 + hash2(seed, i, 95)*h; if (!free(x, y, 4)) continue; life.birds.push([x, y, hash2(seed, i, 96)]); n++; }
   for (let i = 0; i < 40 && b < Math.min(3, area/9000); i++){ const x = x0 + hash2(seed, i, 97)*w, y = y0 + hash2(seed, i, 98)*h; if (!free(x, y, 7)) continue; life.boats.push([x, y, hash2(seed, i, 99)]); b++; }
 }
+// under or on a bridge: no reeds there
+function onDeck(lon, lat){
+  if (typeof BRIDGES === "undefined" || !BRIDGES.O) return false; const [x, y] = brXY(lon, lat);
+  for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){ if (s.prof) continue; const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t > -2 && t < s.len + 2 && Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) < s.w/2 + 1) return true; }
+  return false;
+}
 // drawn by the vehicle layer, because they stand up from the water
 function placeWaterLife(L, o, m0){
   if (!WATER.G || !WATER.life) return;
@@ -118,9 +124,9 @@ function placeWaterLife(L, o, m0){
   if (!on) return;
   // what lies around the viewer; chosen again after moving on
   let cx = -gx/k, cy = -gy/k; if (POV.on) [cx, cy] = mercLocal(G, POV.lon, POV.lat);
-  const key = life.v + "," + Math.round(cx/90) + "," + Math.round(cy/90), put = (M, i, x, y, zz, a, e) => M.setMatrixAt(i, m.compose(v.set(x, y, zz), q.setFromAxisAngle(ax, a), s.set(e, e, e)));
+  const key = life.v + "," + streetVer(...localKX(G, cx, cy), 330) + "," + !!BRIDGES.O + "," + Math.round(cx/90) + "," + Math.round(cy/90), put = (M, i, x, y, zz, a, e) => M.setMatrixAt(i, m.compose(v.set(x, y, zz), q.setFromAxisAngle(ax, a), s.set(e, e, e)));
   if (L.lifeKey !== key){ L.lifeKey = key; const near = (l, d, n) => l.filter(p => Math.abs(p[0] - cx) < d && Math.abs(p[1] - cy) < d).slice(0, n);
-    const r = near(life.reeds, 330, 1400); r.forEach((p, i) => put(L.reedM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 0.75 + p[2]*0.6)); L.reedM.count = r.length; L.reedM.instanceMatrix.needsUpdate = true;
+    const r = near(life.reeds.filter(p => { const [X, Y] = localKX(G, p[0], p[1]); return Math.abs(p[0] - cx) < 330 && Math.abs(p[1] - cy) < 330 && !segAt(X, Y, 0.9) && !onDeck(X/C_KX, Y/C_KY); }), 330, 1400); r.forEach((p, i) => put(L.reedM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 0.75 + p[2]*0.6)); L.reedM.count = r.length; L.reedM.instanceMatrix.needsUpdate = true;
     const b = near(life.boats, 700, 24); b.forEach((p, i) => put(L.boatM, i, p[0], p[1], -WATER.depth, p[2]*6.28, 1)); L.boatM.count = b.length; L.boatM.instanceMatrix.needsUpdate = true; L.birds = atm.snow ? [] : near(life.birds, 330, 60); }
   let nd = 0, ns = 0;
   for (const p of L.birds){ const w = (0.06 + p[2]*0.05)*(p[2] > 0.5 ? 1 : -1), a = p[2]*6.28 + t*w, r = 1.2 + p[2]*2.2, sw = p[2] > 0.72, M = sw ? L.swanM : L.duckM; if (sw && ns >= 30) continue;
@@ -302,6 +308,11 @@ const STOP_MODELS = {
   bus:  () => partsGeometry([[bx(13, 2.2, 0.17, 0, -1.1, 0), "#d3cec4"], [bx(13, 0.25, 0.02, 0, -0.35, 0.17), "#f6f4ee"],
                              ...shelterParts(-1.5, -1.3, 0.17), ...signParts(5.4, -0.9, 0.17)]),
   pole: () => partsGeometry(signParts(0, -0.6, 0.1)),
+  // a mapped platform: the slab in its real length and width (stretched), and what stands on it
+  slab: () => partsGeometry([[bx(1, 1, 0.2, 0, -0.5, 0), "#cfcbc2"]]),
+  edge: () => partsGeometry([[bx(1, 0.26, 0.02, 0, -0.36, 0.2), "#f6f4ee"], [bx(1, 0.12, 0.02, 0, -0.07, 0.2), "#8d8f90"]]),
+  kit1: () => partsGeometry([...shelterParts(-1.5, -1.35, 0.2), ...signParts(4.6, -1.2, 0.2)]),
+  kit2: () => partsGeometry([...shelterParts(-5, -1.35, 0.2), ...shelterParts(4, -1.35, 0.2), ...signParts(10.5, -1.2, 0.2)]),
 };
 function stopList(){
   // direction of travel at each stop: the first metres of the way to the next one
@@ -324,14 +335,21 @@ function stopList(){
     const tram = e.type === 0, rx = Math.sin(D.a), ry = -Math.cos(D.a);           // to the right of the vehicle
     // beside the track or lane: at the mapped platform when it lies there, otherwise right next to the vehicle
     const off = (D.s[2] - D.x)*C_KX*rx + (D.s[3] - D.y)*C_KY*ry, side = tram ? clamp(off, 1.6, 3.2) : clamp(off, 3.2, 7);
-    out.push({kind:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", a:D.a,
+    // the platform mapped there (places.json): along the vehicle's way, on its right
+    const X0 = D.x*C_KX, Y0 = D.y*C_KY; let pl = null, bd = 1e9;
+    for (const p of PLACES.stops){
+      const dx = p[0]*C_KX - X0, dy = p[1]*C_KY - Y0; if (Math.abs(dx) > 45 || Math.abs(dy) > 45) continue;
+      const u = dx*-ry + dy*rx, v = dx*rx + dy*ry; if (v < 1.2 || v > (tram ? 8 : 13) || Math.abs(u) > p[3]/2 + 12 || Math.abs(Math.sin(p[2]*Math.PI/180 - D.a)) > 0.3) continue;
+      const c = v + Math.max(0, Math.abs(u) - p[3]/2)*0.7 + (tram && !p[5] ? 3 : 0); if (c < bd){ bd = c; pl = p; }
+    }
+    out.push({kind:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", a:D.a, pl,
               kind0:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", X:D.x*C_KX, Y:D.y*C_KY, rx, ry, side,
               ...mercOrigin(D.x + rx*side/C_KX, D.y + ry*side/C_KY)});
   }
   // one platform per place (several entries can describe the same one)
   const kept = [];
   for (const s of out.sort((a, b) => (a.kind === "tram" ? 0 : 1) - (b.kind === "tram" ? 0 : 1)))
-    if (!kept.some(k => Math.abs(k.x - s.x) < 2*18*s.m && Math.hypot(k.x - s.x, k.y - s.y) < (k.kind === "tram" && s.kind === "tram" ? 14 : 18)*s.m
+    if (!kept.some(k => (s.pl && k.pl === s.pl) || Math.abs(k.x - s.x) < 2*18*s.m && Math.hypot(k.x - s.x, k.y - s.y) < (k.kind === "tram" && s.kind === "tram" ? 14 : 18)*s.m
                         && Math.cos(k.a - s.a) > 0.3)) kept.push(s);
   return kept;
 }
@@ -340,6 +358,8 @@ function stopList(){
 const STOP_FORM = {tram:[[-14, -9, -4, 0, 4, 9, 14], [0.25, 1.2, 2.2]], bus:[[-6, -3, 0, 3, 6], [0.3, 1.2, 2.1]], pole:[[0], [0.5]]};
 function settleStop(s){
   if (!CITYLOOK.s.reg) return; const v = streetVer(s.X, s.Y, 60); if (s.sv === v) return; s.sv = v;
+  const was0 = s.kind + s.x + s.hide;
+  if (s.pl && fitPlatform(s)){ if (was0 !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true; return; }
   const free = (kind, side) => { const [U, V] = STOP_FORM[kind], fx = -s.ry, fy = s.rx; let bad = 0;
     for (const u of U) for (const w of V){ const x = s.X + s.rx*(side + w) + fx*u, y = s.Y + s.ry*(side + w) + fy*u; if (segAt(x, y, 0.15, isRoad) || segAt(x, y, -0.1, isTrack)) bad++; }
     return bad <= (kind === "tram" ? 1 : 0); };
@@ -349,6 +369,20 @@ function settleStop(s){
   const was = s.kind + s.x + s.hide; s.hide = !got;
   if (got){ s.kind = got[0]; Object.assign(s, mercOrigin((s.X + s.rx*got[1])/C_KX, (s.Y + s.ry*got[1])/C_KY)); }
   if (was !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true;                      // people and parked cars follow
+}
+// the mapped platform, as wide as the space beside the drawn streets and tracks allows
+function fitPlatform(s){
+  const [lon, lat, , len0, w0] = s.pl, A0 = s.pl[2]*Math.PI/180, a = Math.cos(A0 - s.a) < 0 ? A0 + Math.PI : A0, fx = Math.cos(a), fy = Math.sin(a), rx = fy, ry = -fx, len = Math.min(len0, 60); let cx = lon*C_KX, cy = lat*C_KY;
+  const ok = (v, L) => { let bad = 0; for (let k = -4; k <= 4; k++){ const u = k/8*L*0.96, x = cx + fx*u + rx*v, y = cy + fy*u + ry*v; if (segAt(x, y, 0.12, isRoad) || segAt(x, y, 0.05, isTrack)) bad++; } return bad === 0; };
+  for (const [q, sh] of [[1, 0], [0.75, 0], [0.75, 0.125], [0.75, -0.125], [0.5, 0], [0.5, 0.25], [0.5, -0.25]]){ const L = len*q; if (L < 5) break;      // the whole platform, or the part of it that has room
+    cx = lon*C_KX + fx*len*sh; cy = lat*C_KY + fy*len*sh;
+    const lim = Math.max(w0, 2.4)/2 + 0.9, runs = []; let cur = null;
+    for (let v = -lim; v <= lim + 1e-6; v += 0.2){ if (ok(v, L)){ if (cur) cur[1] = v; else runs.push(cur = [v, v]); } else cur = null; }
+    const r = runs.filter(r => r[1] - r[0] >= 1.35).sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0]; if (!r) continue;
+    let [v0, v1] = r; const W = Math.min(v1 - v0, Math.max(w0, 2.2)), m = clamp(0, v0 + W/2, v1 - W/2);
+    v0 = m - W/2; s.kind = "real"; s.hide = false; s.a = a; s.len = L; s.w = W; Object.assign(s, mercOrigin((cx + rx*v0)/C_KX, (cy + ry*v0)/C_KY)); return true;
+  }
+  return false;
 }
 /* ---------------- S-Bahn platforms above ground: along the real track, beside it where there is room ---------------- */
 const PLAT = {list:null, from:null};
@@ -388,12 +422,53 @@ function platformMesh(pl){
   const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); g2.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); const sm = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv), side:THREE.DoubleSide})); sm.frustumCulled = false; G.add(sm);
   return G;
 }
+// mapped platforms (bridges.json, b 13): their real outline at the height of the track; the name comes from the nearest stop
+function mappedPlatforms(){
+  const names = []; for (const e of stopIndex.values()) if (e.type === 2 && !TUNNEL_STOPS.has(e.name)) names.push([...brXY(e.lon, e.lat), e.name.replace(/^S-Bf\. /, "")]);
+  return BRIDGES.items.filter(it => it.b === 13).map(it => {
+    const n = it.p.length; let cx = 0, cy = 0; for (const p of it.p){ cx += p[0]/n; cy += p[1]/n; }
+    let sxx = 0, syy = 0, sxy = 0; it.p.forEach((p, i) => { const q = it.p[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]), x = (p[0] + q[0])/2 - cx, y = (p[1] + q[1])/2 - cy; sxx += x*x*L; syy += y*y*L; sxy += x*y*L; });
+    let name = null, bd = 170; for (const [x, y, t] of names){ const d = Math.min(...it.p.map(p => Math.hypot(p[0] - x, p[1] - y))); if (d < bd){ bd = d; name = t; } }
+    const O = BRIDGES.O, G = {x:O.x + cx*O.m, y:O.y - cy*O.m, m:O.m}, lon = G.x*360 - 180, lat = Math.atan(Math.sinh(Math.PI*(1 - 2*G.y)))*180/Math.PI;
+    return {it, G, cx:lon*SNAP_KX, cy:lat*SNAP_KY, ox:cx, oy:cy, a:Math.atan2(2*sxy, sxx - syy)/2, name};
+  });
+}
+function mappedMesh(pl){
+  const H = 0.92, pos = [], col = [], P = pl.it.p.map(p => [p[0] - pl.ox, p[1] - pl.oy, p[2]]), n = P.length, c = Math.cos(pl.a), s = Math.sin(pl.a), Q = P.map(p => [p[0]*c + p[1]*s, p[1]*c - p[0]*s, p[2]]);
+  const tri = (a, b, d, k) => { pos.push(...a, ...b, ...d); for (let i = 0; i < 3; i++) col.push(...k); }, quad = (a, b, d, e, k) => { tri(a, b, d, k); tri(a, d, e, k); }, up = (p, h) => [p[0], p[1], p[2] + h];
+  for (let i = 0; i < pl.it.t.length; i += 3) tri(up(P[pl.it.t[i]], H), up(P[pl.it.t[i+1]], H), up(P[pl.it.t[i+2]], H), [0.74, 0.73, 0.70]);
+  const ccw = P.reduce((A, p, i) => { const q = P[(i + 1) % n]; return A + p[0]*q[1] - q[0]*p[1]; }, 0) > 0 ? 1 : -1;
+  P.forEach((p, i) => { const q = P[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.05) return; quad(up(p, -0.3), up(q, -0.3), up(q, H), up(p, H), [0.52, 0.52, 0.51]);
+    const nx = -(q[1] - p[1])/L*ccw, ny = (q[0] - p[0])/L*ccw, mx = (p[0] + q[0])/2 + pl.ox, my = (p[1] + q[1])/2 + pl.oy, O = BRIDGES.O;      // the white line along every edge with a track beside it
+    const lon = (O.x + mx*O.m)*360 - 180, lat = Math.atan(Math.sinh(Math.PI*(1 - 2*(O.y - my*O.m))))*180/Math.PI;
+    if (L > 3 && snapAll("rail", lon*SNAP_KX, lat*SNAP_KY, 2.6).length) quad([p[0] + nx*0.7, p[1] + ny*0.7, p[2] + H + 0.012], [q[0] + nx*0.7, q[1] + ny*0.7, q[2] + H + 0.012], [q[0] + nx*0.86, q[1] + ny*0.86, q[2] + H + 0.012], [p[0] + nx*0.86, p[1] + ny*0.86, p[2] + H + 0.012], [0.97, 0.97, 0.95]); });
+  // the middle line and the width, measured across at any place
+  const U = Q.map(q => q[0]), u0 = Math.min(...U), u1 = Math.max(...U), len = u1 - u0;
+  const at = u => { const V = []; let z = 0; Q.forEach((p, i) => { const q = Q[(i + 1) % n]; if ((p[0] > u) !== (q[0] > u)){ const t = (u - p[0])/(q[0] - p[0]); V.push(p[1] + (q[1] - p[1])*t); z = p[2] + (q[2] - p[2])*t; } }); V.sort((a, b) => a - b); return V.length < 2 ? null : {v:(V[0] + V[1])/2, w:V[1] - V[0], z}; };
+  const W = (u, v, h) => [u*c - v*s, u*s + v*c, h];
+  const box = (a0, a1, b0, b1, z0, z1, k) => { const dk = k.map(v => v*0.8); quad(W(a0, b0, z1), W(a1, b0, z1), W(a1, b1, z1), W(a0, b1, z1), k); quad(W(a0, b0, z0), W(a1, b0, z0), W(a1, b1, z0), W(a0, b1, z0), dk);
+    for (const [x0, y0, x1, y1] of [[a0, b0, a1, b0], [a1, b0, a1, b1], [a1, b1, a0, b1], [a0, b1, a0, b0]]) quad(W(x0, y0, z0), W(x1, y1, z0), W(x1, y1, z1), W(x0, y0, z1), dk); };
+  const mid = (u0 + u1)/2, roof = Math.min(40, len*0.3), sg = [];
+  for (let u = mid - roof/2; u < mid + roof/2 - 1; u += 8){ const e = Math.min(u + 8, mid + roof/2), m = at((u + e)/2); if (!m || m.w < 2) continue; const b = m.z + H, h = Math.min(1.9, m.w*0.42); box(u, e, m.v - h, m.v + h, b + 3.1, b + 3.25, [0.34, 0.38, 0.42]); for (const x of [u + 1, e - 1]) box(x - 0.08, x + 0.08, m.v - 0.08, m.v + 0.08, b, b + 3.1, [0.45, 0.48, 0.51]); box((u + e)/2 - 1, (u + e)/2 + 1, m.v - 0.22, m.v + 0.22, b + 0.42, b + 0.5, [0.60, 0.42, 0.26]); }
+  for (let u = u0 + 6; u < u1 - 4; u += 24){ if (Math.abs(u - mid) < roof/2 + 1) continue; const m = at(u); if (!m || m.w < 1.2) continue; const b = m.z + H; box(u - 0.06, u + 0.06, m.v - 0.06, m.v + 0.06, b, b + 4.4, [0.40, 0.43, 0.46]); box(u - 0.1, u + 0.1, m.v - 0.6, m.v + 0.6, b + 4.35, b + 4.45, [0.80, 0.81, 0.80]); }
+  for (const f of [0.14, 0.5, 0.86]){ const m = at(u0 + len*f + (f === 0.5 ? 3.6 : 0)); if (m && m.w > 1.2) sg.push([u0 + len*f + (f === 0.5 ? 3.6 : 0), m]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const G = new THREE.Group(), body = new THREE.Mesh(g, PLAT.mat || (PLAT.mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}))); body.frustumCulled = false; G.add(body);
+  if (pl.name && sg.length){
+    const sp = [], uv = []; for (const [u, m] of sg) for (const f of [1, -1]){ const y = m.v + f*0.06, z = m.z + H + 2.2; for (const [e, t, h] of [[-1.9, 0, 0], [1.9, 1, 0], [1.9, 1, 1], [-1.9, 0, 0], [1.9, 1, 1], [-1.9, 0, 1]]){ sp.push(...W(u + e, y, z + h*0.6)); uv.push(f > 0 ? 1 - t : t, h); } }
+    const g2 = new THREE.BufferGeometry(); g2.setAttribute("position", new THREE.Float32BufferAttribute(sp, 3)); g2.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); const sm = new THREE.Mesh(g2, new THREE.MeshBasicMaterial({map:nameBoard(pl.name), side:THREE.DoubleSide})); sm.frustumCulled = false; G.add(sm); }
+  return G;
+}
+function nameBoard(name){
+  const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 160; const x = cv.getContext("2d"); x.fillStyle = "#14328c"; x.fillRect(0, 0, 1024, 160); x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; let px = 96; do x.font = `700 ${px}px Inter, Arial, sans-serif`; while (x.measureText(name).width > 960 && (px -= 4) > 30); x.fillText(name, 512, 84);
+  return new THREE.CanvasTexture(cv);
+}
 function placePlatforms(L, o, m0){
   const on = map.getZoom() >= 15 && state.opts.stops && state.data && SNAP.ready && BRIDGES.O && stopIndex.size;
-  if (on && PLAT.from !== state.data){ for (const p of PLAT.list || []) if (p.mesh) L.scene.remove(p.mesh); PLAT.from = state.data; PLAT.list = sbahnPlatforms(); }
+  if (on && PLAT.from !== state.data){ for (const p of PLAT.list || []) if (p.mesh) L.scene.remove(p.mesh); PLAT.from = state.data; const M = mappedPlatforms(); PLAT.list = [...M, ...sbahnPlatforms().filter(p => !M.some(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 260))]; }
   for (const p of PLAT.list || []){
     const G = p.G || (p.G = mercOrigin(p.cx/SNAP_KX, p.cy/SNAP_KY)), x = (G.x - o.x)/m0, y = -(G.y - o.y)/m0, near = on && x*x + y*y < 1800*1800;
-    if (near && !p.mesh){ p.mesh = platformMesh(p); L.scene.add(p.mesh); }
+    if (near && !p.mesh){ p.mesh = p.it ? mappedMesh(p) : platformMesh(p); L.scene.add(p.mesh); }
     if (p.mesh){ p.mesh.visible = near; if (near){ p.mesh.position.set(x, y, 0.03); p.mesh.scale.setScalar(G.m/m0); } }
   }
 }
@@ -430,14 +505,17 @@ function placeStops3D(L, o, m0){
     }
     L.stopTmp = {m:new THREE.Matrix4(), q:new THREE.Quaternion(), v:new THREE.Vector3(), s:new THREE.Vector3(), z:new THREE.Vector3(0, 0, 1)};
   }
-  const n = {tram:0, bus:0, pole:0}, on = map.getZoom() >= 15.4 && state.opts.stops && state.data && stopIndex.size;
+  const n = {tram:0, bus:0, pole:0, slab:0, edge:0, kit1:0, kit2:0}, on = map.getZoom() >= 15.4 && state.opts.stops && state.data && stopIndex.size;
   if (on){
-    if (STOPS3D.from !== state.data){ STOPS3D.from = state.data; STOPS3D.list = stopList(); }
+    if (STOPS3D.from !== state.data && PLACES.ready){ STOPS3D.from = state.data; STOPS3D.list = stopList(); }
     const T = L.stopTmp, R = phoneish() ? 900 : 1500;
-    for (const s of STOPS3D.list){
+    for (const s of STOPS3D.list || []){
       const x = (s.x - o.x)/m0, y = -(s.y - o.y)/m0;
       if (x*x + y*y > R*R) continue;
       settleStop(s); if (s.hide || n[s.kind] >= 160) continue;
+      if (s.kind === "real"){
+        const k = s.m/m0, put = (kind, sx, sy, back) => { if (n[kind] >= 160) return; T.q.setFromAxisAngle(T.z, s.a); T.v.set(x + Math.sin(s.a)*back*k, y - Math.cos(s.a)*back*k, 0.1); T.s.set(sx*k, sy*k, k); L.stops3d[kind].setMatrixAt(n[kind]++, T.m.compose(T.v, T.q, T.s)); };
+        put("slab", s.len, s.w, 0); put("edge", s.len, 1, 0); if (s.kind0 !== "pole" || s.len > 9) put(s.len >= 24 ? "kit2" : s.len >= 11 ? "kit1" : "pole", 1, 1, s.len >= 11 ? s.w - 2.3 : 0); else put("pole", 1, 1, 0); continue; }
       const k = s.m/m0; T.q.setFromAxisAngle(T.z, s.a); T.v.set((s.x - o.x)/m0, -(s.y - o.y)/m0, 0.1); T.s.set(k, k, k);
       L.stops3d[s.kind].setMatrixAt(n[s.kind]++, T.m.compose(T.v, T.q, T.s));
     }

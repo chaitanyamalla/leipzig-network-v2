@@ -8,8 +8,9 @@ Items {"k": kind, "b": type, "w": width m, "q": points}; q is delta coded: [lon,
   b 1 deck (h 1: heights only, part of a slab)   b 4 water           b 6 wall {u: under a slab, f: railing}    b 7 slab {q, t, e: edges, f: railing}
   b 8 height profile of a line                   (the ground opens wherever a b 11 surface is low)            b 10 tunnel mouth {a: direction, t: tracks of a portal, metres beside its middle}
   b 11 ground surface {q, t, c: rail | tram | road | path | bank | hill | walk}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
+  b 13 railway platform {q: outline at track height, t}
 """
-import json, math, os, sys
+import heapq, json, math, os, sys
 from collections import defaultdict, Counter
 import numpy as np, shapely
 from scipy.sparse import coo_matrix
@@ -71,6 +72,43 @@ for n in inner & set(near_n):                                    # the next poin
     portal.append((*n, a, min(p[2] for p, _ in near_n[n])))
 print("portals", [(round(LON0 + x/KX, 5), round(LAT0 + y/KY, 5), round(a, 2), round(z, 1)) for x, y, a, z in portal])
 
+# ---- one street, one height: tram tracks, paths and pavements that lie in or right beside a street share its height
+# (the surface model often shows a passing tram or a railing instead of the track, which put one track metres above the other)
+def share(kinds, refs, reach, pick=None, fade=50.0):
+    """vertices of `kinds` take the height of the parallel line of `refs` they lie on; the correction fades out along the line"""
+    R = [(p, q, l) for l in H if l["k"] in refs for p, q, f in zip(l["p"], l["p"][1:], l["f"]) if f != 2 and math.dist(p[:2], q[:2]) > 0.3]
+    g = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q, _ in R])); za, zb = np.array([p[2] for p, _, _ in R]), np.array([q[2] for _, q, _ in R]); ln = shapely.length(g)
+    di = np.array([[q[0] - p[0], q[1] - p[1]] for p, q, _ in R])/ln[:, None]; lim = np.array([reach(l) for _, _, l in R]); own = np.array([id(l) for _, _, l in R]); t = STRtree(g)
+    V = [(l, i) for l in H if l["k"] in kinds for i in range(len(l["p"])) if 2 not in l["f"][max(0, i-1):i+1]]
+    pt = shapely.points(np.array([l["p"][i][:2] for l, i in V])); a, b = t.query(pt, predicate="dwithin", distance=float(lim.max())); d = shapely.distance(pt[a], g[b])
+    dv = np.array([np.subtract(l["p"][min(i + 1, len(l["p"]) - 1)][:2], l["p"][max(i - 1, 0)][:2]) for l, i in V], float); dv /= np.maximum(np.hypot(*dv.T), 0.01)[:, None]
+    z = np.array([l["p"][i][2] for l, i in V]); zr = za[b] + (zb[b] - za[b])*np.clip(shapely.line_locate_point(g[b], pt[a])/ln[b], 0, 1)
+    ok = (d < lim[b]) & (abs((dv[a]*di[b]).sum(1)) > 0.9) & (abs(zr - z[a]) < 4.5) & (own[b] != np.array([id(l) for l, _ in V])[a])
+    src = {}
+    for i, zz, dd in sorted(zip(a[ok], zr[ok], d[ok]), key=lambda q: q[2]): src.setdefault(int(i), float(pick(z[i], zz) if pick else zz))
+    nk = lambda l, i: (l["k"], round(l["p"][i][0], 1), round(l["p"][i][1], 1)); adj = defaultdict(list)
+    for l in H:
+        if l["k"] in kinds:
+            for i in range(len(l["p"]) - 1): w = math.dist(l["p"][i][:2], l["p"][i+1][:2]); adj[nk(l, i)].append((nk(l, i+1), w)); adj[nk(l, i+1)].append((nk(l, i), w))
+    best = {}
+    for i, zz in src.items(): k = nk(*V[i]); best.setdefault(k, (0.0, zz - z[i]))
+    q = [(0.0, k, v[1]) for k, v in best.items()]; heapq.heapify(q); done = {}
+    while q:
+        w, k, dz = heapq.heappop(q)
+        if k in done: continue
+        done[k] = dz*(1 - w/fade)
+        for m, e in adj[k]:
+            if m not in done and w + e < fade: heapq.heappush(q, (w + e, m, dz))
+    n = 0
+    for l, i in V:
+        dz = done.get(nk(l, i), 0); n += abs(dz) > 0.35; l["p"][i][2] = l["p"][i][2] + dz
+    print("one height:", "/".join(kinds), "to", "/".join(refs), "corrected points", n)
+rw = lambda l: OMT.get(l["c"], 6.5)/2
+share(("tram",), ("road",), lambda l: rw(l) + 0.6)
+share(("tram",), ("tram",), lambda l: 4.6, lambda z, r: z if abs(z) <= abs(r) else r)
+share(("path",), ("road",), lambda l: rw(l) + 2.5)
+share(("path",), ("tram",), lambda l: 3.5)
+
 # connected low bumps that never become a real bridge, embankment or cutting (1.6 m) are plain street level
 q_ = [(p, q) for l in H for p, q in zip(l["p"], l["p"][1:]) if p[2] or q[2]]
 g_ = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q in q_])); a_, b_ = STRtree(g_).query(g_, predicate="dwithin", distance=6)
@@ -112,6 +150,10 @@ def thin(p, tol=0.04, tz=0.04):
     return out
 
 
+# railway platforms (build_platforms.py): the ground stays level below them
+PLF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "platforms.json")
+PLF = [q for r in json.load(open(PLF))["rail"] for q in polys(shapely.make_valid(Polygon([((x - LON0)*KX, (y - LAT0)*KY) for x, y in r])))] if os.path.exists(PLF) else []
+PLT = STRtree(PLF)
 areas = lambda g: unary_union(list(polys(g)))                    # areas only, no stray lines
 def surface(sel, sign, cell):
     """floor/top of all low (high) lines as one surface, the slopes to street level around it, and what is left as walls"""
@@ -120,6 +162,7 @@ def surface(sel, sign, cell):
     core = unary_union([unary_union(list(s)), unary_union(list(ends))])
     rl = sel[kd[sel] == "rail"]
     if len(rl) > 1: core = core.union(unary_union(list(shapely.buffer(geo[rl], 2.2, quad_segs=1))).buffer(5.5, quad_segs=2).buffer(-5.7, quad_segs=2))       # gravel between the tracks of a yard
+    if len(rl): core = unary_union([core] + [PLF[i].buffer(0.4, quad_segs=1) for i in np.unique(PLT.query(shapely.buffer(geo[rl], 2.4), predicate="intersects")[1])])
     core = core.buffer(1.8, quad_segs=2).buffer(-1.8, quad_segs=2)
     # what must stay free: things on street level (and on the other side of it)
     other = np.concatenate([flat, high if sign < 0 else low]); od = other[shapely.dwithin(geo[other], core, 14)] if len(other) < 1 else other[np.unique(tree_other(other, core))]
@@ -369,6 +412,14 @@ for li, l in enumerate(H):
             if l["k"] in ("rail", "tram") and not len(drawn.query(LineString([p[:2] for p in q]).interpolate(0.5, normalized=True), predicate="dwithin", distance=1.5)): it["rail"] = 1       # a track the page does not draw itself
             items.append(it); np_ += 1
         j = k + 1
+# ---- railway platforms, at the height of the track beside them
+rl_ = np.where(body & (kd == "rail") & (fl != 2))[0]; rt_ = STRtree(geo[rl_])
+for g in PLF:
+    if rt_.query_nearest(g, max_distance=8, all_matches=False).size == 0: continue
+    v = shapely.get_coordinates(shapely.segmentize(g.exterior, 20.0))[:-1]; p = shapely.points(v); i = rl_[rt_.nearest(p)]; z = ZA[i] + (ZB[i] - ZA[i])*shapely.line_locate_point(geo[i], p)/LEN[i]
+    idx = {(round(a, 2), round(b, 2)): n for n, (a, b) in enumerate(v)}; t = [idx.get((round(c[0], 2), round(c[1], 2))) for w in cut(Polygon(v)) for c in w.exterior.coords[:3]]
+    if None in t or not t: print("platform skipped", round(g.area)); continue
+    items.append({"k": "rail", "b": 13, "w": 1, "q": enc([(*a, float(h)) for a, h in zip(v, z)]), "t": dt(t)})
 # ---- the banks and the mound of the Völkerschlachtdenkmal (build_hill.py)
 hill = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hill.json")
 if os.path.exists(hill):

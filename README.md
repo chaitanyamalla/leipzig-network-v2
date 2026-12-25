@@ -53,11 +53,16 @@ Streets themselves stay at height 0, because the city on the page is flat. The t
 share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fall 1.6 m count as plain street level.
 `scripts/build_hill.py` makes `scripts/hill.json`, the banks and the mound of the Völkerschlachtdenkmal, from the same terrain model.
 The job "Build 3D bridges (OSM)" (started by hand) only refreshes `scripts/water.json`.
-The tunnel tube, its stations and the S-Bahn platforms are modelled along the real tracks and simplified.
+The tunnel tube, and its stations are modelled along the real tracks and simplified.
 
-**Trees:** `public/trees.json` holds the 57,000 trees mapped in OpenStreetMap inside the city, built by
-`scripts/build_trees.py` from the Overture Maps "land" data (ODbL). Woods, and parks without mapped trees, are
-filled in from the land cover.
+**Trees and green areas:** `public/trees.bin` holds 544,000 trees at their real place and height. `scripts/build_trees.py`
+finds them in the same laser data (surface minus terrain, without buildings, bridges and tracks); infrared aerial photos (GeoSN
+DOP-CIR, dl-de/by-2-0) tell which are evergreen. `scripts/build_green.py` makes `public/green/`, picture tiles of the ground
+that is green in those photos.
+
+**Platforms:** `scripts/build_platforms.py` takes the mapped platforms, shelters and canopies from Overture Maps (ODbL). Railway
+platforms go through `scripts/platforms.json` into `public/bridges.json`; tram and bus platforms, and the small roofs the page
+must not draw as houses, are in `public/places.json`. Run it before `build_structures.py` and `build_trees.py`.
 
 **Landmarks (`landmarks3d.js`, `landmarks.json`):** 25 sights and official buildings have their own 3D model.
 Outlines, heights and roof shapes come from the Overture Maps buildings and building parts (ODbL), fetched by

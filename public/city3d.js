@@ -397,6 +397,7 @@ const streetVer = (x, y, r = 0) => { let v = CITYLOOK.s.ver*1000 || 0; const c =
 const localKX = (G, x, y) => { const mx = G.x + x*G.m, my = G.y - y*G.m; return [(mx*360 - 180)*C_KX, Math.atan(Math.sinh(Math.PI*(1 - 2*my)))*180/Math.PI*C_KY]; };
 function cityResetBuildings(){ CITYLOOK.b.reg = null; CITYLOOK.b.idx = null; CITYLOOK.b.featDirty = true; }
 function cityBuildingFeatures(){
+  if (!PLACES.ready) return;
   const B = CITYLOOK.b, R = registry(B, 70000), ctx = cityContext(), lands = typeof underLandmark === "function";
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"building"})){
     if (!R.take(f)) continue;
@@ -415,12 +416,13 @@ function cityBuildingFeatures(){
       sx /= ring.length; sy /= ring.length;
       if (lands && underLandmark(sx, sy)) continue;                      // has its own model (landmarks3d.js)
       const k = Math.floor(sx*C_KX/C_CHUNK) + "," + Math.floor(sy*C_KY/C_CHUNK);
-      const h = +(pr.render_height ?? 8) || 8;
+      const sm = smallRoof(ring); if (sm === "shelter") continue;           // a bus shelter is no house; a canopy over a street is open below
+      const h = sm ? Math.max(4.6, +(pr.render_height ?? 5) || 5) : +(pr.render_height ?? 8) || 8;
       // rough footprint area in m2, for the type guess
       let ar = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) ar += (ring[j][0] - ring[i][0])*C_KX*(ring[j][1] + ring[i][1])*C_KY;
       ar = Math.abs(ar/2);
       const c = classify(ctx, ring, sx, sy, ar, h);
-      R.add(k, key, {poly, h, mh:+(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:c.t, lm:c.lm || null});
+      R.add(k, key, {poly, h, mh:sm ? Math.max(3.8, h - 0.8) : +(pr.render_min_height ?? 0) || 0, colour:pr.colour, key, cls:c.t, lm:c.lm || null, thin:!!sm});
     }
   }
   R.done();
@@ -481,7 +483,7 @@ function buildChunkBuildings(list, G, near){
     const hx = Math.round(b.poly[0][0][0]*1e5), hy = Math.round(b.poly[0][0][1]*1e5);
     const r1 = hash2(hx, hy, 17), r2 = hash2(hx, hy, 29), r3 = hash2(hx, hy, 41);
     seed = hash2(hx, hy, 53);
-    const h = Math.max(b.h, b.mh + 2.5), mh = b.mh;
+    const h = b.thin ? b.h : Math.max(b.h, b.mh + 2.5), mh = b.mh;
     // what kind of building (OpenMapTiles has no building type: guess from size and height)
     let type = b.cls;
     if (type === "trade") type = h > 30 || (area > 1800 && r2 < 0.45) ? "office" : null;
@@ -1144,7 +1146,7 @@ function refreshTraffic(G){
   if (typeof STOPS3D !== "undefined" && STOPS3D.list) STOPS3D.list.forEach((s, i) => {
     if (s.hide) return; const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (peds.length >= 395 || Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) > 500) return;
     const n = Math.floor(hash2(i, 3, 61)*(s.kind === "tram" ? 5.4 : 3.2));
-    for (let k = 0; k < n; k++){ const u = (hash2(i, k, 67) - 0.5)*(s.kind === "tram" ? 24 : 8), v = -0.7 - hash2(i, k, 71)*0.9, c = Math.cos(s.a), sn = Math.sin(s.a);
+    for (let k = 0; k < n; k++){ const u = (hash2(i, k, 67) - 0.5)*(s.kind === "real" ? Math.min(24, s.len - 2) : s.kind === "tram" ? 24 : 8), v = -0.7 - hash2(i, k, 71)*0.9, c = Math.cos(s.a), sn = Math.sin(s.a);
       { const [X, Y] = localKX(G, x + c*u - sn*v, y + sn*u + c*v); if (segAt(X, Y, 0.25, isStreet)) continue; }
       peds.push({fixed:[x + c*u - sn*v, y + sn*u + c*v, s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.kind === "tram" ? 0.24 : 0.15], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0}); }
   });
