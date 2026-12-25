@@ -38,8 +38,7 @@ per physical track. Vehicles follow their route geometry, which lies on the same
 **3D city (`city3d.js`, `scene3d.js`, `models3d.js`):** drawn by the page from the base map's building outlines, streets and
 water: stucco facades with framed windows and shop fronts, gabled and mansard roofs with dormers and chimneys,
 parapets on flat roofs, tram and railway tracks with real rails, platforms with shelters and "H" signs at the
-timetable's stops, and water with ripples, sky reflection and sloping natural banks (only basins keep a stone edge). Streets are painted in fixed layers
-(pavements, asphalt, track beds, markings, rails), so they join into one surface and do not flicker. Roof shapes, colours and shop
+timetable's stops, and water with ripples, sky reflection and sloping natural banks (only basins keep a stone edge). Roof shapes, colours and shop
 fronts are generated (the map data has only outlines and heights); landmarks have their own colours.
 `?city=0` shows the plain map look, `?ui=classic` the old panels.
 
@@ -54,6 +53,16 @@ share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fa
 `scripts/build_hill.py` makes `scripts/hill.json`, the banks and the mound of the Völkerschlachtdenkmal, from the same terrain model.
 The job "Build 3D bridges (OSM)" (started by hand) only refreshes `scripts/water.json`.
 The tunnel tube, and its stations are modelled along the real tracks and simplified.
+
+**Streets, tracks and paths:** `public/streets/` holds the finished ground plan of the city, one file per 1200 m square, made once by
+`scripts/build_streets.py`. Every kind of surface (asphalt, granite setts, paving stones, gravel, concrete, pavement, grass or ballast under
+trams) is one merged area, and the page paints them in a fixed order: no patches, no overlaps, no flicker. Streets are as wide as their
+kerbs, which are measured across every street in the terrain model DGM1; where no kerb can be seen a usual width is taken. Pavements are the paved rest of the official street area in the
+land survey (GeoSN ALKIS, dl-de/by-2-0), so there are none where the city has none, and none on top of mapped paths. Surfaces, lane
+directions, crossings and parking spaces are OpenStreetMap data by way of Overture Maps (ODbL); aerial photos tell grass, ballast and paved track
+beds apart. The same files hold the lines that cars, people, stops and trees ask "is this a street?". Bridges and ramps get
+their streets drawn on the measured heights. Outside the city plain streets come from the map tiles. To renew it after some months:
+`scripts/fetch_streets.py DATA_DIR RELEASE`, then `scripts/build_streets.py DATA_DIR public` (about 20 minutes).
 
 **Trees and green areas:** `public/trees.bin` holds 544,000 trees at their real place and height. `scripts/build_trees.py`
 finds them in the same laser data (surface minus terrain, without buildings, bridges and tracks); infrared aerial photos (GeoSN

@@ -110,10 +110,13 @@ share(("path",), ("road",), lambda l: rw(l) + 2.5)
 share(("path",), ("tram",), lambda l: 3.5)
 
 # connected low bumps that never become a real bridge, embankment or cutting (1.6 m) are plain street level
+kf_ = [(l["k"] not in ("path", "road") or f == 1 or (f == 2 or l["k"] == "road") and min(p[2], q[2]) < -0.5) for l in H for p, q, f in zip(l["p"], l["p"][1:], l["f"]) if p[2] or q[2]]
 q_ = [(p, q) for l in H for p, q in zip(l["p"], l["p"][1:]) if p[2] or q[2]]
 g_ = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q in q_])); a_, b_ = STRtree(g_).query(g_, predicate="dwithin", distance=6)
 n_, lab = connected_components(coo_matrix((np.ones(len(a_)), (a_, b_)), shape=(len(q_),)*2), directed=False)
 top_ = np.zeros(n_); np.maximum.at(top_, lab, np.array([max(abs(p[2]), abs(q[2])) for p, q in q_]))
+# only paths and streets, and no bridge or tunnel among them (a street or square that slopes, a passage through houses, a hill in a park): up to 3 m
+big_ = np.zeros(n_, bool); np.logical_or.at(big_, lab, np.array(kf_)); top_[~big_ & (top_ < 3.0)] = 0
 flat_ = np.where(top_[lab] < 1.6)[0]; print("flattened km", round(shapely.length(g_[flat_]).sum()/1000, 1), "areas", int((top_ < 1.6).sum()))
 for i in flat_: q_[i][0][2] = q_[i][1][2] = 0.0
 

@@ -622,7 +622,7 @@ function aboutHTML(o){
   <div class="maker"><b>Gemacht von Malla</b><br>Ideen, Feedback oder Zusammenarbeit:<br>${mail}</div>
   <h3>Quellen &amp; Dank</h3>
   <p class="credits">Fahrplan: DELFI e.V. über gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland.
-    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen, Bäume und Grünflächen aus Höhen- und Luftbilddaten: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
+    Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen, Straßenflächen, Bäume und Grünflächen aus Höhen-, Kataster- und Luftbilddaten: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
     Gebaut mit MapLibre GL und three.js. Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
   return `
   <h2>Leipzig Network Replay</h2>
@@ -655,7 +655,7 @@ function aboutHTML(o){
   <div class="maker"><b>Made by Malla</b><br>Ideas, feedback or collaboration:<br>${mail}</div>
   <h3>Credits</h3>
   <p class="credits">Timetable: DELFI e.V. via gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland.
-    Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights, trees and green areas from terrain data and aerial photos: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
+    Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights, street areas, trees and green areas from terrain data, land survey and aerial photos: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
     Built with MapLibre GL and three.js. Operator names only identify the lines. Vehicle models are simplified.</p>`;
 }
 function renderDataTexts(){
@@ -960,7 +960,7 @@ const LAYOUT = {
    Trams, S-Bahn trains and buses are lifted onto them (and tilt on the ramps). */
 const BRIDGES = {items:null, grid:new Map(), O:null, built:false};
 const BR_G = 40;                                   // metres per lookup cell
-const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.86,0.87,0.89], path:[0.74,0.70,0.64]};   // roads match the map's light streets
+const BR_TOP = {tram:[0.50,0.48,0.46], rail:[0.47,0.45,0.43], road:[0.80,0.79,0.76], path:[0.74,0.70,0.64]};   // roads match the map's light streets
 const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0.59,0.60], BR_BANK = [0.52,0.64,0.44],
       BR_STEEL = [0.22,0.22,0.24], BR_TRENCH = [0.52,0.48,0.43], BR_WALL = [0.74,0.70,0.63],
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
@@ -1116,7 +1116,7 @@ function buildBridgeMesh(L, list){
     }
   };
   const BED = {rail:[0.52,0.48,0.43], tram:[0.54,0.51,0.47], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.92);
-  const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], hill:[0.61,0.72,0.51], walk:[0.86,0.82,0.73]}, PAVE2 = [0.80,0.79,0.76];
+  const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], hill:[0.61,0.72,0.51], walk:[0.80,0.785,0.75]}, PAVE2 = [0.80,0.79,0.76];
   for (const it of list){
     if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
       for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;

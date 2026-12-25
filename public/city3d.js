@@ -338,6 +338,7 @@ function registry(D, limit){
   return {
     take(f){ const k = tileOf(f); if (k && (D.tiles.has(k) || +k.split("/")[0] < 14)) return false; if (k) fresh.add(k); return true; },
     add(k, key, e){ if (D.reg.has(key)) return; D.reg.add(key); let l = D.idx.get(k); if (!l) D.idx.set(k, l = []); l.push(e); touched.add(k); },
+    touch(k){ touched.add(k); },
     done(){ for (const k of fresh) D.tiles.add(k); for (const k of touched) D.cver.set(k, (D.cver.get(k) || 0) + 1);
             D.featDirty = false; D.featAt = performance.now(); }
   };
@@ -648,10 +649,38 @@ function buildChunkBuildings(list, G, near){
 /* ---------------- streets ---------------- */
 const ST_W = {motorway:13, trunk:12, primary:11, secondary:9.5, tertiary:8, minor:6.5, service:4.2, busway:6.5};
 const ST_WALK = {primary:2.8, secondary:2.6, tertiary:2.4, minor:2.1};
+/* The finished streets of Leipzig (public/streets, made once by scripts/build_streets.py): every kind of surface is one merged area,
+   as wide as the measured kerbs; the lines beside them tell cars, people, stops and trees where a street is. */
+const STREETS = {T:1200, files:null, got:new Map(), polys:new Map(), wait:0};
+fetch("streets/index.json").then(r => r.ok ? r.json() : null).catch(() => null).then(d => { STREETS.files = new Set(d ? d.files : []); CITYLOOK.s.featDirty = true; repaint(); });
+const streetTile = (x, y) => Math.floor(x/STREETS.T) + "_" + Math.floor(y/STREETS.T);
+const built = (x, y) => STREETS.files.has(streetTile(x, y));                                // is there a finished street plan here? (metres)
+function streetFiles(){                                                                     // the files around the viewer
+  const pov = typeof POV !== "undefined" && POV.on ? POV : null, cv = map.getCanvas(), c = pov ? {lng:pov.lon, lat:pov.lat} : map.unproject([cv.clientWidth/2, cv.clientHeight*0.85]), x = c.lng*C_KX, y = c.lat*C_KY, R = 1250, T = STREETS.T, l = [];
+  for (let i = Math.floor((x - R)/T); i <= Math.floor((x + R)/T); i++) for (let j = Math.floor((y - R)/T); j <= Math.floor((y + R)/T); j++) if (STREETS.files.has(i + "_" + j)) l.push([Math.hypot((i + 0.5)*T - x, (j + 0.5)*T - y), i + "_" + j]);
+  if (STREETS.got.size > 24) for (const [k, d] of STREETS.got){ const [i, j] = k.split("_").map(Number); if (d && Math.hypot((i + 0.5)*T - x, (j + 0.5)*T - y) > 4500){ for (const q in d.c) STREETS.polys.delete(q); STREETS.got.delete(k); } }      // far away: forget its areas
+  for (const [, k] of l.sort((a, b) => a[0] - b[0])) if (!STREETS.got.has(k) && STREETS.wait < 4){ STREETS.wait++; STREETS.got.set(k, null);
+    fetch("streets/" + k + ".json").then(r => r.json()).then(d => { STREETS.got.set(k, d); for (const q in d.c) STREETS.polys.set(q, d.c[q]); }, () => setTimeout(() => STREETS.got.delete(k), 5000)).then(() => { STREETS.wait--; CITYLOOK.s.featDirty = true; CITYLOOK.s.featAt = 0; repaint(); }); }
+}
+const deltas = (q, x0, y0) => { const o = []; let a = 0, b = 0; for (let i = 0; i < q.length; i += 2){ a += q[i]; b += q[i+1]; o.push([(x0 + a/20)/C_KX, (y0 + b/20)/C_KY]); } return o; };
 const nodeKey = p => p[0].toFixed(5) + "," + p[1].toFixed(5);
 function cityStreetFeatures(){
   const S = CITYLOOK.s, before = S.reg, R = registry(S, 90000);
-  if (S.reg !== before){ S.nodes = new Map(); S.seg = new Map(); S.reach = new Map(); S.tracks = false; }
+  if (S.reg !== before){ S.nodes = new Map(); S.seg = new Map(); S.reach = new Map(); S.tracks = false; S.files = new Set(); }
+  // a long road is filed under the square of its middle: every other square it runs through remembers that one
+  const reach = (ln, k) => { for (let i = 0; i + 1 < ln.length; i++){ const a = ln[i], b = ln[i+1], n = Math.max(1, Math.ceil(Math.hypot((b[0] - a[0])*C_KX, (b[1] - a[1])*C_KY)/80));
+    for (let j = 0; j <= n; j++){ const q = Math.floor((a[0] + (b[0] - a[0])*j/n)*C_KX/C_CHUNK) + "," + Math.floor((a[1] + (b[1] - a[1])*j/n)*C_KY/C_CHUNK);
+      if (q !== k){ let h = S.reach.get(q); if (!h) S.reach.set(q, h = new Set()); h.add(k); } } } };
+  for (const [f, d] of STREETS.got){
+    if (!d || d.seen && S.files.has(f)) continue; d.seen = true;
+    for (const q in d.c) R.touch(q);
+    if (S.files.has(f)) continue; S.files.add(f);                  // its lines are still known from the last visit
+    d.l.forEach(([cls, sf, w, fl, q], i) => {
+      const ln = deltas(q, d.o[0], d.o[1]); if (ln.length < 2) return; const m = ln[ln.length >> 1], k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
+      const up = !!(fl & 2), e = {ln, cls, kind:cls === "path" ? "path" : "road", oneway:!!(fl & 1), w, bridge:up, sf, done:!up, sides:fl >> 2 & 3};
+      R.add(k, f + "," + i, e); segAdd(S, e); reach(ln, k);
+    });
+  }
   for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"transportation"})){
     if (!R.take(f)) continue;
     const pr = f.properties || {};
@@ -662,21 +691,19 @@ function cityStreetFeatures(){
     else if (cls === "path" && ["footway", "pedestrian", "cycleway", "path"].includes(pr.subclass)) kind = "path";
     else continue;
     const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
-    const tk = tileOf(f), TB = tk && tileBox(tk);
+    const tk = tileOf(f), TB = tk && tileBox(tk);                 // outside the city: plain streets from the map tiles
     for (const ln of TB ? lines.flatMap(l => tileLine(l, TB)) : lines){
       if (ln.length < 2) continue;
       const key = ln[0][0].toFixed(6) + "," + ln[0][1].toFixed(6) + "," + ln[ln.length-1][0].toFixed(6) + "," + ln.length;
       if (S.reg.has(key)) continue;
       const m = ln[Math.floor(ln.length/2)];
+      if ([m, ln[0], ln[ln.length-1]].some(q => built(q[0]*C_KX, q[1]*C_KY))) continue;
       const k = Math.floor(m[0]*C_KX/C_CHUNK) + "," + Math.floor(m[1]*C_KY/C_CHUNK);
       if (kind === "road" && cls !== "service") ln.forEach((q, i) => {               // how many arms meet here: 3 or more = a junction
         const n = nodeKey(q); S.nodes.set(n, (S.nodes.get(n) || 0) + (i === 0 || i === ln.length - 1 ? 1 : 2)); });
       const e = {ln, cls, kind, oneway:pr.oneway === 1, w:kind === "path" ? 2.2 : ST_W[cls], bridge:pr.brunnel === "bridge"};
       R.add(k, key, e); segAdd(S, e);
-      // a long road is filed under the square of its middle: every other square it runs through remembers that one
-      for (let i = 0; i + 1 < ln.length; i++){ const a = ln[i], b = ln[i+1], n = Math.max(1, Math.ceil(Math.hypot((b[0] - a[0])*C_KX, (b[1] - a[1])*C_KY)/80));
-        for (let j = 0; j <= n; j++){ const q = Math.floor((a[0] + (b[0] - a[0])*j/n)*C_KX/C_CHUNK) + "," + Math.floor((a[1] + (b[1] - a[1])*j/n)*C_KY/C_CHUNK);
-          if (q !== k){ let h = S.reach.get(q); if (!h) S.reach.set(q, h = new Set()); h.add(k); } } }
+      reach(ln, k);
     }
   }
   // tram and railway tracks, from the page's own track data, in pieces that fit the squares
@@ -700,9 +727,10 @@ function cityStreetFeatures(){
 /* Street level is painted in a fixed order, like with a brush, so nothing lies "almost at the same height" and flickers:
    paths, all pavements, all asphalt as one surface, track beds only beside the asphalt, markings only where a single road
    lies (the stencil counts them), rails last. Bridges and cuttings follow with a normal depth test. */
-const ST_BINS = ["path", "walk", "walkJ", "road", "roadJ", "track", "pathR", "walkR", "roadR", "trackR"];      // J: patches at corners, R: not at street level
+const ST_BINS = ["path", "walk", "walkJ", "road", "roadJ", "track", "pathR", "walkR", "roadR", "trackR", "flat", "mark", "rail"];      // flat: the finished streets, in the order they are painted; J: patches at corners, R: not at street level
 const ST_FULL = 0, ST_PLAIN = 1, ST_BED = 2, ST_RAILS = 3;
 const ST_PASSES = [
+  ["flat", ST_BED, -24], ["mark", ST_RAILS, -23], ["rail", ST_RAILS, -22],
   ["path", ST_FULL, -20], ["walk", ST_PLAIN, -19, "count"], ["walkJ", ST_PLAIN, -18, "fill"], ["walk", ST_FULL, -17, "single"],
   ["road", ST_PLAIN, -15, "count"], ["roadJ", ST_PLAIN, -14, "fill"], ["track", ST_BED, -13, "beside"], ["track", ST_BED, -12, "cover"], ["road", ST_FULL, -11, "single"], ["track", ST_RAILS, -10],
   ["pathR", ST_FULL, -9], ["walkR", ST_FULL, -8], ["roadR", ST_FULL, -7], ["trackR", ST_BED, -6], ["trackR", ST_RAILS, -5]];
@@ -741,7 +769,27 @@ float lb(float a, float b, float x, float w){ return clamp((x - a)/w + 0.5, 0.0,
 // x: metres along, y: metres across (0 = centre), z: half width, w: 1 road, 2 road one-way, 3 pavement, 4 path, 5 junction, 6 tram, 7 railway
 float px = max(length(fwidth(vW2))*0.75, 0.002), near = 1.0 - smoothstep(0.12, 0.45, px), wy = max(fwidth(vS.y), 0.002), wx = max(fwidth(vS.x), 0.002);
 float snowy = 0.0;
-if (vS.w < 2.5 || (vS.w > 4.5 && vS.w < 5.5)){
+if (vS.w > 19.5){                                       // markings and kerbs: soft edges, thinner than a pixel they fade away. vL.x: 0 line, 1 dashes, 2 stop line, 3 edge of a crossing, 4 zebra, 5 parking space, 6 kerb
+  float a = lb(-vS.z, vS.z, vS.y, wy)*min(1.0, 2.0*vS.z/wy), ty = vL.x;
+  if (ty > 5.5){ diffuseColor = vec4(vec3(0.83, 0.82, 0.79), a*0.9); snowy = 0.8; }
+  else {
+    if (ty > 0.5 && ty < 1.5) a *= lb(0.0, 3.0, mod(vS.x, 9.0), wx); else if (ty > 2.5 && ty < 3.5) a *= lb(0.0, 0.5, mod(vS.x, 0.8), wx); else if (ty > 3.5 && ty < 4.5) a *= lb(0.0, 0.5, mod(vS.x, 1.0), wx);
+    diffuseColor = vec4(vec3(0.95, 0.95, 0.92), a*(ty > 4.5 ? 0.55 : 0.80 + 0.12*sn(vW2*3.0))*(1.0 - 0.3*uNight));
+  }
+} else if (vS.w > 9.5){                                 // the finished streets. 10 asphalt, 11 granite setts, 12 paving stones, 13 gravel, 14 concrete, 15 pavement, 16 grass bed, 17 ballast
+  float broad = sn(vW2*0.05), grain = sn(vW2*9.0) - 0.5, k = vS.w;
+  diffuseColor.rgb *= 0.97 + 0.06*broad; snowy = 0.45;
+  if (k < 10.5) diffuseColor.rgb *= 1.0 + 0.10*grain*near;
+  else if (k < 11.5){ vec2 p = vW2*vec2(5.6, 6.6); p.x += 0.5*mod(floor(p.y), 2.0) + 0.25*sn(vW2*1.3); float st = sh1(floor(p)), j = lb(0.07, 0.93, fract(p.x), fwidth(p.x))*lb(0.07, 0.93, fract(p.y), fwidth(p.y));
+    diffuseColor.rgb *= 1.0 + near*(0.22*(st - 0.5) - 0.30*(1.0 - j)) + 0.07*(sn(vW2*0.9) - 0.5); }
+  else if (k < 12.5){ vec2 p = vW2*vec2(5.0, 10.0); p.x += 0.5*mod(floor(p.y), 2.0); float j = lb(0.05, 0.95, fract(p.x), fwidth(p.x))*lb(0.08, 0.92, fract(p.y), fwidth(p.y)); diffuseColor.rgb *= 1.0 + near*(0.10*(sh1(floor(p)) - 0.5) - 0.13*(1.0 - j)); }
+  else if (k < 13.5){ diffuseColor.rgb *= 0.95 + 0.10*sn(vW2*0.7) + 0.16*grain*near; snowy = 0.85; }
+  else if (k < 14.5){ vec2 p = vW2/4.0; diffuseColor.rgb *= 1.0 + 0.05*grain*near - 0.12*near*(1.0 - lb(0.004, 0.996, fract(p.x), fwidth(p.x))*lb(0.004, 0.996, fract(p.y), fwidth(p.y))); }
+  else if (k < 15.5){ vec2 p = vW2*1.25; p.x += 0.5*mod(floor(p.y), 2.0); diffuseColor.rgb *= 1.0 + near*(0.05*(sh1(floor(p)) - 0.5) - 0.13*(1.0 - lb(0.02, 0.98, fract(p.x), fwidth(p.x))*lb(0.02, 0.98, fract(p.y), fwidth(p.y)))); snowy = 0.8; }
+  else if (k < 16.5){ diffuseColor.rgb = mix(vec3(0.50, 0.64, 0.36), vec3(0.60, 0.72, 0.42), sn(vW2*0.8))*(0.92 + 0.16*sn(vW2*8.0)*near); snowy = 0.95; }
+  else { diffuseColor.rgb *= mix(1.0, 0.82 + 0.36*sh1(floor(vW2*6.0)), near); snowy = 0.7; }
+  if (k < 12.5) diffuseColor.rgb *= 1.0 - 0.25*uWet;
+} else if (vS.w < 2.5 || (vS.w > 4.5 && vS.w < 5.5)){
   // asphalt: large lighter and darker areas, repair patches, fine grain close up
   float broad = sn(vW2*0.06), grain = sn(vW2*9.0) - 0.5;
   diffuseColor.rgb *= 0.96 + 0.08*broad + 0.12*grain*near;
@@ -798,7 +846,7 @@ else {
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow*snowy*(0.75 + 0.35*sn(vW2*0.35)));`)
       .replace("#include <dithering_fragment>", FOG_GLSL);
   };
-  mat.customProgramCacheKey = () => "city-street-4";
+  mat.customProgramCacheKey = () => "city-street-5";
   return mat;
 }
 // heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
@@ -840,8 +888,10 @@ function streetHeights(ln, kind){
   }
   return O.length ? res : O;
 }
-const ST_COL = {asphalt:[0.47,0.49,0.52], walk:[0.86,0.84,0.79], path:[0.90,0.84,0.72],
+const ST_COL = {asphalt:[0.47,0.49,0.52], walk:[0.80,0.785,0.75], path:[0.90,0.84,0.72],
                 tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
+const ST_FLAT = {a:[10, 0.47,0.49,0.52], s:[11, 0.62,0.60,0.575], p:[12, 0.70,0.67,0.63], g:[13, 0.82,0.75,0.62], c:[14, 0.63,0.63,0.61], w:[15, 0.80,0.785,0.75], t:[16, 0.55,0.68,0.39], b:[17, 0.55,0.51,0.47]};
+const ST_LIGHT = [10, 0.57,0.585,0.60], MARK_W = [0.06, 0.06, 0.25, 0.06, 2.0, 0.05, 0.13];              // asphalt of paths and car parks; half widths of the markings
 // cut a piece of track into parts with grass and parts with paving: [points, own bed?, metres from the start]
 function trackBeds(pts, len, G){
   const n = Math.max(1, Math.round(len/3)), own = [], ln = {pts, len};
@@ -872,14 +922,16 @@ function overhead(pts, len, r, wire, masts){
   }
 }
 const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
-function buildChunkStreets(list, G){
+const tramOn = ln => { const m = ln[ln.length >> 1]; return !!segAt(m[0]*C_KX, m[1]*C_KY, 1.5, r => r.kind === "tram"); };
+function buildChunkStreets(list, G, near, key){
   const B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
   let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
   const toLocal = ([lon, lat, z, corner]) => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
     return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0, corner ?? 1];
   };
-  const binOf = (kindW, a, b, join) => { const k = kindW === 3 ? "walk" : kindW === 4 ? "path" : kindW > 5 ? "track" : "road"; return B[Math.abs(a) > 0.06 || Math.abs(b) > 0.06 ? k + "R" : join && k !== "path" ? k + "J" : k]; };
+  let bin = null, kin = "road";
+  const binOf = (kindW, a, b, join) => { if (bin && Math.abs(a) <= 0.06 && Math.abs(b) <= 0.06) return B[bin]; const k = kindW > 9.5 ? kin : kindW === 3 ? "walk" : kindW === 4 ? "path" : kindW > 5 ? "track" : "road"; return B[Math.abs(a) > 0.06 || Math.abs(b) > 0.06 ? k + "R" : join && k !== "path" ? k + "J" : k]; };
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
     let u = uStart;
@@ -920,12 +972,37 @@ function buildChunkStreets(list, G){
       }
     }
   };
+  // the finished areas of this square
+  const F = STREETS.polys.get(key), [X0, Y0] = key ? key.split(",").map(v => v*C_CHUNK) : [0, 0], at2 = p => toLocal([p[0], p[1], 0, 1]);
+  if (F){
+    const area = (t, light) => { const [kind, ...col] = light && t[0] === "a" ? ST_LIGHT : ST_FLAT[t[0]], {P, C, S, E} = B.flat, z = light ? 0.10 : 0.13;
+      for (const rings of t[1]){ const R = rings.map(q => deltas(q, X0, Y0).map(p => { const v = at2(p); return new THREE.Vector2(v[0], v[1]); })), all = R.flat();
+        for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ P.push(all[i].x, all[i].y, z); C.push(...col); S.push(0, 0, 0, kind); E.push(0, 0, 0, 0); } } };
+    bin = "flat"; for (const t of F.p || []) area(t, true);
+    for (const q of F.s || []) ribbon(deltas(q, X0, Y0).map(at2), -1.5, 1.5, 0.1, ST_COL.rail, 7, 1.5, 0);
+    for (const t of F.r || []) area(t, false);
+    bin = "mark"; const line = (q, ty) => { const w = MARK_W[ty], o = w + 0.12; total = ty; ribbon(deltas(q, X0, Y0).map(at2), -o, o, 0.13, [1, 1, 1], 20, w, 0); };
+    for (const q of F.k || []) line(q, 6); for (const [ty, q] of F.m || []) line(q, ty);
+    bin = null; total = 0;
+  }
   for (const r of list){
-    const pts = streetHeights(r.ln, r.kind).map(toLocal), hw = r.w/2;
+    const pts = (r.done ? r.ln.map(p => [p[0], p[1], 0, 1]) : streetHeights(r.ln, r.kind)).map(toLocal), hw = r.w/2;
     let len = 0; for (let i = 0; i + 1 < pts.length; i++) len += Math.hypot(pts[i+1][0] - pts[i][0], pts[i+1][1] - pts[i][1]);
     total = len;
     j0 = j1 = ex = uStart = 0;
+    if (r.done){                                          // its area is drawn already: only for cars and people
+      if (r.kind === "path"){ if (len > 14) lanes.push({pts, len, cls:"path", hw, walk:0, path:true, bridge:false, r}); }
+      else if (len > 18) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:r.sides ? hw + 1.1 : 0, sides:r.sides, j0, j1, bridge:false, r});
+      continue;
+    }
     if (r.kind === "tram" || r.kind === "rail"){
+      if (built(r.ln[0][0]*C_KX, r.ln[0][1]*C_KY)){       // on the finished streets only the rails are missing; on bridges and ramps also the bed
+        uStart = (r.u0 || 0) % 1950; ex = 1; overhead(pts, len, r, wire, masts); bin = "rail"; const bw = hw + 0.45, up = pts.some(p => Math.abs(p[2]) > 0.06);
+        if (r.kind === "rail") ribbon(pts, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0);
+        else if (!up) ribbon(pts, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0);
+        else for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : part.road ? 2 : 0; uStart = ((r.u0 || 0) + u) % 1950; ribbon(part, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0); }
+        bin = null; continue;
+      }
       uStart = (r.u0 || 0) % 1950;                       // the pattern runs on from piece to piece
       overhead(pts, len, r, wire, masts);
       const bw = hw + 0.45;                              // beds of tracks side by side touch each other
@@ -938,6 +1015,12 @@ function buildChunkStreets(list, G){
       let run = []; for (const p of [...pts, null]){ if (p && !(p[2] < 0.05 && overCut(p, G))) run.push(p); else { if (run.length > 1) ribbon(run, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); run = []; } }
       continue;
     }
+    if (r.sf){                                             // a finished street where it runs over a bridge or ramp: its own surface, a pavement on each side, flush with the street-level part
+      const path = r.kind === "path", [kw, ...cl] = r.sf === "a" ? path ? ST_LIGHT : [0, ...ST_COL.asphalt] : ST_FLAT[r.sf], sw = path ? 0 : ST_WALK[r.cls]; kin = path ? "path" : "road";
+      if (sw) for (const s of [1, -1]) if (r.sides & (s > 0 ? 1 : 2)) ribbon(pts, Math.min(s*(hw - 0.1), s*(hw + sw)), Math.max(s*(hw - 0.1), s*(hw + sw)), 0.1, ST_COL.walk, 3, sw/2, s*(hw + sw/2));
+      ribbon(pts, -hw, hw, path ? 0.1 : 0.13, cl, kw || (r.oneway || tramOn(r.ln) ? 2 : 1), hw, 0); kin = "road";
+      if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:path ? 0 : sw && r.sides ? hw + sw/2 : 0, sides:r.sides, path, j0, j1, bridge:true, r}); continue;
+    }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); if (len > 30) lanes.push({pts, len, cls:"path", hw, walk:0, path:true, bridge:r.bridge}); continue; }
     const col = ST_COL.asphalt;                         // one colour: streets that meet become one surface
     // real junctions only (three or more arms): there the markings stop and the crossing and stop line lie
@@ -949,7 +1032,7 @@ function buildChunkStreets(list, G){
       ribbon(pts, -hw - sw, hw + sw, 0.1, ST_COL.walk, 3, hw + sw, 0);
       joins(pts, hw + sw, 0.1, ST_COL.walk, 3);
     }
-    if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:sw ? hw + sw/2 : 0, j0, j1, bridge:r.bridge});
+    if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:sw ? hw + sw/2 : 0, j0, j1, bridge:r.bridge, r});
   }
   const g = new THREE.BufferGeometry(), at = {}; let nV = 0; for (const k of ST_BINS){ at[k] = nV; nV += B[k].P.length/3; }
   for (const [name, q, n] of [["position", "P", 3], ["color", "C", 3], ["suv", "S", 4], ["slen", "E", 4]]){
@@ -957,7 +1040,7 @@ function buildChunkStreets(list, G){
   const nrm = new Float32Array(nV*3); for (let i = 2; i < nrm.length; i += 3) nrm[i] = 1;
   g.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
   ST_PASSES.forEach(([bin], i) => { if (B[bin].P.length) g.addGroup(at[bin], B[bin].P.length/3, i); });
-  return {g, lanes:Object.assign(lanes, {wire, masts})};
+  return {g, lanes:Object.assign(lanes, {wire, masts, slots:(F?.c || []).map(([x, y, a]) => { const p = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]); return [p[0], p[1], a/100]; })})};
 }
 
 /* ---------------- chunk management (shared by buildings and streets) ---------------- */
@@ -999,7 +1082,7 @@ function cityChunks(D, opts){
     if (ch && ch.ver === ver && ch.near === nearK){ ch.mesh.visible = true; ch.used = t0; continue; }
     if (performance.now() - t0 > budget){ if (ch) ch.mesh.visible = true; continue; }
     const list = D.idx.get(w.k) || [];
-    const built = buildFn(list, D.G, nearK);
+    const built = buildFn(list, D.G, nearK, w.k);
     if (ch){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); }
     const mesh = new THREE.Mesh(built.g || built, opts.material);
     mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
@@ -1108,7 +1191,7 @@ function refreshTraffic(G){
     if (ln.walk || ln.path){
       const np = Math.floor(ln.len/(ln.path ? 75 : 60));
       for (let i = 0; i < np && peds.length < capP; i++){
-        const side = ln.path ? 0 : hash2(seed, i, 19) < 0.5 ? 1 : -1, off = ln.path ? (hash2(seed, i, 23) - 0.5)*1.2 : side*(ln.walk + (hash2(seed, i, 23) - 0.5)*0.8);
+        const side = ln.path ? 0 : ln.sides && ln.sides < 3 ? (ln.sides === 1 ? 1 : -1) : hash2(seed, i, 19) < 0.5 ? 1 : -1, off = ln.path ? (hash2(seed, i, 23) - 0.5)*1.2 : side*(ln.walk + (hash2(seed, i, 23) - 0.5)*0.8);
         const runs = walkRuns(ln, side, G); if (!runs.length) continue;
         const [s0, s1] = runs[Math.floor(hash2(seed, i, 53)*runs.length)];                 // the stretch between two streets or tracks: they walk it up and down
         peds.push({s0, s1, off, k:hash2(seed, i, 37) < 0.5 ? 1 : 0, ph:hash2(seed, i, 39)*6, ln, s:s0 + hash2(seed, i, 11)*(s1 - s0), dir:hash2(seed, i, 13) < 0.5 ? 1 : -1, v:1.1 + 0.5*hash2(seed, i, 17),
@@ -1119,24 +1202,26 @@ function refreshTraffic(G){
   // parked cars along the kerb, street lamps, masts of the overhead wire
   const stops = []; if (typeof STOPS3D !== "undefined" && STOPS3D.list) for (const s of STOPS3D.list){ const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) < 1500) stops.push([x, y]); }
   // a parked car must not stand on another road, a path, a track, at a corner or near a stop
-  const parkOk = (ln, x, y, a) => { if (stops.some(q => Math.abs(q[0] - x) < 28 && Math.abs(q[1] - y) < 28)) return false;
-    for (const d of [-2.6, 0, 2.6]){ const [X, Y] = localKX(G, x + Math.cos(a)*d, y + Math.sin(a)*d); if (segAt(X, Y, 2.6, (r, s) => isTrack(r) || r.kind === "path" || (r.kind === "road" && Math.abs(s.dx*Math.cos(a) + s.dy*Math.sin(a)) < 0.94)) || segAt(X, Y, -0.9, isRoad)) return false; }
+  const parkOk = (ln, x, y, a, own) => { if (stops.some(q => Math.abs(q[0] - x) < 28 && Math.abs(q[1] - y) < 28)) return false;
+    for (const d of [-2.6, 0, 2.6]){ const [X, Y] = localKX(G, x + Math.cos(a)*d, y + Math.sin(a)*d); if (segAt(X, Y, 2.6, (r, s) => isTrack(r) || r.kind === "path" || (r.kind === "road" && Math.abs(s.dx*Math.cos(a) + s.dy*Math.sin(a)) < 0.94)) || segAt(X, Y, -0.9, r => isRoad(r) && r !== own)) return false; }
     return true; };
-  const parked = [], lamps = [], masts = [], capK = phone ? 70 : 170, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
+  let slotN = 0; const parked = [], lamps = [], masts = [], capK = phone ? 110 : 330, capS = phone ? 50 : 180, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
   for (const ch of chunks){
     for (const m of ch.extra.masts || []) if (masts.length < capM && mastOk(m, G) && !masts.some(q => Math.abs(q[0] - m[0]) < 4.4 && Math.abs(q[1] - m[1]) < 4.4)) masts.push(m);
+    ch.extra.slots?.forEach(([x, y, a], i) => {           // the real parking spaces
+      if (slotN >= capS || hash2(Math.round(x), Math.round(y), 41) > 0.5) return; slotN++; const r = hash2(Math.round(x), i, 43); parked.push([x, y, a + (r*50 % 1 < 0.5 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(i, Math.round(y), 47)*CAR_COLS.length)]]); });
     for (const ln of ch.extra){
       const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
       const share = ln.bridge ? 0 : PARKED[ln.cls] || 0;
       if (share && ln.len > 30) for (const side of [-1, 1]) for (let s = 18, i = 0; s < ln.len - 18 && parked.length < capK; s += 6.4, i++){
         if (hash2(seed + side, i, 41) > share) continue;
-        const [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 0.15)); if (Math.abs(z) > 0.05 || !parkOk(ln, x, y, a)) continue;
+        const [x, y, a, z] = lanePoint(ln, s, side*(ln.r.done ? ln.hw - 0.75 : ln.hw + 0.15)); if (Math.abs(z) > 0.05 || !parkOk(ln, x, y, a, ln.r.done && ln.hw > 2.9 ? ln.r : null)) continue;
         const r = hash2(seed + side, i, 43);
         parked.push([x, y, a + (side > 0 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(seed + side, i, 47)*CAR_COLS.length)]]);
       }
       const gap = LANE_LAMP[ln.cls];
       if (gap && ln.walk) for (let s = gap*0.5, i = 0; s < ln.len && lamps.length < capL; s += gap, i++){
-        const side = i % 2 ? 1 : -1, [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + 1.25)); if (Math.abs(z) > 0.05 || nearTram(x, y, masts)) continue;
+        const side = ln.sides && ln.sides < 3 ? (ln.sides === 1 ? 1 : -1) : i % 2 ? 1 : -1, [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + (ln.r.done ? 0.6 : 1.25))); if (Math.abs(z) > 0.05 || nearTram(x, y, masts)) continue;
         { const [X, Y] = localKX(G, x, y); if (segAt(X, Y, 0.4, r => isRoad(r) || isTrack(r))) continue; }
         lamps.push([x, y, a - side*Math.PI/2, z, 1]);
       }
@@ -1170,7 +1255,7 @@ const mastOk = (m, G) => { const [X, Y] = localKX(G, m[0], m[1]); return !segAt(
 // where in the road can cars of this direction drive without being on tram tracks? null: nowhere
 function freeLane(ln, dir, G){
   let c = ln.free; if (!c || c.n !== CITYLOOK.s.reg.size) c = ln.free = {n:CITYLOOK.s.reg.size}; if (c[dir] !== undefined) return c[dir];
-  const std = ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45);
+  const std = ln.oneway ? 0 : Math.min(1.8, ln.hw*0.45, ln.r?.done && PARKED[ln.cls] ? Math.max(1.05, ln.hw - 2.7) : 9);
   for (const lane of ln.oneway ? [0, 1.6, -1.6, 2.6, -2.6] : [std, ln.hw - 1.2]){
     if (Math.abs(lane) > ln.hw - 1) continue; let bad = 0, n = 0;
     for (let s = 3; s < ln.len; s += 7, n++){ const [x, y, a] = lanePoint(ln, s, -dir*lane), [X, Y] = localKX(G, x, y); if (segAt(X, Y, 1.0, (r, q) => isTrack(r) && Math.abs(q.dx*Math.cos(a) + q.dy*Math.sin(a)) > 0.8)) bad++; }
@@ -1242,13 +1327,15 @@ const cityStreetsLayer = {
   renderSafe(gl, matrix){
     if (typeof POV !== "undefined" && POV.tunnel) return;             // riding through the City Tunnel
     const z = map.getZoom();
+    if (!STREETS.files) return;
+    if (z >= 14.6 && performance.now() - (STREETS.at || 0) > 300){ STREETS.at = performance.now(); streetFiles(); }
     applyAtmosphereToScene(this); cityGrade(this);
     const SU = this.mats.u; SU.uNight.value = atm.night; SU.uSnow.value = atm.snow ? 1 : 0; SU.uWet.value = atm.snow ? 0 : atm.wet || 0;
     const phone = phoneish();
     if (CITYLOOK.s.reg && !CITYLOOK.s.tracks && typeof TRACKS !== "undefined" && TRACKS) CITYLOOK.s.featDirty = true;
     if (!CITYLOOK.s.brReady && typeof BRIDGES !== "undefined" && BRIDGES.O){ CITYLOOK.s.brReady = true; CITYLOOK.s.ver++; }
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6, verOf:streetSquareVer,
-                        featFn:cityStreetFeatures, buildFn:(l, G) => buildChunkStreets(l, G), layer:this, material:this.mats});
+                        featFn:cityStreetFeatures, buildFn:buildChunkStreets, layer:this, material:this.mats});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.s, o, m0); placeGround(this, o, m0);
     // traffic
