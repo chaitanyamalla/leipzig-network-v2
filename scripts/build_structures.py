@@ -6,12 +6,14 @@ Usage: build_structures.py heights.json water.json public/tracks.json public/bri
 
 Items {"k": kind, "b": type, "w": width m, "q": points}; q is delta coded: [lon, lat, z, dlon, dlat, dz, ...] in 1e-6 degrees / 2 cm.
   b 1 deck (h 1: heights only, part of a slab)   b 4 water           b 6 wall {u: under a slab, f: railing}    b 7 slab {q, t, e: edges, f: railing}
-  b 8 height profile of a line                   (the ground opens wherever a b 11 surface is low)            b 10 tunnel mouth {a: direction}
-  b 11 ground surface {q, t, c: rail | tram | road | path | bank}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
+  b 8 height profile of a line                   (the ground opens wherever a b 11 surface is low)            b 10 tunnel mouth {a: direction, t: tracks of a portal, metres beside its middle}
+  b 11 ground surface {q, t, c: rail | tram | road | path | bank | hill | walk}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
 """
-import json, math, sys
+import json, math, os, sys
 from collections import defaultdict, Counter
 import numpy as np, shapely
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from shapely import LineString, Point, Polygon, STRtree, box
 from shapely.ops import unary_union
 
@@ -44,6 +46,39 @@ def enc(pts):
 for l in H:
     for p in l["p"]: a = abs(p[2]); p[2] = 0.0 if a <= 0.35 else math.copysign(2*(a - 0.35) if a < 0.7 else a, p[2])
 
+# ---- where railway tracks go underground (City Tunnel): the ramp runs down to the portal, both tracks at the same depth
+key = lambda p: (round(p[0], 1), round(p[1], 1))
+deep = set()                                                     # long railway tunnels: their inside has no height of its own
+for li, l in enumerate(H):
+    if l["k"] == "rail" and 2 in l["f"] and all(abs(p[2]) < 0.01 for p, f in zip(l["p"], l["f"]) if f == 2): deep |= {(li, j) for j, f in enumerate(l["f"]) if f == 2}
+PORTAL, RAMP = -5.9, 150.0
+near_n = defaultdict(list); inner = {key(q) for li, j in deep for q in H[li]["p"][j:j+2]}; portal = []
+for li, l in enumerate(H):
+    if l["k"] == "rail":
+        for j in range(len(l["p"]) - 1):
+            if l["f"][j] == 0: a, b = l["p"][j], l["p"][j+1]; near_n[key(a)].append((a, b)); near_n[key(b)].append((b, a))
+for n in inner & set(near_n):                                    # the next points outside lie deep: a portal
+    out_ = [q for p, q in near_n[n] if math.dist(p[:2], q[:2]) > 0.05]
+    if not [q for q in out_ if q[2] < -2.5] and not any(b[2] < -2.5 for q in out_ for _, b in near_n[key(q)]): continue
+    o = max(out_, key=lambda q: math.dist(q[:2], n)); todo, seen = [(0.0, n)], {}
+    while todo:
+        todo.sort(); d, m = todo.pop(0)
+        if m in seen or d > RAMP: continue
+        seen[m] = d
+        for p, q in near_n[m]:
+            z = PORTAL*(1 - d/RAMP); p[2] = min(p[2], z); todo.append((d + math.dist(p[:2], q[:2]), key(q)))
+    far = max((m for m, d in seen.items() if d < 22), key=lambda m: seen[m]); a = math.atan2(n[1] - far[1], n[0] - far[0])          # looking into the tunnel
+    portal.append((*n, a, min(p[2] for p, _ in near_n[n])))
+print("portals", [(round(LON0 + x/KX, 5), round(LAT0 + y/KY, 5), round(a, 2), round(z, 1)) for x, y, a, z in portal])
+
+# connected low bumps that never become a real bridge, embankment or cutting (1.6 m) are plain street level
+q_ = [(p, q) for l in H for p, q in zip(l["p"], l["p"][1:]) if p[2] or q[2]]
+g_ = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q in q_])); a_, b_ = STRtree(g_).query(g_, predicate="dwithin", distance=6)
+n_, lab = connected_components(coo_matrix((np.ones(len(a_)), (a_, b_)), shape=(len(q_),)*2), directed=False)
+top_ = np.zeros(n_); np.maximum.at(top_, lab, np.array([max(abs(p[2]), abs(q[2])) for p, q in q_]))
+flat_ = np.where(top_[lab] < 1.6)[0]; print("flattened km", round(shapely.length(g_[flat_]).sum()/1000, 1), "areas", int((top_ < 1.6).sum()))
+for i in flat_: q_[i][0][2] = q_[i][1][2] = 0.0
+
 # ---- edges
 E = []                                                           # (line, j, a, b, flag, za, zb)
 for li, l in enumerate(H):
@@ -53,10 +88,6 @@ for li, l in enumerate(H):
     l["b"] = bk.tolist()
     for j, (a, b) in enumerate(zip(P, P[1:])):
         if math.dist(a[:2], b[:2]) > 0.05: E.append((li, j, a, b, l["f"][j]))
-# length of each tunnel run: long railway ones are the City Tunnel
-deep = set()
-for li, l in enumerate(H):
-    if l["k"] == "rail" and 2 in l["f"] and all(abs(p[2]) < 0.01 for p, f in zip(l["p"], l["f"]) if f == 2) : deep |= {(li, j) for j, f in enumerate(l["f"]) if f == 2}
 geo = shapely.linestrings(np.array([[e[2][:2], e[3][:2]] for e in E])); tree = STRtree(geo)
 hw = np.array([H[e[0]]["w"]/2 for e in E]); kd = np.array([H[e[0]]["k"] for e in E]); fl = np.array([e[4] for e in E])
 zm = np.array([(e[2][2] + e[3][2])/2 for e in E]); dp = np.array([(e[0], e[1]) in deep for e in E])
@@ -157,8 +188,10 @@ def surface(sel, sign, cell):
     rest = core
     if "road" in parts: r = parts["road"].difference(railp).buffer(1.2, quad_segs=2).buffer(-1.2, quad_segs=2).simplify(0.3); r = areas(fit(r, zcore).intersection(core)); out += [("road", *m) for m in level(r)]; rest = areas(rest.difference(r))
     if "path" in parts: r = fit(parts["path"].simplify(0.2), zcore); r = areas(r.intersection(rest)); out += [("path", *m) for m in level(r)]; rest = areas(rest.difference(r))
-    near_rail = railp.buffer(6, quad_segs=2)                      # gravel only beside tracks; between two carriageways lies a green strip
-    out += [("rail", *m) for m in level(rest.intersection(near_rail))] + [("bank", *m) for m in level(rest.difference(near_rail))]
+    for k in ("rail", "tram"):                                    # gravel only beside railway tracks, paving beside trams; between two carriageways lies a green strip
+        m = sel[kd[sel] == k]
+        if len(m): r = unary_union(list(shapely.buffer(geo[m], hw[m] + 0.36))).buffer(6 if k == "rail" else 3, quad_segs=2); out += [(k, *q) for q in level(rest.intersection(r))]; rest = areas(rest.difference(r))
+    out += [("bank", *m) for m in level(rest)]
     def zbank(V):
         p = shapely.points(V); z = height(V[:, 0], V[:, 1])[0]; dc = shapely.distance(p, dcore); db = shapely.distance(p, bound)
         return np.where((db < 0.12) & (dc > 0.25), 0, np.where(dc < 0.25, z, z*np.clip(db/(db + dc + 1e-6), 0, 1)))
@@ -256,6 +289,12 @@ def tris(q):
             if k not in idx: idx[k] = len(v); v.append(k)
             t.append(idx[k])
     return v, t
+def undt(d):
+    t, a = [], 0
+    for i in range(0, len(d), 3): a += d[i]; t += [a, a + d[i+1], a + d[i+2]]
+    return t
+
+
 def dt(t):                                                       # triangles: first corner from the last triangle's, the others from the first
     o, p = [], 0
     for i in range(0, len(t), 3): a, b, c = map(int, t[i:i+3]); o += [a - p, b - a, c - a]; p = a
@@ -303,8 +342,6 @@ for w, who in wallH: items.append({"k": str(who[0]), "b": 6, "w": 1, "q": enc(w)
 deg = defaultdict(set)
 for i, e in enumerate(E):
     for p in (e[2], e[3]): deg[(round(p[0], 1), round(p[1], 1), H[e[0]]["k"])].add((int(fl[i]), i))
-for li, j in deep:                                               # the City Tunnel itself is not in the edges
-    for p in H[li]["p"][j:j+2]: deg[(round(p[0], 1), round(p[1], 1), H[li]["k"])].add((2, -1))
 nm = 0
 for (x, y, k), s in deg.items():
     fs = {f for f, _ in s}
@@ -332,6 +369,56 @@ for li, l in enumerate(H):
             if l["k"] in ("rail", "tram") and not len(drawn.query(LineString([p[:2] for p in q]).interpolate(0.5, normalized=True), predicate="dwithin", distance=1.5)): it["rail"] = 1       # a track the page does not draw itself
             items.append(it); np_ += 1
         j = k + 1
+# ---- the banks and the mound of the Völkerschlachtdenkmal (build_hill.py)
+hill = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hill.json")
+if os.path.exists(hill):
+    for h in json.load(open(hill))["items"]: items.append({"k": "path", "b": 11, "w": 1, "c": h["c"], "q": enc(h["v"]), "t": dt(h["t"])})
+# ---- the portals: one front across both tracks; what lies low behind it goes, the page draws the tube there
+def dec(q):
+    o, a = [], [0, 0, 0]
+    for i in range(0, len(q), 3): a = [a[k] + q[i+k] for k in range(3)]; o.append(((a[0]/1e6 - LON0)*KX, (a[1]/1e6 - LAT0)*KY, a[2]/50))
+    return o
+todo = list(portal)
+while todo:
+    g = [todo.pop(0)]; g += [q for q in todo if math.dist(q[:2], g[0][:2]) < 14 and math.cos(q[2] - g[0][2]) > 0.8]; todo = [q for q in todo if q not in g]
+    a = math.atan2(sum(math.sin(q[2]) for q in g), sum(math.cos(q[2]) for q in g)); c, s_ = math.cos(a), math.sin(a)
+    U = [q[0]*c + q[1]*s_ for q in g]; V_ = [-q[0]*s_ + q[1]*c for q in g]; u0 = min(U) - 2.5; mid = (min(V_) + max(V_))/2; half = (max(V_) - min(V_))/2 + 3.1; z = min(q[3] for q in g)
+    at = lambda u, v: (u*c - v*s_, u*s_ + v*c)
+    R = Polygon([at(u0, mid - half - 13), at(u0 + 45, mid - half - 13), at(u0 + 45, mid + half + 13), at(u0, mid + half + 13)]); shapely.prepare(R); new = []
+    for it in items:
+        if it["b"] not in (6, 11): new.append(it); continue
+        P = dec(it["q"]); m = shapely.box(min(p[0] for p in P), min(p[1] for p in P), max(p[0] for p in P), max(p[1] for p in P))
+        if not R.intersects(m): new.append(it); continue
+        if it["b"] == 6:
+            run = []; runs = []
+            for k in range(len(P) - 1):
+                n = max(1, int(math.dist(P[k][:2], P[k+1][:2])/0.5))
+                for h in range(n):
+                    p, q = ([P[k][w] + (P[k+1][w] - P[k][w])*t/n for w in range(3)] for t in (h, h + 1))
+                    if R.contains(Point((p[0] + q[0])/2, (p[1] + q[1])/2)) and p[2] < 0.5: run = []; continue
+                    if not run: run = [k, p]; runs.append(run)
+                    run.append(q)
+            for run in runs: L_ = thin(run[1:]); new.append({**{k: v for k, v in it.items() if k not in "quf"}, "q": enc(L_), **{k: [it[k][run[0]]]*(len(L_) - 1) for k in "uf" if k in it}})
+            continue
+        T_ = undt(it["t"]); v2, t2 = [], []
+        for k in range(0, len(T_), 3):
+            tr = [P[w] for w in T_[k:k+3]]; q = Polygon([p[:2] for p in tr])
+            if min(p[2] for p in tr) > -0.05 or q.area < 1e-4 or not R.intersects(q): parts_ = [tr]
+            else:
+                M = np.linalg.solve(np.array([[p[0] - tr[0][0], p[1] - tr[0][1], 1] for p in tr]), [p[2] for p in tr])
+                parts_ = [[(x, y, float(M @ [x - tr[0][0], y - tr[0][1], 1])) for x, y in w.exterior.coords[:3]] for w in cut(q.difference(R)) if w.area > 0.01]
+            for w in parts_:
+                for p in w: t2.append(len(v2)); v2.append(p)
+        if t2:
+            idx, v3, t3 = {}, [], []
+            for w in t2:
+                k = tuple(round(x, 2) for x in v2[w]);
+                if k not in idx: idx[k] = len(v3); v3.append(v2[w])
+                t3.append(idx[k])
+            new.append({**it, "q": enc(v3), "t": dt(t3)})
+    items = new; x, y = at(u0, mid)
+    items = [it for it in items if not (it["b"] == 10 and it["k"] == "rail" and math.dist(dec(it["q"])[0][:2], (x, y)) < 16)]
+    items.append({"k": "rail", "b": 10, "w": round(2*half, 1), "q": enc([(x, y, z)]), "a": round(a, 3), "t": sorted(round(v - mid, 1) for v in V_)})
 json.dump({"source": W0["source"] + "; heights: GeoSN, dl-de/by-2-0", "v": 2, "items": items}, open(sys.argv[4], "w"), separators=(",", ":"))
 sz = Counter()
 for it in items: sz[it["b"]] += len(json.dumps(it, separators=(",", ":")))

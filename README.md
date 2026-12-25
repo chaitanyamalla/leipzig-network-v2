@@ -38,7 +38,8 @@ per physical track. Vehicles follow their route geometry, which lies on the same
 **3D city (`city3d.js`, `scene3d.js`, `models3d.js`):** drawn by the page from the base map's building outlines, streets and
 water: stucco facades with framed windows and shop fronts, gabled and mansard roofs with dormers and chimneys,
 parapets on flat roofs, tram and railway tracks with real rails, platforms with shelters and "H" signs at the
-timetable's stops, and water below street level with ripples and sky reflection. Roof shapes, colours and shop
+timetable's stops, and water with ripples, sky reflection and sloping natural banks (only basins keep a stone edge). Streets are painted in fixed layers
+(pavements, asphalt, track beds, markings, rails), so they join into one surface and do not flicker. Roof shapes, colours and shop
 fronts are generated (the map data has only outlines and heights); landmarks have their own colours.
 `?city=0` shows the plain map look, `?ui=classic` the old panels.
 
@@ -49,7 +50,9 @@ path lies above or below the streets around it. `scripts/build_structures.py hei
 public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls and tunnel mouths.
 Streets themselves stay at height 0, because the city on the page is flat. The two north ramps of the City Tunnel are corrected by hand
 (see the script), because the terrain model has filled one of them in. Vehicles, the ride view and the drawn tracks
-share these heights (`bridgeZ`, `tripZ`, `groundZ`). The weekly job "Build 3D bridges (OSM)" only refreshes `scripts/water.json`.
+share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fall 1.6 m count as plain street level.
+`scripts/build_hill.py` makes `scripts/hill.json`, the banks and the mound of the Völkerschlachtdenkmal, from the same terrain model.
+The job "Build 3D bridges (OSM)" (started by hand) only refreshes `scripts/water.json`.
 The tunnel tube, its stations and the S-Bahn platforms are modelled along the real tracks and simplified.
 
 **Trees:** `public/trees.json` holds the 57,000 trees mapped in OpenStreetMap inside the city, built by

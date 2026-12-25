@@ -15,7 +15,7 @@ const mercOrigin = (lon, lat) => {
 };
 
 /* ---------------- water ---------------- */
-const WATER = {dirty:true, at:0, minZ:14, depth:1.7, G:null};
+const WATER = {dirty:true, at:0, minZ:14, depth:0.55, G:null};
 map.on("sourcedata", e => { if (e.sourceId === vectorSrc && e.tile) WATER.dirty = true; });
 // the map tiles cut the water into pieces: edges along a cut are straight lines on the tile grid, not a bank
 function tileCut(a, b){
@@ -30,9 +30,21 @@ function tileCut(a, b){
   }
   return false;
 }
+// basins with straight or round stone edges (the one at the Völkerschlachtdenkmal, fountains); everything else has a natural bank
+function isBasin(cls, ring, ll, area){
+  if (Math.abs(ll[0][0] - 12.4115) < 0.0022 && Math.abs(ll[0][1] - 51.3135) < 0.0013) return true;
+  if (cls === "river" || area > 20000 || ring.some((p, i) => tileCut(ll[i], ll[(i + 1) % ll.length]))) return false;
+  let best = 0, P = 0, a = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); P += L; if (L > best){ best = L; a = Math.atan2(q[1] - p[1], q[0] - p[0]); } });
+  const U = ring.map(p => p[0]*Math.cos(a) + p[1]*Math.sin(a)), V = ring.map(p => p[1]*Math.cos(a) - p[0]*Math.sin(a));
+  return area/((Math.max(...U) - Math.min(...U))*(Math.max(...V) - Math.min(...V))) > 0.93 || (area < 1200 && 4*Math.PI*area/P/P > 0.88);
+}
 function waterGeometry(){
-  const G = WATER.G, top = [], wall = [], foam = [], kind = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
-  for (const f of map.querySourceFeatures(vectorSrc, {sourceLayer:"water"})){
+  const G = WATER.G, top = [], wall = [], foam = [], kind = [], shore = [], shoreK = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
+  const feats = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}), areas = [];
+  for (const f of feats) if (f.properties?.brunnel !== "tunnel" && f.properties?.class !== "swimming_pool") for (const poly of polysOf(f.geometry)) if (poly[0]?.length > 3){
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of poly[0]){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } areas.push([x0, x1, y0, y1, poly]); }
+  const wet = (lon, lat) => areas.some(a => lon > a[0] && lon < a[1] && lat > a[2] && lat < a[3] && inRings(lon, lat, a[4]));        // where two waters meet there is no bank
+  for (const f of feats){
     if (f.properties?.brunnel === "tunnel" || f.properties?.class === "swimming_pool") continue;
     for (const poly of polysOf(f.geometry)){
       if (!poly[0] || poly[0].length < 4) continue;
@@ -49,26 +61,34 @@ function waterGeometry(){
       for (const t of THREE.ShapeUtils.triangulateShape(v[0], v.slice(1))) for (const k of t) top.push(all[k][0], all[k][1], 0);
       // rivers and lakes with many bends get grass banks and reeds; pools and straight canals keep their stone edge
       const O = rings[0].xy, area = Math.abs(O.reduce((s, p, i) => { const q = O[(i + 1) % O.length]; return s + p[0]*q[1] - q[0]*p[1]; }, 0))/2;
-      const natural = area > 1500 && O.length > 14 ? 1 : 0;
-      if (natural) waterLife(life, rings.map(r => r.xy), area);
-      for (const {ll, xy} of rings) for (let i = 0; i < xy.length; i++){
-        const j = (i + 1) % xy.length;
-        if (tileCut(ll[i], ll[j])) continue;
-        const a = xy[i], b = xy[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (L < 0.05) continue;
-        // the bank, seen from the water side
-        wall.push(b[0], b[1], 0, a[0], a[1], 0, a[0], a[1], -D, b[0], b[1], 0, a[0], a[1], -D, b[0], b[1], -D);
-        for (let k = 0; k < 6; k++) kind.push(natural);
-        const wide = natural ? 5.5 : 1.8, nx = -(b[1] - a[1])/L*wide, ny = (b[0] - a[0])/L*wide;
-        if (natural) for (let s = 1.5, n = 0; s < L; s += 1.7, n++){              // reeds in patches at the edge
-          const x = a[0] + (b[0] - a[0])*s/L, y = a[1] + (b[1] - a[1])*s/L; if (hash2(Math.floor(x/16), Math.floor(y/16), 91) > 0.42) continue;
-          const d = 0.3 + hash2(Math.round(x*3), Math.round(y*3), 92)*1.3; life.reeds.push([x + nx/wide*d, y + ny/wide*d, hash2(Math.round(x*3), Math.round(y*3), 93)]); }
-        for (const [p, e] of [[a, 1], [b, 1], [[b[0] + nx, b[1] + ny], 0], [a, 1], [[b[0] + nx, b[1] + ny], 0], [[a[0] + nx, a[1] + ny], 0]])
-          foam.push(p[0], p[1], e);
+      const natural = isBasin(f.properties?.class, O, rings[0].ll, area) ? 0 : 1;
+      let per = 0; O.forEach((p, i) => { const q = O[(i + 1) % O.length]; per += Math.hypot(q[0] - p[0], q[1] - p[1]); });
+      const slope = natural ? Math.min(2.8, 0.6*area/per) : 0, land = natural ? 3.4 : 0.9;       // width of the bank in the water and on land
+      if (natural && area > 1500) waterLife(life, rings.map(r => r.xy), area);
+      for (const {ll, xy} of rings){
+        const n = xy.length, N = xy.map((p, i) => { const q = xy[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [-(q[1] - p[1])/L, (q[0] - p[0])/L]; }), cut = xy.map((p, i) => { const q = ll[(i + 1) % n], a = ll[i]; return tileCut(a, q) || [0.25, 0.75].every(t => wet(a[0] + (q[0] - a[0])*t - N[i][0]*1.2/C_KX, a[1] + (q[1] - a[1])*t - N[i][1]*1.2/C_KY)); });
+        // direction towards the water at each corner, shared by both edges so that the bank has no gaps
+        const M = xy.map((p, i) => { const a = N[(i + n - 1) % n], b = N[i]; if (cut[i] || cut[(i + n - 1) % n]) return cut[i] ? a : b; const c = 1 + a[0]*b[0] + a[1]*b[1]; return c < 0.45 ? [(a[0] + b[0])*0.7, (a[1] + b[1])*0.7] : [(a[0] + b[0])/c, (a[1] + b[1])/c]; });
+        const off = (i, d) => [xy[i][0] + M[i][0]*d, xy[i][1] + M[i][1]*d];
+        for (let i = 0; i < n; i++){
+          const j = (i + 1) % n; if (cut[i]) continue;
+          const a = xy[i], b = xy[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+          const a1 = off(i, slope), b1 = off(j, slope), z1 = -D - (natural ? 0.1 : 0);
+          wall.push(b[0], b[1], 0, a[0], a[1], 0, a1[0], a1[1], z1, b[0], b[1], 0, a1[0], a1[1], z1, b1[0], b1[1], z1);
+          for (let k = 0; k < 6; k++) kind.push(natural);
+          const a0 = off(i, -land), b0 = off(j, -land);                    // the edge on land: a soft strip of soil and grass, or the stone rim of a basin
+          for (const [p, e] of [[a, 1], [b, 1], [b0, 0], [a, 1], [b0, 0], [a0, 0]]){ shore.push(p[0], p[1], e); shoreK.push(natural); }
+          const [nx, ny] = N[i];
+          if (natural && area > 1500) for (let s = 1.5; s < L; s += 1.7){              // reeds in patches at the edge
+            const x = a[0] + (b[0] - a[0])*s/L, y = a[1] + (b[1] - a[1])*s/L; if (hash2(Math.floor(x/16), Math.floor(y/16), 91) > 0.42) continue;
+            const d = slope*0.75 + hash2(Math.round(x*3), Math.round(y*3), 92)*1.3; life.reeds.push([x + nx*d, y + ny*d, hash2(Math.round(x*3), Math.round(y*3), 93)]); }
+          const wide = natural ? Math.min(6.5, area/per) : 1.2, w0 = slope*0.72, a2 = off(i, w0), b2 = off(j, w0), a3 = off(i, w0 + wide), b3 = off(j, w0 + wide);
+          for (const [p, e] of [[a2, 1], [b2, 1], [b3, 0], [a2, 1], [b3, 0], [a3, 0]]) foam.push(p[0], p[1], e);
+        }
       }
     }
   }
-  return {top, wall, foam, kind};
+  return {top, wall, foam, kind, shore, shoreK};
 }
 const inRings = (x, y, rings) => pointInRing(x, y, rings[0]) && !rings.slice(1).some(r => pointInRing(x, y, r));
 // ducks and swans, and a few rowing boats on the larger waters
@@ -167,10 +187,21 @@ const waterLayer = {
           vec2 q = vP.xy + uOff; float u = q.x + q.y;
           float joint = max(step(0.93, fract(vP.z*2.2)), step(0.95, fract(u*0.55 + floor(vP.z*2.2)*0.5)));
           vec3 stone = uBank*(0.56 + 0.34*k)*(k > 0.86 ? 1.16 : 1.0 - 0.14*joint)*(0.92 + 0.16*wn(vec2(u*1.3, vP.z*3.0)));
-          vec3 grass = mix(uBank*vec3(0.52, 0.46, 0.36), uBank*vec3(0.72, 0.92, 0.50), smoothstep(0.10, 0.50, k + 0.25*wn(vec2(u*0.9, 2.0)) - 0.12))*(0.80 + 0.30*wn(vec2(u*3.0, vP.z*5.0)));
+          float n1 = wn(q*0.55), n2 = wn(q*2.6), h = k + 0.34*(n1 - 0.5) + 0.12*(n2 - 0.5);          // uneven, like a real bank
+          vec3 grass = mix(uBank*vec3(0.62, 0.58, 0.48), uBank*vec3(1.10, 1.06, 0.92), smoothstep(0.10, 0.45, h));
+          grass = mix(grass, uBank*vec3(1.03, 1.23, 1.02), smoothstep(0.50, 0.85, h))*(0.93 + 0.14*n2);
+          float seen = mix(1.0, smoothstep(0.02, 0.30, h), vK);
           vec3 c = mix(stone, grass, vK); c = mix(c, vec3(0.92, 0.95, 0.98), uIce*vK*smoothstep(0.3, 0.7, k)*0.85);
-          gl_FragColor = vec4(c, 1.0); }`}));
-    [this.mask, this.surf, this.foam, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
+          gl_FragColor = vec4(c, seen); }`}));
+    this.shore = new THREE.Mesh(empty(), new THREE.ShaderMaterial({transparent:true, side:THREE.DoubleSide, depthTest:false, depthWrite:false, uniforms:U, vertexShader:`
+        attribute float kind; varying float vE, vK; varying vec2 vQ; void main(){ vE = position.z; vK = kind; vec4 w = modelMatrix*vec4(position.xy, 0.0, 1.0); vQ = w.xy; gl_Position = projectionMatrix*w; }`,
+      fragmentShader:`varying float vE, vK; varying vec2 vQ; uniform vec2 uOff; uniform vec3 uBank; uniform float uIce;
+        ${WATER_NOISE}
+        void main(){ vec2 q = vQ + uOff; float n = wn(q*0.55)*0.6 + wn(q*2.1)*0.4;
+          vec3 soil = uBank*vec3(1.03, 1.23, 1.02)*(0.93 + 0.14*wn(q*2.6)), rim = uBank*1.12*(0.92 + 0.10*step(0.06, fract((q.x + q.y)*0.7)));
+          vec3 c = mix(mix(rim, soil, vK), vec3(0.93, 0.95, 0.98), uIce*0.8);
+          gl_FragColor = vec4(c, mix(1.0, smoothstep(0.12, 0.95, vE + 0.55*(n - 0.5)), vK)); }`}));
+    [this.shore, this.mask, this.surf, this.foam, this.bank].forEach((o, i) => { o.renderOrder = i; o.frustumCulled = false; o.matrixAutoUpdate = false; this.scene.add(o); });
     this.scene.children.forEach(o => { o.material.transparent = true; });       // one queue: drawn strictly in this order
     this.renderer = new THREE.WebGLRenderer({canvas:m.getCanvas(), context:gl, antialias:true});
     this.renderer.autoClear = false;
@@ -188,14 +219,14 @@ const waterLayer = {
     if (WATER.dirty && now - WATER.at > 700){
       WATER.dirty = false; WATER.at = now;
       const g = waterGeometry();
-      for (const [mesh, arr] of [[this.mask, g.top], [this.bank, g.wall], [this.foam, g.foam]]){
+      for (const [mesh, arr] of [[this.mask, g.top], [this.bank, g.wall], [this.foam, g.foam], [this.shore, g.shore]]){
         mesh.geometry.dispose(); mesh.geometry = new THREE.BufferGeometry();
         mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
       }
-      this.bank.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.kind, 1));
+      this.bank.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.kind, 1)); this.shore.geometry.setAttribute("kind", new THREE.Float32BufferAttribute(g.shoreK, 1));
     } else if (WATER.dirty) setTimeout(() => map.triggerRepaint(), 720);
     if (!this.mask.geometry.attributes.position?.count) return;
-    for (const mesh of [this.mask, this.bank, this.foam]) mesh.matrix.makeScale(k, k, k).setPosition(gx, gy, 0);
+    for (const mesh of [this.mask, this.bank, this.foam, this.shore]) mesh.matrix.makeScale(k, k, k).setPosition(gx, gy, 0);
     this.surf.matrix.makeScale(16000, 16000, 1).setPosition(0, 0, -WATER.depth);
     if (POV.on){ const p = mercLocal(G, POV.lon, POV.lat); this.pv = [gx + p[0]*k, gy + p[1]*k, POV.z]; }
     // camera position in metres around the map centre
@@ -376,6 +407,7 @@ function placeGround(L, o, m0){
     for (const it of BRIDGES.items){
       if (it.b !== 11 || !it.p.some(q => q[2] < -0.05)) continue;
       for (let i = 0; i < it.t.length; i += 3){
+        if (![0, 1, 2].some(k => it.p[it.t[i+k]][2] < -0.05)) continue;
         const T = [0, 1, 2].map(k => it.xy[it.t[i+k]]); for (const q of T) open.push(q[0], q[1], 0);
         const X = T.map(q => q[0]), Y = T.map(q => q[1]); for (let a = Math.floor(Math.min(...X)/40) - 1; a <= Math.floor(Math.max(...X)/40) + 1; a++) for (let b = Math.floor(Math.min(...Y)/40) - 1; b <= Math.floor(Math.max(...Y)/40) + 1; b++) cells.add(a + "," + b);
       }

@@ -1,9 +1,8 @@
 name: Build 3D bridges (OSM)
 # Refreshes scripts/water.json (rivers under bridges, input for scripts/build_structures.py) and commits it to main.
 # public/bridges.json itself is built by build_heights.py and build_structures.py from measured heights: do not overwrite it here.
+# Started by hand only (Actions > Run workflow): bridges and water hardly change, a rebuild every few months is enough.
 on:
-  schedule:
-    - cron: "17 4 * * 1"
   workflow_dispatch:
   push:
     branches: [build-bridges]

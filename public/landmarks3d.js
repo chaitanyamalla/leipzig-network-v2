@@ -480,6 +480,6 @@ function placeLandmarks(layer, o, m0){
     if (!M) continue;
     if (M.parent !== layer.scene) layer.scene.add(M);
     M.material = layer.mat; M.visible = near;
-    const s = L.G.m/m0; M.matrix.makeScale(s, s, s).setPosition(x, y, 0);
+    const s = L.G.m/m0; M.matrix.makeScale(s, s, s).setPosition(x, y, (k === "volki" && typeof BRIDGES !== "undefined" && BRIDGES.O ? 4.8 : 0)*s);       // the monument stands on its mound
   }
 }

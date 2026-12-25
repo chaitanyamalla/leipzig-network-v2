@@ -1,9 +1,7 @@
 name: Build track lines (OSM tram + S-Bahn rails)
 # Rebuilds public/tracks.json from the latest OpenStreetMap data and commits it to main.
-# Runs weekly, by hand, or when something is pushed to the build-tracks branch.
+# Started by hand only (Actions > Run workflow), every few months.
 on:
-  schedule:
-    - cron: "43 3 * * 1"
   workflow_dispatch:
   push:
     branches: [build-tracks]

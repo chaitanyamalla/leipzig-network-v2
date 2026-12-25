@@ -1026,6 +1026,8 @@ function bridgeZ(lon, lat, brgDeg, kind, all){             // all: a list that t
 // is this point over a cutting (an opening in the ground)?
 const inOpening = (lon, lat, pad = 0) => { const g = d => { const z = groundZ(lon + d[0]/C_KX, lat + d[1]/C_KY); return z !== null && z < -0.02; };
   return g([0, 0]) || pad > 0 && [[pad, 0], [-pad, 0], [0, pad], [0, -pad]].some(g); };
+// the raised banks and the mound of the Völkerschlachtdenkmal
+const hillZ = (lon, lat) => Math.abs(lon - 12.4122) < 0.0042 && Math.abs(lat - 51.3130) < 0.0026 && BRIDGES.O ? triZ(11, lon, lat) || 0 : 0;
 const onSlab = (lon, lat) => triZ(7, lon, lat) !== null;       // on the street-level slab over a cutting?
 // height of the shaped ground (floor of a cutting, slope, embankment) here; null: plain street level
 const groundZ = (lon, lat) => triZ(11, lon, lat);
@@ -1100,7 +1102,7 @@ function buildBridgeMesh(L, list){
     }
   };
   const BED = {rail:[0.52,0.48,0.43], tram:[0.54,0.51,0.47], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.92);
-  const GROUND = {rail:BED.rail, road:BED.road, path:[0.86,0.81,0.71], bank:[0.57,0.68,0.47]}, PAVE2 = [0.80,0.79,0.76];
+  const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], hill:[0.61,0.72,0.51], walk:[0.86,0.82,0.73]}, PAVE2 = [0.80,0.79,0.76];
   for (const it of list){
     if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
       for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
@@ -1143,6 +1145,25 @@ function buildBridgeMesh(L, list){
       const v = it.xy, Z = 0.04, U = -0.95, PAVE = [0.80,0.79,0.76];
       for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]]; tri([...a, Z], [...b, Z], [...c, Z], PAVE); tri([...a, U], [...c, U], [...b, U], BR_UNDER); }
       it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])); for (let i = 0; i + 1 < q.length; i++){ quad([...q[i], U], [...q[i+1], U], [...q[i+1], Z], [...q[i], Z], BR_SIDE); if (it.f[k][i]) fence([...q[i], Z], [...q[i+1], Z], 1.05); } });
+      continue;
+    }
+    if (it.b === 10 && it.t){                                      // railway portal: a concrete front across both tracks, and the tube behind it running into the dark
+      const [x, y] = it.xy[0], z = it.p[0][2], c = Math.cos(it.a), s = Math.sin(it.a), M = it.w/2, T = Math.min(5.3, -z - 0.35), top = 0.9, deep = Math.min(0, TUNNEL_Z - z), LEN = 60, N = 10;
+      const P3 = (u, w, h) => [x + c*u - s*w, y + s*u + c*w, h], box = (u0, u1, w0, w1, h0, h1, col) => { quad(P3(u0, w1, h0), P3(u0, w0, h0), P3(u0, w0, h1), P3(u0, w1, h1), col); quad(P3(u1, w0, h0), P3(u1, w1, h0), P3(u1, w1, h1), P3(u1, w0, h1), col);
+        quad(P3(u0, w0, h1), P3(u1, w0, h1), P3(u1, w1, h1), P3(u0, w1, h1), col); quad(P3(u0, w0, h0), P3(u1, w0, h0), P3(u1, w0, h1), P3(u0, w0, h1), col); quad(P3(u1, w1, h0), P3(u0, w1, h0), P3(u0, w1, h1), P3(u1, w1, h1), col); quad(P3(u0, w1, h0), P3(u1, w1, h0), P3(u1, w0, h0), P3(u0, w0, h0), col); };
+      const lip = BR_SIDE.map(v => Math.min(1, v*1.1));
+      for (const m of [-1, 1]) box(-0.35, 0.35, m > 0 ? M : -M - 1.4, m > 0 ? M + 1.4 : -M, z - 0.3, top, BR_WALL);          // piers left and right
+      box(-0.35, 0.35, -M, M, z + T, top, BR_WALL); box(-0.6, 0.45, -M - 1.5, M + 1.5, top - 0.35, top, lip);                    // lintel and coping
+      box(-0.5, 0.1, -M, M, z + T - 0.02, z + T + 0.4, lip);
+      fence(P3(0, -M - 1.4, top), P3(0, M + 1.4, top), 1.05);
+      for (const m of [-1, 1]) for (let i = 0; i < 2; i++){           // the walls of the trough in front of it, running out into the measured ones
+        const u0 = -3*i, u1 = u0 - 3, g = u => z - 0.3 + 0.036*-u; box(u1, u0, m > 0 ? M : -M - 0.4, m > 0 ? M + 0.4 : -M, g(u0), 0.32, BR_WALL); }
+      const f = i => Math.pow(1 - i/N, 2.4), zz = i => z + deep*i/N, at = i => LEN*i/N, shade = (col, k) => col.map(v => v*k);
+      for (let i = 0; i < N; i++){ const u0 = at(i), u1 = at(i + 1), a0 = zz(i) + 0.02, a1 = zz(i + 1) + 0.02, k = 0.06 + 0.5*f(i + 0.5);
+        quad(P3(u0, M, a0), P3(u0, -M, a0), P3(u1, -M, a1), P3(u1, M, a1), shade(BED.rail, k)); quad(P3(u0, M, a0 + T), P3(u1, M, a1 + T), P3(u1, -M, a1 + T), P3(u0, -M, a0 + T), shade(BR_WALL, k*0.6));
+        for (const m of [-M, M]){ quad(P3(u0, m, a0), P3(u1, m, a1), P3(u1, m, a1 + T), P3(u0, m, a0 + T), shade(BR_WALL, k)); quad(P3(u0, m*0.985, a0 + 2.9), P3(u1, m*0.985, a1 + 2.9), P3(u1, m*0.985, a1 + 3.0), P3(u0, m*0.985, a0 + 3.0), i % 2 ? shade(BR_WALL, k) : [0.95, 0.86, 0.62]); }        // lamps along the wall
+        for (const w of it.t) for (const r of [-0.72, 0.72]) quad(P3(u0, w + r + 0.05, a0 + 0.12), P3(u0, w + r - 0.05, a0 + 0.12), P3(u1, w + r - 0.05, a1 + 0.12), P3(u1, w + r + 0.05, a1 + 0.12), shade(BR_STEEL, Math.min(1, k + 0.25))); }
+      quad(P3(LEN, M, zz(N)), P3(LEN, -M, zz(N)), P3(LEN, -M, zz(N) + T), P3(LEN, M, zz(N) + T), [0.02, 0.02, 0.025]);
       continue;
     }
     if (it.b === 10){                                              // tunnel mouth: a dark opening in a concrete frame
@@ -2601,7 +2622,7 @@ function packTrees(trees){
              leafyC:new Float32Array(nL*3), coniferC:new Float32Array(nC*3), n:{leafy:0, conifer:0}};
   trees.forEach((t, i) => {
     const k = t.mk/G.m, w = t.h*(t.conif ? 0.9 : 1.05);
-    v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, 0); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
+    v.set((t.mx - G.x)/G.m, -(t.my - G.y)/G.m, hillZ(t.lon, t.lat)*k); e.set(0, 0, t.rot); q.setFromEuler(e); s.set(w*k, w*k, t.h*k);
     m4.compose(v, q, s); m4.toArray(P.trunk, i*16);
     const kind = t.conif ? "conifer" : "leafy", [a, b] = TREE_GREEN[kind], j = P.n[kind]++;
     m4.toArray(P[kind], j*16);
