@@ -1168,7 +1168,7 @@ function buildBridgeMesh(L, list){
     }
     if (it.b === 18){                                              // steel truss arch: two arches of two chords each, hangers to the street, bracing above
       const [a, b] = it.xy, z0 = it.p[0][2], z1 = it.p[1][2], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0])/len, dy = (b[1] - a[1])/len, N = 16, M = it.w/2, STEEL = [0.60,0.66,0.70], DARK = [0.50,0.56,0.60];
-      const at = (i, m, h) => [a[0] + (b[0] - a[0])*i/N - dy*m, a[1] + (b[1] - a[1])*i/N + dx*m, z0 + (z1 - z0)*i/N + h], f = i => 1 - (2*i/N - 1)**2, up = i => 3.6 + (it.h - 3.6)*f(i), lo = i => -0.2 + (it.h - 3.0)*f(i);
+      const at = (i, m, h) => [a[0] + (b[0] - a[0])*i/N - dy*m, a[1] + (b[1] - a[1])*i/N + dx*m, z0 + (z1 - z0)*i/N + h], f = i => 1 - (2*i/N - 1)**2, up = i => 3.6 + (it.r - 3.6)*f(i), lo = i => -0.2 + (it.r - 3.0)*f(i);
       const beam = (p, q, r, col) => { const d = [0, 1, 2].map(k => q[k] - p[k]), l = Math.hypot(...d) || 1, u = Math.abs(d[2]/l) > 0.95 ? [1, 0, 0] : [0, 0, 1], c = (x, y) => [x[1]*y[2] - x[2]*y[1], x[2]*y[0] - x[0]*y[2], x[0]*y[1] - x[1]*y[0]], nrm = v => { const m = Math.hypot(...v) || 1; return v.map(w => w/m*r); };
         const s = nrm(c(d, u)), t = nrm(c(s, d)), e = (o, i) => { const g = i === 0 ? 1 : i === 1 ? -1 : i === 2 ? -1 : 1, h = i < 2 ? 1 : -1; return o.map((v, k) => v + s[k]*g + t[k]*h); }; for (let i = 0; i < 4; i++) quad(e(p, i), e(q, i), e(q, (i + 1) % 4), e(p, (i + 1) % 4), i === 0 ? col : i === 2 ? DARK : col.map(v => v*0.92)); };
       for (const m of [-M, M]) for (let i = 0; i < N; i++){

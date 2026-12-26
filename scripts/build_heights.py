@@ -7,7 +7,7 @@ above or below the streets around it:
             2 km tiles from https://www.geodaten.sachsen.de/batch-download-4719.html as {dgm1,dom1}_{E km}_{N km}.npy (row 0 = south)
   network   Overture Maps transportation segments (OpenStreetMap, ODbL) as a JSON list
 Out: {"lines": [{k kind, c class, p [[x, y, z]...] metres around 12.37/51.34, s [per vertex: 1 bridge, 2 tunnel, 0 ground], b [per vertex: green bank beside it, m]}]}
-Usage: build_heights.py segments.json NPY_DIR heights.json
+Usage: build_heights.py segments.json NPY_DIR heights.json [base.npz]
 """
 import json, math, sys, os, glob, re, heapq
 from collections import defaultdict
@@ -128,6 +128,7 @@ for _ in range(3):
     for ax in (0, 1):
         F = F*2 + np.roll(F, 1, ax) + np.roll(F, -1, ax); W = W*2 + np.roll(W, 1, ax) + np.roll(W, -1, ax)
 G = np.where(W > 0, F/np.maximum(W, 1e-9), np.nan)
+if len(sys.argv) > 4: np.savez_compressed(sys.argv[4], G=G, gx0=gx0, gy0=gy0, GS=GS)             # the street level, for build_structures.py
 def g0(x, y):
     c, r = (np.asarray(x) - gx0)/GS, (np.asarray(y) - gy0)/GS; i, j = r.astype(int).clip(0, len(gy) - 2), c.astype(int).clip(0, len(gx) - 2); u, v = r - i, c - j
     return G[i, j]*(1 - u)*(1 - v) + G[i+1, j]*u*(1 - v) + G[i, j+1]*(1 - u)*v + G[i+1, j+1]*u*v
@@ -196,6 +197,9 @@ for a, b in zip(bi[qa], qb):
     if a == b or {meta[a][1], meta[a][2]} & {meta[b][1], meta[b][2]}: continue
     if mf[b] == 1 and lines[meta[a][0]]["lv"] <= lines[meta[b][0]]["lv"]: continue
     if mf[b] == 2: continue
+    if mf[b] == 1:                                               # two bridges beside each other that only touch in the plan do not cross
+        u, v = (np.subtract(segs[q][1], segs[q][0]) for q in (a, b))
+        if abs(u @ v) > 0.9*np.hypot(*u)*np.hypot(*v): continue
     over.append((a, b))
 ti = np.where(mf == 2)[0]; qa, qb = tree.query(LS[ti], predicate="crosses")
 for b, a in zip(ti[qa], qb):                                     # something passes through a tunnel below
@@ -274,9 +278,10 @@ def smooth(times, act):
 act = [a for a in range(n) if abs(z[a]) > 0.02 or any(abs(z[b]) > 0.02 for b, _ in nbl[a])]
 smooth(2, act); relax(60, act)
 # level crossings: tracks and streets meet at the same height, near zero
-ri = np.where(np.isin(mk, ["rail", "tram"]) & (mf == 0))[0]; qa, qb = tree.query(LS[ri], predicate="crosses"); level_x = 0; same = []
+ri = np.where(np.isin(mk, ["rail", "tram"]) & (mf == 0))[0]; qa, qb = tree.query(LS[ri], predicate="crosses"); level_x = 0; same = []; onb = spread({a for a in range(n) if bridge[a] and K[a] in ("rail", "tram")}, 25)
 for a, b in zip(ri[qa], qb):
     if mk[b] == mk[a] or mf[b] != 0 or mk[b] == "rail": continue
+    if (meta[a][1] in onb or meta[a][2] in onb) and abs(z[meta[a][1]] - z[meta[b][1]]) > 0.8 and lines[meta[b][0]]["k"] == "path": continue      # right at a bridge: a path that goes under it
     same.append((meta[a][1], meta[a][2], meta[b][1], meta[b][2])); level_x += 1
 print("level crossings", level_x)
 def deficits():

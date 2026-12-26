@@ -1005,7 +1005,8 @@ function buildChunkStreets(list, G, near, key){
         uStart = (r.u0 || 0) % 1950; ex = 1; overhead(pts, len, r, wire, masts); bin = "rail"; const bw = hw + 0.45, up = pts.some(p => Math.abs(p[2]) > 0.06);
         if (r.kind === "rail") ribbon(pts, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0);
         else if (!up) ribbon(pts, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0);
-        else for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : part.road ? 2 : 0; uStart = ((r.u0 || 0) + u) % 1950; ribbon(part, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0); }
+        else for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : part.road ? 2 : 0; uStart = ((r.u0 || 0) + u) % 1950;
+          if (own && part.every(p => p[2] > 1)){ ex = 1; ribbon(part, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0); } else ribbon(part, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0); }          // ballast on bridges, no grass
         bin = null; continue;
       }
       uStart = (r.u0 || 0) % 1950;                       // the pattern runs on from piece to piece

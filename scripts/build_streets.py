@@ -101,7 +101,7 @@ class Raised:
             if it["b"] == 8: G[it["k"]] += [(q[i], q[i+1]) for i in range(len(q) - 1) if np.hypot(*(q[i+1] - q[i])[:2]) > .05]; continue
             t = np.array(it["t"]).reshape(-1, 3).copy(); t[:, 0] = t[:, 0].cumsum(); t[:, 1] += t[:, 0]; t[:, 2] += t[:, 0]; T = q[t]
             if it["b"] == 7: slab += list(shapely.polygons(T[:, :, :2]))
-            else: T = T[T[:, :, 2].min(1) < -.1]; cut += list(shapely.polygons(T[:, :, :2])) if len(T) else []
+            else: T = T[T[:, :, 2].min(1) < -.3]; cut += list(shapely.polygons(T[:, :, :2])) if len(T) else []
         for k, l in G.items(): a = np.array(l); s.k[k] = a, STRtree(shapely.linestrings(a[:, :, :2]))
         s.cut, s.slab, s.deck = STRtree(cut), STRtree(slab), STRtree(deck)
         sh = [(np.array(it["q"], float).reshape(-1, 3).cumsum(0)*[KX/1e6, KY/1e6, 1/50], it["w"]) for it in items if it["b"] == 15]
@@ -292,6 +292,7 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
         if not c[1]: continue
         s, P, N, l, r, _ = M[i]; z = R.z(P, N, "road"); sw = SW.get(c[2], 0); w = []
         for sg, h in ((1, l), (-1, r)):
+            if c[4] and sg > 0: w.append(np.zeros(len(P))); continue      # a carriageway in one direction has its pavement on the right only: none between the two halves
             V = P + sg*N*(h + sw/2)[:, None]; w.append(calm(decks(P) | (shapely.contains_xy(SP, *V.T) & ~shapely.contains_xy(GR, *V.T)), 4)*sw if sw else np.zeros(len(P)))
         sides[i] = [int((x > 0).mean() > .5) for x in w]; tr = np.mean([len(TB.query(p, predicate="within")) > 0 for p in shapely.points(P)]) > .5 if trams else False
         p = Piece("r", RANK[c[2]], c[3], 2 if c[4] or tr or c[2] == "service" else 1, s, P, N, l, r, z, (sw, sw)); p.w = w; p.open = D["open"][i]; L.append(p)
@@ -334,6 +335,14 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
         if .05 < g.area < 30 and len(q) > 1:
             z = [L[j].at(np.array(g.centroid.coords))[2][0] for j in q]
             if np.ptp(z) < .8: fills.append((min(q, key=lambda j: L[j].line.distance(g)), g.buffer(.03), 1))
+    # where streets meet on a bridge the whole crossing is one asphalt area, without the gaps and edge lines of the single carriageways
+    ends = Counter((round(a, 1), round(b, 1)) for p in L if p.kind == "r" for a, b in (p.P[0], p.P[-1])); near_j = [Point(k) for k, n in ends.items() if n > 2]; JX = STRtree([q.buffer(17) for q in near_j]); JF = U([q.buffer(26) for q in near_j])
+    if near_j:
+        for g in polys(area(closed(X, 7).difference(X).intersection(JF)).difference(U([f[1] for f in fills]))):
+            q = [j for j in ax.query(g, predicate="dwithin", distance=12) if L[j].kind == "r"]
+            if g.area < .05 or len(q) < 2: continue
+            z = [L[j].at(np.array(g.centroid.coords))[2][0] for j in q]
+            if np.ptp(z) < 1: fills.append((min(q, key=lambda j: L[j].line.distance(g)), g.buffer(.03), 1))
     FL = STRtree([f[1] for f in fills]); out = []; done = []
     for n, (k, g, t) in enumerate(road + fills + wk):
         p = L[k]; own = n < len(road)
@@ -347,6 +356,25 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
         a = g.difference(U(sub_)) if sub_ else g
         if not a.intersects(b0) or a.is_empty: continue
         done.append((k, a, t, p.kind))
+    if near_j:                                                   # the crossing itself: one area, in squares that share their corners, so that no seam can show
+        jz = U([q.buffer(17) for q in near_j]); shapely.prepare(jz); g8 = defaultdict(list); keep_ = []
+        for d in done:
+            k, a, t, kind = d
+            if kind != "r" or t == 2 or L[k].sf != "a" or not (t == 1 or a.intersects(jz)): keep_.append(d); continue
+            zc = L[k].at(np.array(a.centroid.coords))[2][0]; i_ = a.intersection(jz) if t != 1 else a; r_ = a.difference(jz) if t != 1 else Polygon()
+            if r_.area > .05: keep_.append((k, r_, t, kind))
+            g8[next((q for q in g8 if abs(q[0] - zc) < SAME and any(b[1].distance(i_) < 1 for b in g8[q])), (zc, len(g8)))].append((k, i_))
+        for l_ in g8.values():
+            m_ = area(U([a for _, a in l_]).buffer(.04, join_style="mitre")); ct_ = STRtree([a for _, a in l_])
+            for p_ in polys(m_):
+                x0_, y0_, x1_, y1_ = p_.bounds
+                for cx in range(int(x0_//9), int(x1_//9) + 1):
+                    for cy in range(int(y0_//9), int(y1_//9) + 1):
+                        for w_ in polys(p_.intersection(box(cx*9, cy*9, cx*9 + 9, cy*9 + 9))): keep_.append((l_[int(ct_.nearest(w_.centroid))][0], w_, 1, "r"))
+        done = keep_
+    # between two carriageways there is no pavement
+    MED = area(closed(X, 5).difference(X))
+    done = [(k, a.difference(MED) if t == 2 else a, t, kind) for k, a, t, kind in done]; done = [d for d in done if not d[1].is_empty]
     W = [d for d in done if d[2] == 2]; wt = STRtree([w[1] for w in W]); seen = {}
     for m, (k, a, t, kind) in enumerate(done):
         p = L[k]
@@ -361,7 +389,7 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
             if g.area < .25 or g.buffer(-.12).is_empty: continue
             c = g.centroid
             if not (b0.bounds[0] <= c.x < b0.bounds[2] and b0.bounds[1] <= c.y < b0.bounds[3]): continue
-            out.append((k, g.simplify(.03), 3 if t == 2 else 4 if kind == "p" else 0 if t == 1 else p.mark))
+            out.append((k, g.simplify(.03) if t != 1 else g, 3 if t == 2 else 4 if kind == "p" else 0 if t == 1 or len(JX.query(c, predicate="within")) else p.mark))
     # heights: all streets of one surface have a say, the nearest the most
     rings = [[np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)] for _, g, _ in out]
     if not out: return [], sides

@@ -48,6 +48,11 @@ bridges; GeoSN, dl-de/by-2-0) and the Overture Maps transportation segments (ODb
 path lies above or below the streets around it. `scripts/build_structures.py heights.json scripts/water.json
 public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls, railings and tunnel mouths.
 Railings stand only on outer edges with a real drop, never across a street or path. Run `build_streets.py` after it.
+Bridges that touch are one body with one outer edge, and the ground around every bridge (about 30 m) is the real ground from
+DGM1, with walls where it drops at once. For that, give `build_heights.py` a fourth argument (`base.npz`, the street level it
+measured from) and pass that file and the folder of DGM1/DOM1 squares to `build_structures.py` as fifth and sixth argument, then the Overture `water.geojson`;
+`ONLY=lon,lat,metres` builds one place for a quick look. The steel truss arch of the Brandenburger Straße bridge (1910) is a
+model of its own, measured in DOM1.
 Streets themselves stay at height 0, because the city on the page is flat. The two north ramps of the City Tunnel are corrected by hand
 (see the script), because the terrain model has filled one of them in. Vehicles, the ride view and the drawn tracks
 share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fall 1.6 m count as plain street level.
