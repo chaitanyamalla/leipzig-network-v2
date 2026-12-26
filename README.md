@@ -82,6 +82,32 @@ Outlines, heights and roof shapes come from the Overture Maps buildings and buil
 (`contact` in the file). To sell a board, give it `"img": "ads/name.jpg"` (picture 4:3, for example 1024 x 768, in `public/ads/`), `"partner"` and
 `"url"` (https); it is then marked as an advertisement. New boards: add a line with `at` (longitude, latitude) and `a` (direction it faces, degrees from east, anticlockwise).
 
+The 21 boards (the number is the one on the card and in the subject of the contact mail; keep this list in step with `billboards.json`):
+
+| No. | Place | Position (lat, lon) | Status |
+|---|---|---|---|
+| 1 | Willy-Brandt-Platz | [51.34351, 12.38321](https://www.openstreetmap.org/?mlat=51.343511&mlon=12.383206#map=19/51.343511/12.383206) | free |
+| 2 | Augustusplatz | [51.33885, 12.38232](https://www.openstreetmap.org/?mlat=51.338846&mlon=12.382322#map=19/51.338846/12.382322) | free |
+| 3 | Goerdelerring | [51.34222, 12.36911](https://www.openstreetmap.org/?mlat=51.342221&mlon=12.369114#map=19/51.342221/12.369114) | free |
+| 4 | Wilhelm-Leuschner-Platz | [51.33545, 12.37465](https://www.openstreetmap.org/?mlat=51.335454&mlon=12.374647#map=19/51.335454/12.374647) | free |
+| 5 | Bayerischer Bahnhof | [51.32971, 12.38039](https://www.openstreetmap.org/?mlat=51.329712&mlon=12.380391#map=19/51.329712/12.380391) | free |
+| 6 | Connewitzer Kreuz | [51.31051, 12.37623](https://www.openstreetmap.org/?mlat=51.310513&mlon=12.376234#map=19/51.310513/12.376234) | free |
+| 7 | Waldplatz | [51.34208, 12.36041](https://www.openstreetmap.org/?mlat=51.342075&mlon=12.360405#map=19/51.342075/12.360405) | free |
+| 8 | Sportforum | [51.34182, 12.35286](https://www.openstreetmap.org/?mlat=51.341818&mlon=12.352858#map=19/51.341818/12.352858) | free |
+| 9 | Angerbrücke | [51.33545, 12.33984](https://www.openstreetmap.org/?mlat=51.335452&mlon=12.339835#map=19/51.335452/12.339835) | free |
+| 10 | Lindenauer Markt | [51.33613, 12.33265](https://www.openstreetmap.org/?mlat=51.336135&mlon=12.332651#map=19/51.336135/12.332651) | free |
+| 11 | Plagwitz | [51.32767, 12.31891](https://www.openstreetmap.org/?mlat=51.327674&mlon=12.318914#map=19/51.327674/12.318914) | free |
+| 12 | Messegelände | [51.39359, 12.40495](https://www.openstreetmap.org/?mlat=51.393592&mlon=12.404955#map=19/51.393592/12.404955) | free |
+| 13 | Maximilianallee | [51.36498, 12.39228](https://www.openstreetmap.org/?mlat=51.364983&mlon=12.392283#map=19/51.364983/12.392283) | free |
+| 14 | Völkerschlachtdenkmal | [51.31482, 12.41185](https://www.openstreetmap.org/?mlat=51.314818&mlon=12.411854#map=19/51.314818/12.411854) | free |
+| 15 | Reudnitz | [51.33895, 12.40223](https://www.openstreetmap.org/?mlat=51.338954&mlon=12.402231#map=19/51.338954/12.402231) | free |
+| 16 | Paunsdorf | [51.34864, 12.46381](https://www.openstreetmap.org/?mlat=51.348641&mlon=12.463809#map=19/51.348641/12.463809) | free |
+| 17 | Grünau, Allee-Center | [51.31563, 12.29305](https://www.openstreetmap.org/?mlat=51.315627&mlon=12.293048#map=19/51.315627/12.293048) | free |
+| 18 | Zoo | [51.34755, 12.37145](https://www.openstreetmap.org/?mlat=51.347554&mlon=12.371455#map=19/51.347554/12.371455) | free |
+| 19 | Johannisplatz | [51.33621, 12.38920](https://www.openstreetmap.org/?mlat=51.336212&mlon=12.389197#map=19/51.336212/12.389197) | free |
+| 20 | Eutritzscher Zentrum | [51.36317, 12.39008](https://www.openstreetmap.org/?mlat=51.363169&mlon=12.390077#map=19/51.363169/12.390077) | free |
+| 21 | Adler | [51.32197, 12.32448](https://www.openstreetmap.org/?mlat=51.321966&mlon=12.32448#map=19/51.321966/12.32448) | free |
+
 **Visitor counter (`api/visits.js`):** a small function on Vercel that counts how often the site is opened, in total and per day (Berlin time).
 Nothing about the visitor is stored and there are no cookies; reloads, robots and preview pages are not counted. It needs a store once: in the Vercel project
 open Storage, create an "Upstash for Redis" database, connect it to the project (Production) and deploy again. Until then the page shows no number.
