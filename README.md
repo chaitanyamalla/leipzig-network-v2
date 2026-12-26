@@ -47,6 +47,9 @@ fronts are generated (the map data has only outlines and heights); landmarks hav
 bridges; GeoSN, dl-de/by-2-0) and the Overture Maps transportation segments (ODbL) and works out how far every track, street and
 path lies above or below the streets around it. `scripts/build_structures.py heights.json scripts/water.json
 public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls, railings and tunnel mouths.
+Tracks side by side whose gap is covered in the surface scan become one deck, decks reach to the wall at their ends, and every
+railing and wall is checked once more against the finished ground. A footbridge that the scan does not show is left out.
+Where tram tracks run through a raised street, the rails lie in its asphalt (`tracksInRoad` in `public/city3d.js`).
 Railings stand only on outer edges with a real drop, never across a street or path. Run `build_streets.py` after it.
 Bridges that touch are one body with one outer edge, and the ground around every bridge (about 30 m) is the real ground from
 DGM1, with walls where it drops at once. For that, give `build_heights.py` a fourth argument (`base.npz`, the street level it

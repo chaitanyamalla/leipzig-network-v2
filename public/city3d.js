@@ -904,6 +904,18 @@ function trackBeds(pts, len, G){
   for (let i = 1; i <= n; i++) if (i === n || g[i] !== g[from]){ const a = from ? (from - 0.5)*len/n : 0, b = i === n ? len : (i - 0.5)*len/n; const q = part(a, b), [mx, my] = lanePoint(ln, (a + b)/2, 0), [X, Y] = localKX(G, mx, my); q.road = !!segAt(X, Y, 0, isRoad); out.push([q, g[from], a]); from = i; }
   return out;
 }
+const pathLen = p => { let s = 0; for (let i = 0; i + 1 < p.length; i++) s += Math.hypot(p[i+1][0] - p[i][0], p[i+1][1] - p[i][1]); return s; };
+// raised tracks where they run through asphalt or pavement: there the rails lie in that surface, at its height -> [points, in the road?, metres from the start]
+function tracksInRoad(pts, len, tris){
+  if (!tris.length || len < 0.5) return [[pts, false, 0]];
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of pts){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const T = tris.filter(([a, b, c]) => Math.max(a.x, b.x, c.x) > x0 - 2 && Math.min(a.x, b.x, c.x) < x1 + 2 && Math.max(a.y, b.y, c.y) > y0 - 2 && Math.min(a.y, b.y, c.y) < y1 + 2);
+  if (!T.length) return [[pts, false, 0]];
+  const top = (x, y, z) => { let h = null; for (const [a, b, c] of T){ const d = (b.y - c.y)*(a.x - c.x) + (c.x - b.x)*(a.y - c.y); if (Math.abs(d) < 1e-6) continue; const u = ((b.y - c.y)*(x - c.x) + (c.x - b.x)*(y - c.y))/d, v = ((c.y - a.y)*(x - c.x) + (a.x - c.x)*(y - c.y))/d; if (u < -0.001 || v < -0.001 || u + v > 1.001) continue; const q = u*a.h + v*b.h + (1 - u - v)*c.h; if (Math.abs(q - z) < 1.2 && (h === null || q > h)) h = q; } return h; };
+  const n = Math.max(1, Math.round(len/2)), ln = {pts, len}, Q = []; for (let i = 0; i <= n; i++){ const [x, y, a, z] = lanePoint(ln, len*i/n, 0), l = top(x - Math.sin(a)*0.75, y + Math.cos(a)*0.75, z), r = top(x + Math.sin(a)*0.75, y - Math.cos(a)*0.75, z); Q.push([x, y, z, l === null || r === null ? null : Math.max(l, r)]); }
+  const out = []; let a = 0; for (let i = 1; i <= n; i++) if (i === n || (Q[i][3] === null) !== (Q[a][3] === null)){ const on = Q[a][3] !== null; out.push([Q.slice(a, i + 1).map(q => [q[0], q[1], on && q[3] !== null ? q[3] : q[2], 1]), on, len*a/n]); a = i; }
+  return out;
+}
 // squares with tram tracks are also built again when a road next door arrives (grass or paving?)
 function streetSquareVer(k){
   const S = CITYLOOK.s; let v = 0; const l = S.idx?.get(k);
@@ -972,7 +984,7 @@ function buildChunkStreets(list, G, near, key){
     }
   };
   // the finished areas of this square
-  const F = STREETS.polys.get(key), [X0, Y0] = key ? key.split(",").map(v => v*C_CHUNK) : [0, 0], at2 = p => toLocal([p[0], p[1], 0, 1]);
+  const onRoad = [], F = STREETS.polys.get(key), [X0, Y0] = key ? key.split(",").map(v => v*C_CHUNK) : [0, 0], at2 = p => toLocal([p[0], p[1], 0, 1]);
   if (F){
     const area = (t, light) => { const [kind, ...col] = light && t[0] === "a" ? ST_LIGHT : ST_FLAT[t[0]], {P, C, S, E} = B.flat, z = light ? 0.10 : 0.13;
       for (const rings of t[1]){ const R = rings.map(q => deltas(q, X0, Y0).map(p => { const v = at2(p); return new THREE.Vector2(v[0], v[1]); })), all = R.flat();
@@ -987,7 +999,7 @@ function buildChunkStreets(list, G, near, key){
     for (const [sf, mk, hw, len, rings] of F.h || []){
       const R = rings.map(q => { const o = []; let x = 0, y = 0, z = 0, u = 0, v = 0; for (let i = 0; i < q.length; i += 5){ x += q[i]; y += q[i+1]; z += q[i+2]; u += q[i+3]; v += q[i+4]; const l = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]), w = new THREE.Vector2(l[0], l[1]); w.h = z/50; w.u = u/10; w.v = v/20; o.push(w); } return o; }), all = R.flat();
       const walk = mk === 3, path = mk === 4, lit = path && sf === "a", [k0, ...col] = lit ? ST_LIGHT : ST_FLAT[sf], kind = sf === "a" && (mk === 1 || mk === 2) ? mk : k0, dz = walk || path ? 0.1 : 0.13, {P, C, S, E} = B[walk ? "walkR" : path ? "pathR" : "roadR"];
-      for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 0); }
+      for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; if (i === f[0] && !path) onRoad.push([all[f[0]], all[f[1]], all[f[2]]]); P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 0); }
     }
   }
   for (const r of list){
@@ -1005,8 +1017,8 @@ function buildChunkStreets(list, G, near, key){
         uStart = (r.u0 || 0) % 1950; ex = 1; overhead(pts, len, r, wire, masts); bin = "rail"; const bw = hw + 0.45, up = pts.some(p => Math.abs(p[2]) > 0.06);
         if (r.kind === "rail") ribbon(pts, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0);
         else if (!up) ribbon(pts, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0);
-        else for (const [part, own, u] of trackBeds(pts, len, G)){ ex = own ? 1 : part.road ? 2 : 0; uStart = ((r.u0 || 0) + u) % 1950;
-          if (own && part.every(p => p[2] > 1)){ ex = 1; ribbon(part, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0); } else ribbon(part, -bw, bw, 0.15, ST_COL.tram, 6, bw, 0); }          // ballast on bridges, no grass
+        else for (const [some, inRoad, u0] of tracksInRoad(pts, len, onRoad)) for (const [part, own, u1] of inRoad ? [[some, false, 0]] : trackBeds(some, pathLen(some), G)){ const u = u0 + u1; ex = inRoad ? 2 : own ? 1 : part.road ? 2 : 0; uStart = ((r.u0 || 0) + u) % 1950;
+          if (own && part.every(p => p[2] > 1)){ ex = 1; ribbon(part, -bw, bw, 0.15, ST_COL.rail, 7, bw, 0); } else ribbon(part, -bw, bw, inRoad ? 0.18 : 0.15, ST_COL.tram, 6, bw, 0); }          // ballast on bridges, no grass
         bin = null; continue;
       }
       uStart = (r.u0 || 0) % 1950;                       // the pattern runs on from piece to piece
@@ -1400,7 +1412,7 @@ const cityStreetsLayer = {
     }
     // the overhead wires, one line mesh per square
     for (const [key, w] of this.wires){ const ch = CITYLOOK.s.chunks.get(key); if (!ch || w.ch !== ch){ this.scene.remove(w); w.geometry.dispose(); this.wires.delete(key); } else w.visible = false; }
-    if (showT && z >= 16.2) for (const [key, ch] of CITYLOOK.s.chunks){
+    if (showT && z >= 19) for (const [key, ch] of CITYLOOK.s.chunks){
       if (!ch.mesh.visible || !ch.extra?.wire?.length) continue;
       let w = this.wires.get(key); if (!w){ const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(ch.extra.wire, 3)); w = new THREE.LineSegments(g, this.wireMat); w.ch = ch; w.frustumCulled = false; w.renderOrder = 6; this.scene.add(w); this.wires.set(key, w); }
       w.visible = true; w.position.set((G.x - o.x)/m0, -(G.y - o.y)/m0, 0); w.scale.setScalar(G.m/m0);

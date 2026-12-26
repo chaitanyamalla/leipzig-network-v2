@@ -94,6 +94,59 @@ for n in inner & set(near_n):                                    # the next poin
     portal.append((*n, a, min(p[2] for p, _ in near_n[n])))
 print("portals", [(round(LON0 + x/KX, 5), round(LAT0 + y/KY, 5), round(a, 2), round(z, 1)) for x, y, a, z in portal])
 
+# ---- the terrain (dgm1) and what stands on it (dom1), measured
+from pyproj import Transformer
+from scipy import ndimage as nd
+import contourpy
+b_ = np.load(sys.argv[5]); G_0, gx0, gy0, GS = b_["G"], float(b_["gx0"]), float(b_["gy0"]), float(b_["GS"]); UTM = Transformer.from_crs(4326, 25833, always_xy=True); tl_ = {}
+def dgm(P, layer="dgm1"):                                                  # height above the street level that build_heights.py uses (base.npz)
+    P = np.asarray(P, float).reshape(-1, 2); E_, N_ = UTM.transform(LON0 + P[:, 0]/KX, LAT0 + P[:, 1]/KY); out = np.full(len(P), np.nan); tx, ty = (E_//2000).astype(int)*2, (N_//2000).astype(int)*2
+    for a, b in set(zip(tx.tolist(), ty.tolist())):
+        if (layer, a, b) not in tl_: f = f"{sys.argv[6]}/{layer}_{a}_{b}.npy"; tl_[layer, a, b] = np.load(f, mmap_mode="r") if os.path.exists(f) else None
+        if tl_[layer, a, b] is None: continue
+        m = (tx == a) & (ty == b); y, x = N_[m] - b*1000 - .5, E_[m] - a*1000 - .5; y0, x0 = max(0, int(y.min()) - 1), max(0, int(x.min()) - 1); out[m] = nd.map_coordinates(np.asarray(tl_[layer, a, b][y0:int(y.max()) + 3, x0:int(x.max()) + 3]), [y - y0, x - x0], order=1, mode="nearest")
+    c, r = (P[:, 0] - gx0)/GS, (P[:, 1] - gy0)/GS; i, j = r.astype(int).clip(0, G_0.shape[0] - 2), c.astype(int).clip(0, G_0.shape[1] - 2); u, v = r - i, c - j
+    return np.nan_to_num(out - (G_0[i, j]*(1 - u)*(1 - v) + G_0[i+1, j]*u*(1 - v) + G_0[i, j+1]*(1 - u)*v + G_0[i+1, j+1]*u*v))
+
+# ---- footbridges that are only in the map: where the surface model shows nothing above the ground, the path and its ramps stay on the ground
+def ghosts():
+    pk = lambda p: (round(p[0], 1), round(p[1], 1)); at = defaultdict(list); gone = set(); n = 0
+    for li, l in enumerate(H):
+        if l["k"] == "path":
+            for i, p in enumerate(l["p"]): at[pk(p)].append((li, i))
+    for li, l in enumerate(H):
+        if l["k"] != "path": continue
+        j = 0
+        while j < len(l["f"]):
+            if l["f"][j] != 1: j += 1; continue
+            k = j
+            while k + 1 < len(l["f"]) and l["f"][k+1] == 1: k += 1
+            P = np.array([p[:3] for p in l["p"][j:k+2]], float); s_ = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]; a = j; j = k + 1
+            if s_[-1] < 8 or P[:, 2].max() < 2.4: continue
+            u = np.arange(1, s_[-1] - 1, 1.0); V = np.c_[np.interp(u, s_, P[:, 0]), np.interp(u, s_, P[:, 1])]; d_ = np.gradient(V, axis=0) if len(V) > 1 else np.array([[1., 0]]); d_ /= np.maximum(np.hypot(*d_.T), 1e-6)[:, None]; g_ = dgm(V)
+            up = np.max([dgm(V + np.c_[-d_[:, 1], d_[:, 0]]*o, "dom1") - g_ for o in (-2, -1, 0, 1, 2)], axis=0)
+            if np.median(up) > 1.3 or np.median(g_) > P[:, 2].max() - 1.5: continue
+            n += 1; todo = [(li, i, 0.0) for i in range(a, k + 2)]
+            while todo:                                          # and the ramps that lead to it
+                x, i, w = todo.pop()
+                if (x, i) in gone or w > 90: continue
+                gone.add((x, i)); q = H[x]
+                for x2, i2 in at[pk(q["p"][i])]: todo.append((x2, i2, w))
+                for i2, e in ((i - 1, i - 1), (i + 1, i)):
+                    if 0 <= i2 < len(q["p"]) and (q["f"][e] != 1 or x == li and a <= e <= k) and abs(q["p"][i2][2]) > 0.05: todo.append((x, i2, w + math.dist(q["p"][i][:2], q["p"][i2][:2])))
+    out = []
+    for li, l in enumerate(H):
+        if l["k"] != "path" or not any((li, i) in gone for i in range(len(l["p"]))): out.append(l); continue
+        run = [0]
+        for i in range(1, len(l["p"]) + 1):
+            if i == len(l["p"]) or (li, i - 1) in gone and (li, i) in gone:
+                if len(run) > 1: out.append({**l, "p": [l["p"][x] for x in run], "f": [l["f"][x] for x in run[:-1]], "b": [l["b"][x] for x in run]})
+                run = []
+            if i < len(l["p"]): run.append(i)
+    print("footbridges that do not exist", n, flush=True); return out
+assert all(len(l["b"]) == len(l["p"]) for l in H)
+H[:] = ghosts()
+
 # ---- one street, one height: tram tracks, paths and pavements that lie in or right beside a street share its height
 # (the surface model often shows a passing tram or a railing instead of the track, which put one track metres above the other)
 def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5):
@@ -395,6 +448,21 @@ def deck_z(ds, V):                                               # one smooth he
     for d in ds:
         z, e = line_z(d["p"], [p[2] for p in d["p"]], V); e = np.maximum(0, e - d["w"]/2*0.6); m = e < best; best[m] = e[m]; bz[m] = z[m]; g = 1/(e + 0.35)**3; w += g; s_ += g*z
     return s_/w
+# a deck reaches to the wall: where the ground beside its end is still low, it goes on a little (up to 9 m)
+EXT = []; dend = STRtree([Point(p[:2]) for d in decks for p in (d["p"][0], d["p"][-1])])
+for n, d in enumerate(decks):
+    if d["m"] < 1.8 or d["g"].length < 4 or d["k"] == "path": continue
+    done_ = False
+    for e in (0, -1):
+        a = np.array(d["p"][e], float); b = np.array(next((p for p in (d["p"][1:] if e == 0 else d["p"][-2::-1]) if math.dist(p[:2], a[:2]) > 1.5), d["p"][-1 if e == 0 else 0]), float); l_ = math.dist(a[:2], b[:2])
+        if l_ < 1 or len(dend.query(Point(a[:2]), predicate="dwithin", distance=1.0)) > 1 or a[2] < 1.8: continue
+        u = (a - b)/l_; v = np.array([-u[1], u[0]]); s_ = np.arange(0, 9.1, .5); low_ = np.zeros(len(s_), bool)
+        for x in (d["w"]/2 + 1.5, -d["w"]/2 - 1.5): low_ |= dgm(a[:2] + u[:2]*s_[:, None] + v*x) < a[2] - 1.8
+        k = int(np.argmin(low_)) if not low_.all() else 0        # still low after 9 m: another case, left as it is
+        if k < 2: continue
+        q = [float(x) for x in a + u*(s_[k] + .4)*np.array([1, 1, np.clip(abs(u[2]), 0, .02)/max(abs(u[2]), 1e-9)])]; EXT.append(LineString([a[:2], q[:2]]).buffer(d["w"]/2, cap_style="flat")); d["p"].insert(0, q) if e == 0 else d["p"].append(q); done_ = True
+    if done_: d["g"] = LineString([p[:2] for p in d["p"]]); d["s"] = d["g"].buffer(d["w"]/2, cap_style="flat")
+print("deck ends moved to the wall", len(EXT), flush=True); EXTU = unary_union(EXT)
 cand = [i for i, d in enumerate(decks) if not d.get("h") and d["m"] > 1.2]; ct = STRtree([decks[i]["g"].buffer(decks[i]["w"]/2) for i in cand]); up_ = {i: i for i in cand}
 def root(i):
     while up_[i] != i: up_[i] = up_[up_[i]]; i = up_[i]
@@ -403,12 +471,26 @@ for a, b in zip(*ct.query([decks[i]["g"].buffer(decks[i]["w"]/2) for i in cand],
     if a >= b: continue
     A, B = decks[cand[a]], decks[cand[b]]; q = shapely.ops.nearest_points(A["g"], B["g"]); za, zb = line_z(A["p"], [p[2] for p in A["p"]], [q[0].coords[0]])[0][0], line_z(B["p"], [p[2] for p in B["p"]], [q[1].coords[0]])[0][0]
     if abs(za - zb) < 1.1 and ("rail" not in (A["k"], B["k"]) or A["k"] == B["k"] or "path" in (A["k"], B["k"]) and abs(np.cos(math.atan2(*np.subtract(A["p"][-1][:2], A["p"][0][:2])) - math.atan2(*np.subtract(B["p"][-1][:2], B["p"][0][:2])))) > 0.95): up_[root(cand[a])] = root(cand[b])
+FILL = defaultdict(list)                                         # the surface model tells: between tracks a few metres apart the deck goes on, or one looks down
+def longer(g, m):
+    c = np.array(g.coords); a, b = c[0] - c[1], c[-1] - c[-2]; return LineString(np.r_[[c[0] + a/max(np.hypot(*a), 1e-6)*m], c[1:-1], [c[-1] + b/max(np.hypot(*b), 1e-6)*m]])
+def covered(g, l, thr=0.6):
+    x0, y0, x1, y1 = g.bounds; X_, Y_ = np.meshgrid(np.arange(x0, x1 + 1), np.arange(y0, y1 + 1)); V = np.c_[X_.ravel(), Y_.ravel()]; V = V[shapely.contains_xy(g, V[:, 0], V[:, 1])]
+    return len(V) > 3 and (abs(dgm(V, "dom1") - deck_z(l, V)) < 0.9).mean() > thr
+for a, b in zip(*ct.query([decks[i]["g"].buffer(decks[i]["w"]/2) for i in cand], predicate="dwithin", distance=15)):
+    A, B = decks[cand[a]], decks[cand[b]]
+    if a >= b or A["k"] != "rail" or B["k"] != "rail" or abs(A["m"] - B["m"]) > 1.6: continue
+    sa, sb = (longer(d["g"], 7).buffer(d["w"]/2, cap_style="flat") for d in (A, B)); d_ = sa.distance(sb)
+    if d_ < 0.3: continue
+    for q in polys(sa.union(sb).buffer(8.5, quad_segs=3).buffer(-8.5, quad_segs=3).difference(sa.union(sb).buffer(0.01))):
+        if q.area > 4 and q.distance(sa) < 0.1 and q.distance(sb) < 0.1 and covered(q, [A, B]): FILL[cand[a]].append(q.buffer(0.1)); up_[root(cand[a])] = root(cand[b])
+print("covered gaps between tracks", sum(map(len, FILL.values())), flush=True)
 grp = defaultdict(list); [grp[root(i)].append(i) for i in cand]; bodies = []
 nodes_ = STRtree([Point(p[:2]) for i in cand if decks[i]["k"] == "road" for p in (decks[i]["p"][0], decks[i]["p"][-1])])
 hiR = high[np.isin(kd[high], ["road", "tram", "path", "rail"])]; hrt = STRtree(geo[hiR])
 for l in grp.values():
     if len(l) < 2: continue
-    ds = [decks[i] for i in l]; g = unary_union([d["g"].buffer(d["w"]/2, cap_style="flat") for d in ds] + [Point(p[:2]).buffer(d["w"]/2*0.98, quad_segs=6) for d in ds for p in (d["p"][0], d["p"][-1]) if sum(math.dist(p[:2], q[:2]) < 0.3 for e in ds for q in (e["p"][0], e["p"][-1])) > 1])
+    ds = [decks[i] for i in l]; g = unary_union([d["g"].buffer(d["w"]/2, cap_style="flat") for d in ds] + [Point(p[:2]).buffer(d["w"]/2*0.98, quad_segs=6) for d in ds for p in (d["p"][0], d["p"][-1]) if sum(math.dist(p[:2], q[:2]) < 0.3 for e in ds for q in (e["p"][0], e["p"][-1])) > 1] + [q for i in l for q in FILL[i]])
     c = g.buffer(2.4, quad_segs=6).buffer(-2.4, quad_segs=6)
     ends = Counter((round(p[0], 1), round(p[1], 1)) for d in ds if d["k"] == "road" for p in (d["p"][0], d["p"][-1])); J_ = unary_union([Point(k).buffer(34) for k, n in ends.items() if n > 2]) if ends else Polygon()
     if not J_.is_empty: c = c.union(g.buffer(9, quad_segs=8).buffer(-9, quad_segs=8).intersection(J_))          # round corners where streets meet on the bridge
@@ -542,18 +624,6 @@ print("railings", len(RL), "km", round(sum(math.dist(a[:2], b[:2]) for _, l in R
 # ---- around the bridges the ground is the measured one (terrain model DGM1), with walls where it drops at once:
 # only where a railway, street or path crosses another way; the slopes guessed from the lines alone are replaced there
 if len(sys.argv) > 6:
-    from pyproj import Transformer
-    from scipy import ndimage as nd
-    import contourpy
-    b_ = np.load(sys.argv[5]); G_0, gx0, gy0, GS = b_["G"], float(b_["gx0"]), float(b_["gy0"]), float(b_["GS"]); UTM = Transformer.from_crs(4326, 25833, always_xy=True); tl_ = {}
-    def dgm(P):                                                  # height above the street level that build_heights.py uses (base.npz)
-        P = np.asarray(P, float).reshape(-1, 2); E_, N_ = UTM.transform(LON0 + P[:, 0]/KX, LAT0 + P[:, 1]/KY); out = np.full(len(P), np.nan); tx, ty = (E_//2000).astype(int)*2, (N_//2000).astype(int)*2
-        for a, b in set(zip(tx.tolist(), ty.tolist())):
-            if (a, b) not in tl_: f = f"{sys.argv[6]}/dgm1_{a}_{b}.npy"; tl_[a, b] = np.load(f, mmap_mode="r") if os.path.exists(f) else None
-            if tl_[a, b] is None: continue
-            m = (tx == a) & (ty == b); y, x = N_[m] - b*1000 - .5, E_[m] - a*1000 - .5; y0, x0 = max(0, int(y.min()) - 1), max(0, int(x.min()) - 1); out[m] = nd.map_coordinates(np.asarray(tl_[a, b][y0:int(y.max()) + 3, x0:int(x.max()) + 3]), [y - y0, x - x0], order=1, mode="nearest")
-        c, r = (P[:, 0] - gx0)/GS, (P[:, 1] - gy0)/GS; i, j = r.astype(int).clip(0, G_0.shape[0] - 2), c.astype(int).clip(0, G_0.shape[1] - 2); u, v = r - i, c - j
-        return np.nan_to_num(out - (G_0[i, j]*(1 - u)*(1 - v) + G_0[i+1, j]*u*(1 - v) + G_0[i, j+1]*(1 - u)*v + G_0[i+1, j+1]*u*v))
     def dead(z): a = abs(z); return np.where(a <= 0.7, 0, np.where(a >= 1.6, z, np.sign(z)*1.6*(a - 0.7)/0.9))      # as for the tracks: small differences do not count
     WU = unary_union([LineString([((p[0] - LON0)*KX, (p[1] - LAT0)*KY) for p in it["p"]]).buffer(it["w"]/2 + 14, quad_segs=3) for it in W0["items"] if it["b"] == 4 and len(it["p"]) > 1])
     RIV = []                                                     # rivers, canals and lakes (Overture Maps "water"): the page draws them and their banks itself
@@ -582,7 +652,7 @@ if len(sys.argv) > 6:
         lo = low[LT.query(Zp, predicate="intersects")]; hi = high[HT_.query(Zp, predicate="intersects")]; fi = flat[flat_t.query(Zp, predicate="intersects")]; fi = fi[kd[fi] != "path"]
         core = lambda s_, m: unary_union(list(shapely.buffer(geo[s_], hw[s_] + m, cap_style="flat")) + list(shapely.buffer(geo[s_], np.minimum(hw[s_], 2.6), quad_segs=2))).buffer(1.6, quad_segs=2).buffer(-1.6, quad_segs=2).simplify(0.15).intersection(B_) if len(s_) else Polygon()
         rs_ = np.r_[lo, hi]; rs_ = rs_[kd[rs_] == "rail"]; YD = unary_union(list(shapely.buffer(geo[rs_], 2.2, quad_segs=1)) + [Y.intersection(B_)]).buffer(6, quad_segs=2).buffer(-6, quad_segs=2)          # between the tracks lies gravel
-        HC = core(hi, 0.35); LC = core(lo, 0.35)
+        HC = areas(core(hi, 0.35).difference(unary_union([EXTU] + [d["s"].buffer(0.05) for d in decks if not d.get("h") and d["m"] > 1.2 and d["s"].intersects(B_)]))); LC = core(lo, 0.35)
         # the floor of a cutting as wide as measured: up to its walls
         extra = Polygon()
         if len(lo):
@@ -591,6 +661,12 @@ if len(sys.argv) > 6:
             F_ = nd.gaussian_filter(np.clip(f_.reshape(X_.shape), -2, 2), 0.8); pts_, off_ = contourpy.contour_generator(gx, gy, F_, fill_type="OuterOffset").filled(-9, 0)
             fl_ = unary_union([shapely.make_valid(Polygon(p[o[0]:o[1]], [p[a:b] for a, b in zip(o[1:-1], o[2:])])) for p, o in zip(pts_, off_) if len(p) > 3]) if pts_ else Polygon()
             fl_ = areas(fl_.union(LC)).buffer(1.5, join_style="mitre").buffer(-3.0, join_style="mitre").buffer(1.5, join_style="mitre").simplify(0.9).intersection(B_); extra = areas(opened_(areas(fl_.difference(LC)), 0.25))
+        if len(lo):                                              # under a bridge nothing is measured: the street stays as wide as before and behind it, its walls run on straight
+            for u_ in polys(unary_union([d["s"].buffer(0.3) for d in decks if not d.get("h") and d["m"] > 1.2 and d["s"].intersects(B_)] + [b[0].buffer(0.3) for b in bodies if b[0].intersects(B_)])):
+                W2 = unary_union([LC, extra]); near_ = LC.buffer(9)
+                for c_ in polys(W2.intersection(u_.buffer(7))):
+                    if c_.area > 30: extra = extra.union(c_.convex_hull.intersection(u_.buffer(1)).intersection(near_).intersection(B_))
+            extra = areas(extra.difference(LC))
         FLAT = unary_union([strip(i, 0.1) for i in fi] + [Y.intersection(B_)])
         extra = areas(extra.difference(FLAT).difference(HC)); LX = unary_union([LC, extra]).buffer(0.02).buffer(-0.02)
         TER = areas(Zp.difference(unary_union([HC, LX, FLAT])))
@@ -608,7 +684,7 @@ if len(sys.argv) > 6:
                 if not len(k): continue
                 zc = zline(T_, s_, V[k]) if T_ is not None else np.zeros(len(k)); dz = zc - z[k]; lim = 1.9 if g is HC else 1.0; z[k] += dz*(1 - e[k]/reach)*np.clip((lim + 0.6 - abs(dz))/0.6, 0, 1)
             w = np.clip(shapely.distance(p, seam)/14, 0, 1); o = oldz(V[w < 1]) if (w < 1).any() else []; z[w < 1] = z[w < 1]*w[w < 1] + o*(1 - w[w < 1]); return np.where(abs(z) < 0.06, 0, z)
-        out = []
+        out = []; LV = []
         def cells(x, y, c, tag):                                 # large squares where the ground is even, small ones where it is not
             b = box(x, y, x + c, y + c)
             if not Ts.intersects(b): return
@@ -628,10 +704,23 @@ if len(sys.argv) > 6:
             Ts = Polygon(shapely.segmentize(q.exterior, 6.0), [shapely.segmentize(r_, 6.0) for r_ in q.interiors]); shapely.prepare(Ts); Tb = Ts.buffer(0.1); shapely.prepare(Tb); leaf = []; bx = Ts.bounds
             for a in range(int(bx[0]//24), int(bx[2]//24) + 1):
                 for b in range(int(bx[1]//24), int(bx[3]//24) + 1): cells(a*24.0, b*24.0, 24.0, 0)
+            LV.append((tag_, [w2 for w in leaf for w2 in polys2(w)]))
+        cor = shapely.points(np.unique(np.round(shapely.get_coordinates([w for _, l in LV for w in l]), 2), axis=0)) if LV else []; cot = STRtree(cor)
+        def full(w):                                             # with the corners of its neighbours on its edges: pieces of different size meet without a crack
+            def ring(r_):
+                l = LineString(r_.coords); c = [cor[i] for i in cot.query(l, predicate="dwithin", distance=0.012)]; s = {round(float(l.project(Point(p))), 3): p for p in l.coords[:-1]}
+                for p in c:
+                    x = round(float(l.project(p)), 3)
+                    if all(abs(x - y) > 0.02 for y in s) and l.length - x > 0.02: s[x] = (p.x, p.y)
+                return [s[x] for x in sorted(s)]
+            rs = [ring(r_) for r_ in (w.exterior, *w.interiors)]
+            if min(map(len, rs)) < 3: return w                   # a sliver: stays as it is
+            q = Polygon(rs[0], rs[1:]); return q if q.is_valid else w
+        for tag_, leaf in LV:
             idx, v, t = {}, [], []
-            for w in leaf:
-                for w2 in polys2(w):
-                    for a in cut(w2):
+            for w2 in leaf:
+                if True:
+                    for a in cut(full(w2)):
                         for p in a.exterior.coords[:3]:
                             k = (round(p[0], 2), round(p[1], 2))
                             if k not in idx: idx[k] = len(v); v.append(k)
@@ -740,6 +829,80 @@ if len(sys.argv) > 6:
                 q, f, rl_f = q[i4], f[i4], [rl_f[a] for a in i4[:-1]]
                 items.append({"k": "rail" if name == "high" else "road", "b": 17, "w": 1, "c": "wall" if cls[i] else "bank", "q": enc([tuple(p) for p in q]), "d": [round(v*50) for v in f], "f": rl_f}); nw_ += j + 1 - i; i = j + 1
     print("measured ground: triangles", nb_, "wall pieces", nw_, flush=True)
+
+# ---- railings and the edges of bridges, checked against the finished ground: only where it really drops beside them
+if len(sys.argv) > 6:
+    TRI, TZ = [], []
+    for _, v, z, t in meshL + meshH:
+        if len(t): q = np.array(v, float)[np.array(t).reshape(-1, 3)]; TRI.append(q); TZ.append(np.array(z, float)[np.array(t).reshape(-1, 3)])
+    TRI, TZ = np.concatenate(TRI), np.concatenate(TZ); ttree = STRtree(shapely.polygons(TRI)); BT = STRtree([b[0] for b in bodies]); single = [d for d in decks if not d.get("b") and not d.get("h")]; DT = STRtree([d["s"] for d in single]); cutn = Counter()
+    unq = lambda q: np.cumsum(np.array(q, float).reshape(-1, 3), 0)*[KX/1e6, KY/1e6, 1/50] + 0
+    def beside(P, Z, own=None):                                  # height of what lies there: ground, street or another bridge at about this height
+        g = ground(P, Z)
+        for i, j in zip(*BT.query(shapely.points(P), predicate="within")):
+            if j == own: continue
+            w = deck_z(bodies[j][1], P[i:i+1])[0]
+            if w < Z[i] + 0.5: g[i] = max(g[i], w)
+        for i, j in zip(*DT.query(shapely.points(P), predicate="within")):
+            w = line_z(single[j]["p"], [p[2] for p in single[j]["p"]], P[i:i+1])[0][0]
+            if w < Z[i] + 0.5: g[i] = max(g[i], w)
+        return g
+    def runs(k, L, on=4.0, off=2.0):                             # no short bits, no short gaps
+        for val, lim in ((False, off), (True, on)):
+            a = 0
+            while a < len(k):
+                b = a
+                while b + 1 < len(k) and k[b+1] == k[a]: b += 1
+                if k[a] == val and L[a:b+1].sum() < lim and (val or 0 < a and b + 1 < len(k)): k[a:b+1] = not val
+                a = b + 1
+        return k
+    LO_ = np.array([LON0*KX, LAT0*KY, 0]); keep_ = []; nb = 0
+    for it in items:
+        if it["b"] == 16:
+            nb += 1; e2, f2 = [], []
+            for e, f in zip(it["e"], it["f"]):
+                c = unq(e) - LO_; n = [max(1, math.ceil(math.dist(a[:2], b[:2])/1.0)) for a, b in zip(c, c[1:])]; q = np.concatenate([a + (b - a)*np.arange(m)[:, None]/m for a, b, m in zip(c, c[1:], n)] + [c[-1:]])
+                m = (q[1:] + q[:-1])/2; t_ = np.diff(q[:, :2], axis=0); L_ = np.maximum(np.hypot(*t_.T), 1e-6); o = np.c_[t_[:, 1], -t_[:, 0]]/L_[:, None]; o *= 1 if not shapely.contains_xy(bodies[nb-1][0], *(m[len(m)//2, :2] + o[len(m)//2]*0.2)) else -1
+                k = m[:, 2] - beside(m[:, :2] + o*0.9, m[:, 2], nb - 1) > 0.8; k &= m[:, 2] - beside(m[:, :2] + o*2.0, m[:, 2], nb - 1) > 0.5; k = runs(k, L_); cutn["edge off"] += int((np.repeat(f, n) > k).sum())
+                i4 = [0]                                         # corners only where it bends or the railing begins or ends
+                while i4[-1] < len(q) - 1:
+                    a = i4[-1]; b = a + 1
+                    while b + 1 < len(q) and k[b] == k[a]:
+                        t2 = (np.hypot(*(q[a:b+2, :2] - q[a, :2]).T)/max(math.dist(q[b+1, :2], q[a, :2]), 1e-6))[:, None]
+                        if b - a > 14 or abs(q[a:b+2] - (q[a] + (q[b+1] - q[a])*t2)).max() > 0.03: break
+                        b += 1
+                    i4.append(b)
+                e2.append(enc([tuple(x) for x in q[i4]])); f2.append([int(k[a]) for a in i4[:-1]])
+            it["e"], it["f"] = e2, f2
+        elif it["b"] == 14 or it["b"] == 17 and any(it.get("f", [])):
+            c = unq(it["q"]) - LO_; n = [max(1, math.ceil(math.dist(a[:2], b[:2])/1.0)) for a, b in zip(c, c[1:])]; q = np.concatenate([a + (b - a)*np.arange(m)[:, None]/m for a, b, m in zip(c, c[1:], n)] + [c[-1:]])
+            m = (q[1:] + q[:-1])/2; t_ = np.diff(q[:, :2], axis=0); L_ = np.maximum(np.hypot(*t_.T), 1e-6); o = np.c_[t_[:, 1], -t_[:, 0]]/L_[:, None]; g = [m[:, 2] - beside(m[:, :2] + o*x, m[:, 2]) for x in (0.9, -0.9)]
+            k = np.maximum(*g) > 0.8
+            if it["b"] == 17: k &= np.repeat(np.array(it["f"], bool), n) & (np.minimum(*g) < 1.2)
+            top = np.zeros(len(m), bool)                         # a bridge lies over it or at its height
+            for i, j in zip(*BT.query(shapely.points(m[:, :2]), predicate="dwithin", distance=0.15)): top[i] |= deck_z(bodies[j][1], m[i:i+1, :2])[0] > m[i, 2] - 1.2
+            if it["b"] == 17:
+                for i, j in zip(*DT.query(shapely.points(m[:, :2]), predicate="within")): top[i] |= line_z(single[j]["p"], [p[2] for p in single[j]["p"]], m[i:i+1, :2])[0][0] > m[i, 2] - 1.2
+            k = runs(k & ~top, L_) & ~top; cutn["railing off"] += int((~k).sum()); a = 0
+            while a < len(k):
+                if not k[a]: a += 1; continue
+                b = a
+                while b + 1 < len(k) and k[b+1]: b += 1
+                if L_[a:b+1].sum() > 3: keep_.append({"k": it["k"], "b": 14, "w": 1, "q": enc(thin([tuple(x) for x in q[a:b+2]], 0.05, 0.05))})
+                a = b + 1
+            if it["b"] == 14: it["b"] = 0
+            else: it["f"] = [0]*len(it["f"])
+    for it in items:                                             # the top of a wall never shows through the deck it carries
+        if it["b"] != 17: continue
+        c = unq(it["q"]) - LO_; n = [max(1, math.ceil(math.dist(a[:2], b[:2])/3)) for a, b in zip(c, c[1:])]; q = np.concatenate([a + (b - a)*np.arange(m)[:, None]/m for a, b, m in zip(c, c[1:], n)] + [c[-1:]]); fo = np.concatenate([a + (b - a)*np.arange(m)/m for a, b, m in zip(it["d"], it["d"][1:], n)] + [np.array(it["d"][-1:], float)]); hit = 0
+        for i, j in zip(*BT.query(shapely.points(q[:, :2]), predicate="dwithin", distance=0.3)):
+            w = deck_z(bodies[j][1], q[i:i+1, :2])[0]
+            if abs(w - q[i, 2]) < 1: q[i, 2] = min(q[i, 2], w - .45); hit = 1
+        for i, j in zip(*DT.query(shapely.points(q[:, :2]), predicate="within")):
+            w = line_z(single[j]["p"], [p[2] for p in single[j]["p"]], q[i:i+1, :2])[0][0]
+            if abs(w - q[i, 2]) < 1: q[i, 2] = min(q[i, 2], w - .45); hit = 1
+        if hit: it["q"] = enc([tuple(x) for x in q]); it["d"] = [round(float(x)) for x in np.minimum(fo, q[:, 2]*50)]; it["f"] = [0]*(len(q) - 1)
+    items = [it for it in items if it["b"]] + keep_; print("checked against the ground", dict(cutn), "railings now", len(keep_), flush=True)
 
 # ---- the ground
 def steep(tag, v, z, t):                                         # where a street or track surface climbs steeply to its neighbour it is a slope (green), or an abutment (concrete)

@@ -1171,10 +1171,7 @@ function buildBridgeMesh(L, list){
     if (it.b === 8 || it.b === 13 || it.b === 15 || it.h) continue;                              // heights only, or part of a slab
     if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
       const col = GROUND[it.c], high = (it.c === "road" || it.c === "tram") && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
-      const C = high ? GROUND.bank : col, open = new Map(), n = V.length;                    // a short skirt under every free edge: no light shows through between two pieces
-      for (let i = 0; i < it.t.length; i += 3) for (let k = 0; k < 3; k++){ const a = it.t[i+k], b = it.t[i+(k+1)%3], K = a < b ? a*n + b : b*n + a; if (open.has(K)) open.set(K, null); else open.set(K, [a, b]); }
-      for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], C);
-      if (it.c !== "wall") for (const e of open.values()) if (e){ const a = V[e[0]], b = V[e[1]]; if (a[2] > 0.3 || b[2] > 0.3) quad([a[0], a[1], a[2] - 0.35], [b[0], b[1], b[2] - 0.35], b, a, C); }
+      for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? GROUND.bank : col);
       continue;
     }
     if (it.b === 16){                                              // several decks side by side or meeting: one bridge with one outer edge
