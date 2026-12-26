@@ -57,6 +57,12 @@
   #adCard h2{margin:0 24px 2px 0;font-size:17px}#adCard p{margin:8px 0 12px}#adCard small{display:block;color:#66788c}#adCard .mail{margin-top:8px;user-select:all}
   #adCard .go{display:inline-block;background:#1d2b3a;color:#fff;border-radius:10px;padding:10px 16px;text-decoration:none;font-weight:600}
   #adCard .close{position:absolute;top:4px;right:6px;border:0;background:none;font-size:22px;cursor:pointer;color:#66788c;padding:6px 10px}
+  #adCard.fb{top:104px;bottom:auto;z-index:61}
+  #adCard.fb textarea,#adCard.fb input{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:9px 11px;font:16px/1.35 inherit;font-family:inherit;border:1px solid #c9d2de;border-radius:10px;background:#fff;color:#1d2b3a;resize:none}
+  #adCard.fb .go{border:0;font:inherit;font-weight:600;cursor:pointer;width:100%} #adCard.fb .go:disabled{opacity:.5} #adCard.fb small{margin-top:7px;font-size:12px} #adCard.fb .msg:empty{display:none} #adCard.fb .msg{color:#c02630;font-weight:600}
+  #adCard.fb .hp{position:absolute!important;left:-9999px;width:1px}
+  #fbBtn{position:absolute;left:0;top:calc(100% + 7px);border:1px solid rgba(20,30,45,.12);border-radius:999px;background:rgba(255,255,255,.94);color:#1d2b3a;font:650 12px/1 inherit;font-family:inherit;padding:8px 11px;cursor:pointer;box-shadow:0 2px 8px rgba(20,30,45,.14);white-space:nowrap}
+  body.night #fbBtn{background:rgba(16,22,34,.94);color:#e8eef7;border-color:rgba(255,255,255,.16)} body.pov #fbBtn,body.clean #fbBtn{display:none}
   body.night #adCard small{color:#9fb0c4}body.night #adCard .go{background:#ffcb05;color:#1d2b3a}
   #card h2{margin:0 0 4px;font-size:16px}#card p{margin:3px 0;color:#52657a;font-size:13px;line-height:1.45}
   #card .close,#layers .close,#about .close{position:absolute;top:6px;right:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66788c;padding:4px 8px}
@@ -4986,6 +4992,7 @@ map.on("click", e => {
   if (window.ADMIN?.capturing) return;                          // the line editor handles taps
   if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap
   $("adCard").style.display = "none";
+  $("adCard").classList.remove("fb");
   const board = typeof billboardAt === "function" && state.opts.buildings3d ? billboardAt(e.point) : null; if (board){ showBillboard(board); return; }
   const hit = badgeAt(e.point);
   if (hit){

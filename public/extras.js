@@ -62,7 +62,7 @@ function billboardAt(pt){                                         // the board u
 }
 function showBillboard(b){
   const c = $("adCard"), T = adText(), mk = (tag, txt, cls) => { const e = document.createElement(tag); e.textContent = txt; if (cls) e.className = cls; return e; };
-  c.replaceChildren(); const x = mk("button", "×", "close"); x.setAttribute("aria-label", t("Close")); x.onclick = () => c.style.display = "none";
+  c.classList.remove("fb"); c.replaceChildren(); const x = mk("button", "×", "close"); x.setAttribute("aria-label", t("Close")); x.onclick = () => c.style.display = "none";
   const go = mk("a", b.img ? T.visit : T.ask, "go");
   if (!b.img) go.href = `mailto:${ADS.contact}?subject=${encodeURIComponent(`${T.subj} – Nr. ${b.id}, ${b.name}`)}`; else if (/^https:\/\//.test(b.url || "")){ go.href = b.url; go.target = "_blank"; go.rel = "noopener sponsored"; }
   c.append(x, mk("h2", b.img ? b.partner || T.ad : T.free), mk("small", (b.img ? T.ad + " · " : "") + `Nr. ${b.id} · ${b.name}`), ...(b.img ? [] : [mk("p", T.body)]), ...(go.href ? [go] : []), ...(b.img ? [] : [mk("small", ADS.contact, "mail")]));
@@ -80,3 +80,36 @@ if (!["localhost", "127.0.0.1"].includes(location.hostname) || new URLSearchPara
   const again = ["reload", "back_forward"].includes(performance.getEntriesByType("navigation")[0]?.type);
   fetch("/api/visits", {method:again ? "GET" : "POST"}).then(r => r.ok ? r.json() : null).then(d => { if (d && d.total > 0){ VISITS.n = d; renderVisits(); } }).catch(() => {});
 }, 2500));
+
+/* ---------------- feedback: a chip under the title, a short form, a mail to the maker (api/feedback.js) ---------------- */
+const FB = {to:"malla_007@outlook.de", ready:false, text:"", mail:""};
+const fbText = () => LANG === "de"
+  ? {chip:"💬 Feedback", h:"Dein Feedback", ph:"Was gefällt dir? Was stimmt nicht?", mail:"Deine E-Mail (nur für eine Antwort, freiwillig)", go:"Senden", app:"Per E-Mail senden", busy:"Wird gesendet …", ok:"Danke! Deine Nachricht ist angekommen.", bad:"Das hat nicht geklappt. Bitte per E-Mail senden:", short:"Bitte schreib ein paar Worte.", addr:"Die E-Mail-Adresse stimmt nicht.", note:"Der Kartenausschnitt und die Bildschirmgröße werden mitgeschickt, nicht dein Standort."}
+  : {chip:"💬 Feedback", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Your message has arrived.", bad:"That did not work. Please send it by e-mail:", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
+const fbInfo = () => { const c = map.getCenter(); return `Karte ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}, Zoom ${map.getZoom().toFixed(1)}, Uhr ${$("clock").textContent}, ${innerWidth}x${innerHeight}, ${LANG}`; };
+const fbMailto = () => `mailto:${FB.to}?subject=${encodeURIComponent("Feedback Leipzig Netz")}&body=${encodeURIComponent(FB.text.slice(0, 1500) + "\n\n--\n" + fbInfo())}`;
+function showFeedback(failed){
+  const c = $("adCard"), T = fbText(), mk = (tag, o = {}) => Object.assign(document.createElement(tag), o), close = () => { c.style.display = "none"; c.classList.remove("fb"); };
+  const x = mk("button", {textContent:"×", className:"close", onclick:close}); x.setAttribute("aria-label", t("Close"));
+  const text = mk("textarea", {placeholder:T.ph, value:FB.text, maxLength:2000, rows:4, oninput:() => { FB.text = text.value; }}); text.setAttribute("aria-label", T.h);
+  const mail = mk("input", {type:"email", placeholder:T.mail, value:FB.mail, maxLength:200, autocomplete:"email", oninput:() => { FB.mail = mail.value; }}); mail.setAttribute("aria-label", T.mail);
+  const site = mk("input", {type:"text", tabIndex:-1, autocomplete:"off", className:"hp"}); site.setAttribute("aria-hidden", "true");
+  const msg = mk("small", {className:"msg", textContent:failed ? T.bad : ""}); msg.setAttribute("role", "status");
+  const direct = FB.ready && !failed, go = mk("button", {type:"button", className:"go", textContent:direct ? T.go : T.app});
+  go.onclick = async () => {
+    if (text.value.trim().length < 3){ msg.textContent = T.short; text.focus(); return; }
+    if (!direct){ location.href = fbMailto(); return; }
+    if (mail.value && !mail.checkValidity()){ msg.textContent = T.addr; mail.focus(); return; }
+    go.disabled = true; msg.textContent = T.busy;
+    const ok = await fetch("/api/feedback", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:text.value, mail:mail.value.trim(), site:site.value, info:fbInfo()})}).then(r => r.ok, () => false);
+    if (!ok){ if (go.isConnected) showFeedback(true); return; }
+    FB.text = ""; if (go.isConnected) c.replaceChildren(x, mk("h2", {textContent:T.ok}));
+  };
+  c.replaceChildren(x, mk("h2", {textContent:T.h}), text, ...(direct ? [mail, site] : []), go, msg, mk("small", {textContent:T.note}));
+  c.classList.add("fb"); c.style.display = "block";
+}
+{
+  const chip = document.createElement("button"); chip.id = "fbBtn"; chip.type = "button"; chip.textContent = fbText().chip; $("head").append(chip);
+  chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
+  for (const k of ["keydown", "keyup"]) $("adCard").addEventListener(k, e => e.stopPropagation());          // letters in the form do not steer the walk
+}
