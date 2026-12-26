@@ -400,6 +400,13 @@
     body.glass #exBar{left:6px;transform:none;padding:3px 4px 3px 10px;gap:2px} body.glass #exBar button{min-width:34px;height:34px;padding:0 6px}
     body.pov #slider,body.pov #hist,body.pov .ticks{display:none!important} body.pov.glass #controls{padding:4px 8px;width:auto;left:6px;right:6px;transform:none} body.pov.glass #controls button.ctl, body.pov.glass #controls select{height:30px} body.pov.glass #controls #play{width:32px;min-width:32px;height:32px}
   }
+  /* nobody should take the timetable for live positions: said beside the clock where the title is hidden, and no red "live" sign */
+  #sched{display:none;font-size:10px;line-height:1.25;font-weight:700;color:#7a4f00;background:#ffe9b3;border-radius:6px;padding:1px 6px;margin-top:2px;white-space:nowrap;text-align:center}
+  body.night #sched{color:#ffd37a;background:rgba(245,184,0,.18)}
+  @media(max-width:700px),(max-height:500px){ #sched{display:block!important} body #controls #row>div:has(#sched){flex:none} }
+  body.glass #nowBtn.live, #nowBtn.live{background:#13203a;border-color:transparent;color:#fff;box-shadow:none}
+  body.glass.night #nowBtn.live{background:#e8edf5;color:#13203a}
+  #nowBtn.live::before{content:none!important}
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
 </head>
@@ -504,6 +511,7 @@
     <div>
       <div id="clock">08:00:00</div>
       <div id="date"></div>
+      <div id="sched" title="Positions are calculated from the timetable">Timetable, not GPS</div>
     </div>
     <div style="flex:1"></div>
     <label style="font-size:13px;color:#66788c"><span class="lbl">Speed</span>
@@ -525,7 +533,7 @@
 const DE = {
   "Leipzig · Network replay":"Leipzig · Netz-Replay",
   "Loading Leipzig…":"Leipzig wird geladen…", "Network replay · Whole city":"Netz-Replay · Ganze Stadt",
-  "Not GPS":"Kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
+  "Not GPS":"Kein GPS", "Timetable, not GPS":"Fahrplan, kein GPS", "Scheduled":"Fahrplan", "Sample day":"Beispieltag",
   "City centre":"Innenstadt", "City Tunnel":"City-Tunnel", "Whole city":"Ganze Stadt",
   "About":"Info", "Layers":"Ebenen", "Map & effects":"Karte & Effekte", "3D buildings":"3D-Gebäude",
   "Stops & tram lines":"Haltestellen & Linien", "Landmarks":"Sehenswürdigkeiten", "🪟 Ride inside":"🪟 Innen mitfahren", "To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.":"Mitfahren: eine Tram, einen Bus oder Zug auf der Karte antippen und „Innen mitfahren“ wählen, oder zu einer Haltestelle gehen und eine Linie antippen.", "Shadows":"Schatten", "Trees":"Bäume", "Clean map":"Klare Karte",
@@ -1147,6 +1155,36 @@ function buildBridgeMesh(L, list){
       for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? GROUND.bank : col);
       continue;
     }
+    if (it.b === 16){                                              // several decks side by side or meeting: one bridge with one outer edge
+      const v = it.xy, S = 0.13, H = it.k === "rail" ? 1.35 : 1.1, top = it.k === "rail" ? BR_TOP.rail : [0.80,0.79,0.76], z = i => it.p[i][2] - S;
+      for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [it.t[i], it.t[i+1], it.t[i+2]]; tri([...v[a], z(a)], [...v[b], z(b)], [...v[c], z(c)], top); tri([...v[a], z(a) - H], [...v[c], z(c) - H], [...v[b], z(b) - H], BR_UNDER); }
+      const lip = BR_SIDE.map(v => Math.min(1, v*1.07));
+      it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])), h = ring.map(p => p[2] - S), n = q.length; let turn = 0; for (let i = 0; i + 1 < n; i++) turn += q[i][0]*q[i+1][1] - q[i+1][0]*q[i][1]; const w = (turn > 0) === (k === 0) ? 1 : -1;
+        for (let i = 0; i + 1 < n; i++){ const a = q[i], b = q[i+1], T = it.f[k][i] ? 0.22 : 0; quad([...a, h[i] - H], [...b, h[i+1] - H], [...b, h[i+1] + T], [...a, h[i] + T], BR_SIDE); if (!T) continue;
+          const at = j => { const c = q[(j - 1 + n - 1) % (n - 1)], d = q[(j + 1) % (n - 1)], l = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1; return [-(d[1] - c[1])/l*0.4, (d[0] - c[0])/l*0.4]; }, m = at(i), o = at((i + 1) % (n - 1));          // the coping, 40 cm wide, runs round the bend
+          const A = [a[0] + m[0]*w, a[1] + m[1]*w], B = [b[0] + o[0]*w, b[1] + o[1]*w]; quad([...a, h[i] + T], [...b, h[i+1] + T], [...B, h[i+1] + T], [...A, h[i] + T], lip); quad([...A, h[i]], [...B, h[i+1]], [...B, h[i+1] + T], [...A, h[i] + T], lip);
+          fence([(a[0] + A[0])/2, (a[1] + A[1])/2, h[i] + T], [(b[0] + B[0])/2, (b[1] + B[1])/2, h[i+1] + T], it.k === "rail" ? 0.8 : 0.95); } });
+      continue;
+    }
+    if (it.b === 18){                                              // steel truss arch: two arches of two chords each, hangers to the street, bracing above
+      const [a, b] = it.xy, z0 = it.p[0][2], z1 = it.p[1][2], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0])/len, dy = (b[1] - a[1])/len, N = 16, M = it.w/2, STEEL = [0.60,0.66,0.70], DARK = [0.50,0.56,0.60];
+      const at = (i, m, h) => [a[0] + (b[0] - a[0])*i/N - dy*m, a[1] + (b[1] - a[1])*i/N + dx*m, z0 + (z1 - z0)*i/N + h], f = i => 1 - (2*i/N - 1)**2, up = i => 3.6 + (it.h - 3.6)*f(i), lo = i => -0.2 + (it.h - 3.0)*f(i);
+      const beam = (p, q, r, col) => { const d = [0, 1, 2].map(k => q[k] - p[k]), l = Math.hypot(...d) || 1, u = Math.abs(d[2]/l) > 0.95 ? [1, 0, 0] : [0, 0, 1], c = (x, y) => [x[1]*y[2] - x[2]*y[1], x[2]*y[0] - x[0]*y[2], x[0]*y[1] - x[1]*y[0]], nrm = v => { const m = Math.hypot(...v) || 1; return v.map(w => w/m*r); };
+        const s = nrm(c(d, u)), t = nrm(c(s, d)), e = (o, i) => { const g = i === 0 ? 1 : i === 1 ? -1 : i === 2 ? -1 : 1, h = i < 2 ? 1 : -1; return o.map((v, k) => v + s[k]*g + t[k]*h); }; for (let i = 0; i < 4; i++) quad(e(p, i), e(q, i), e(q, (i + 1) % 4), e(p, (i + 1) % 4), i === 0 ? col : i === 2 ? DARK : col.map(v => v*0.92)); };
+      for (const m of [-M, M]) for (let i = 0; i < N; i++){
+        beam(at(i, m, up(i)), at(i + 1, m, up(i + 1)), 0.27, STEEL); beam(at(i, m, Math.max(0, lo(i))), at(i + 1, m, Math.max(0, lo(i + 1))), 0.27, STEEL);          // the chords
+        beam(at(i, m, 0), at(i, m, up(i)), 0.13, STEEL); if (i < N/2) beam(at(i, m, up(i)), at(i + 1, m, Math.max(0, lo(i + 1))), 0.12, STEEL); else beam(at(i, m, Math.max(0, lo(i))), at(i + 1, m, up(i + 1)), 0.12, STEEL);
+        beam(at(i, m, 0.25), at(i + 1, m, 0.25), 0.22, STEEL);
+      }
+      for (const m of [-M, M]) beam(at(N, m, 0), at(N, m, up(N)), 0.2, STEEL);
+      for (let i = 1; i < N; i++) if (lo(i) > 4.6){ beam(at(i, -M, up(i)), at(i, M, up(i)), 0.14, STEEL); if (i + 1 < N && lo(i + 1) > 4.6){ const c = i < N/2 ? [i, i + 1] : [i + 1, i]; for (const m of [-M, M]) beam(at(c[0], 0, up(c[0])), at(c[1], m, up(c[1])), 0.11, STEEL); } }
+      for (const i of [0, N]) for (const m of [-M - 1.6, M + 1.6]) for (const k of [0, 1, 2, 3]){ const s = [[1.3, 1.1], [-1.3, 1.1], [-1.3, -1.1], [1.3, -1.1]], P2 = (j, h) => { const q = at(i, m + s[j % 4][1], h); return [q[0] + dx*s[j % 4][0], q[1] + dy*s[j % 4][0], q[2]]; }; quad(P2(k, -z0), P2(k + 1, -z0), P2(k + 1, 1.5), P2(k, 1.5), BR_WALL); if (!k) quad(P2(0, 1.5), P2(1, 1.5), P2(2, 1.5), P2(3, 1.5), BR_SIDE); }          // stone piers at its feet
+      continue;
+    }
+    if (it.b === 17){                                              // wall or steep edge between two levels of ground
+      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], w = it.c === "wall", c = w ? BR_WALL : GROUND.bank, T = w ? 0.06 : -0.1; quad([...a, it.d[i]/50 - 0.2], [...b, it.d[i+1]/50 - 0.2], [...b, z1 + T], [...a, z0 + T], c); if (it.f && it.f[i]) fence([...a, z0 + T], [...b, z1 + T], 1.0); }
+      continue;
+    }
     if (it.b === 12){                                              // piers
       const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
       it.xy.forEach(([x, y], i) => { const z = it.p[i][2] - t + 0.05, z0 = it.d[i]/50 - 0.2, a = it.a[i], c = Math.cos(a)*0.45, s = Math.sin(a)*0.45, w = it.w/2*0.7, vx = -Math.sin(a), vy = Math.cos(a), one = it.w < 5;
@@ -1221,6 +1259,7 @@ function buildBridgeMesh(L, list){
     const off = (i, s, z) => [pts[i][0] + nor[i][0]*s, pts[i][1] + nor[i][1]*s, z];
     const rails = it.k === "tram" || it.k === "rail";
     if (it.b === 1){
+      if (it.m){ if (rails) for (let i = 0; i < n - 1; i++) for (const r of [0.72, -0.72]) quad(off(i, r + 0.05, pts[i][2] + 0.03), off(i, r - 0.05, pts[i][2] + 0.03), off(i+1, r - 0.05, pts[i+1][2] + 0.03), off(i+1, r + 0.05, pts[i+1][2] + 0.03), BR_STEEL); continue; }      // its body is part of a merged bridge
       const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
       for (let i = 0; i < n - 1; i++){
         const z0 = pts[i][2], z1 = pts[i+1][2];
