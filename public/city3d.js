@@ -1088,7 +1088,7 @@ function cityChunks(D, opts){
     const built = buildFn(list, D.G, nearK, w.k);
     if (ch){ layer.scene.remove(ch.mesh); ch.mesh.geometry.dispose(); }
     const mesh = new THREE.Mesh(built.g || built, opts.material);
-    mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+    mesh.matrixAutoUpdate = false;
     layer.scene.add(mesh);
     ch = {mesh, ver, near:nearK, used:t0, extra:built.lanes || null};
     D.chunks.set(w.k, ch);
@@ -1300,6 +1300,11 @@ function lanePoint(ln, s, off){
   const a = ln.pts[ln.pts.length-2], b = ln.pts[ln.pts.length-1];
   return [b[0], b[1], Math.atan2(b[1] - a[1], b[0] - a[0]), b[2]];
 }
+// show the first n of an instanced mesh, and send only those to the graphics chip
+function sendInstances(M, n, more){
+  M.count = n; M.visible = n > 0; if (!n) return;
+  for (const a of [M.instanceMatrix, M.instanceColor, more]) if (a){ a.updateRange.count = n*a.itemSize; a.needsUpdate = true; }
+}
 const cityStreetsLayer = {
   id:"streets-3d", type:"custom", renderingMode:"3d",
   onAdd(m, gl){
@@ -1311,6 +1316,10 @@ const cityStreetsLayer = {
     this.solid = solid;
     this.carM = KINDS3.map(k => inst(carMerged(k), carMat, 600, true)); this.parkM = this.carM.map(q => inst(q.geometry, carMat, 700, true));
     this.pedM = [0, 1].map(k => { const g = pedMerged(k); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); });
+    // simpler copies for those that look small
+    this.parkM.push(...this.parkM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 700, true)));
+    this.carM.push(...this.carM.slice().map(q => inst(lowPoly(q.geometry, 0.2, true), carMat, 600, true)));
+    this.pedM.push(...this.pedM.slice().map(q => { const g = lowPoly(q.geometry, 0.1); g.setAttribute("pz", new THREE.InstancedBufferAttribute(new Float32Array(800), 2).setUsage(THREE.DynamicDrawUsage)); return inst(g, pm, 400, true); }));
     this.lampM = inst(lampGeometry(), solid, 400); this.mastM = inst(mastGeometry(), solid, 400);
     // light under the lamps at night: a soft round pool on the ground and the bright lamp itself
     this.poolMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-8, uniforms:{uA:{value:0}},
@@ -1341,13 +1350,14 @@ const cityStreetsLayer = {
     cityChunks(CITYLOOK.s, {minZ:15, radius: phone ? 700 : 1100, nearD:1e9, budget: phone ? 4 : 6, verOf:streetSquareVer,
                         featFn:cityStreetFeatures, buildFn:buildChunkStreets, layer:this, material:this.mats});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
+    cityCamera(this, matrix, o, m0); VIEW.set(this.camera.projectionMatrix);
     placeChunks(CITYLOOK.s, o, m0); placeGround(this, o, m0);
     // traffic
     const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last)/1000) : 0; this.last = now;
     const T = CITYLOOK.traffic, G = CITYLOOK.s.G;
     const showT = z >= 15.5 && G;
     if (showT && (CITYLOOK.s.changed || T.G !== G)){ CITYLOOK.s.changed = false; refreshTraffic(G); }
-    const nc = [0, 0, 0], np = [0, 0], tw = this.tw || (this.tw = {});
+    const nc = this.carM.map(() => 0), np = this.pedM.map(() => 0), tw = this.tw || (this.tw = {});
     if (showT){
       const k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, moving = state.playing ? 1 : 0, dim = 1 - 0.35*atm.night;
       T.cx = -gx/k; T.cy = -gy/k;
@@ -1359,25 +1369,31 @@ const cityStreetsLayer = {
         if (c.s > c.ln.len) c.s -= c.ln.len; else if (c.s < 0) c.s += c.ln.len;
         const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane);
         if (!clear) continue;
-        const M = this.carM[c.k], i = nc[c.k]++;
+        const X = gx + x*k, Y = gy + y*k; if (!VIEW.sees(X, Y, 6, zz)) continue;
+        const kd = VIEW.ppm(X, Y) < 14 ? c.k + 3 : c.k, M = this.carM[kd], i = nc[kd]++; if (i >= 600) continue;
         put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
       }
-      for (const p of T.peds){
-        const M = this.pedM[p.k], i = np[p.k]; if (i >= 400) continue; np[p.k]++;
+      let turn = 0; for (const p of T.peds){
+        if (LITE.on && turn++ % 2) continue;
+        let q = p.fixed; if (!q){ p.s += p.dir*p.v*dt*moving; if (p.s > p.s1){ p.s = p.s1; p.dir = -1; } else if (p.s < p.s0){ p.s = p.s0; p.dir = 1; } q = lanePoint(p.ln, p.s, p.off); }
+        const X = gx + q[0]*k, Y = gy + q[1]*k; if (!VIEW.sees(X, Y, 1.5, q[3])) continue;
+        const kd = VIEW.ppm(X, Y) < 24 ? p.k + 2 : p.k, M = this.pedM[kd], i = np[kd]; if (i >= 400) continue; np[kd]++;
         if (p.fixed){ put(M, i, p.fixed[0], p.fixed[1], p.fixed[2], 0.1 + p.fixed[3]); M.geometry.attributes.pz.setXY(i, 0, 0.06); }
         else {
-          p.s += p.dir*p.v*dt*moving; if (p.s > p.s1){ p.s = p.s1; p.dir = -1; } else if (p.s < p.s0){ p.s = p.s0; p.dir = 1; }
-          const [x, y, a, zz] = lanePoint(p.ln, p.s, p.off);
+          const [x, y, a, zz] = q;
           put(M, i, x, y, a + (p.dir < 0 ? Math.PI : 0), 0.1 + zz); M.geometry.attributes.pz.setXY(i, p.ph + p.dir*p.s*4.3, 1);
         }
         M.instanceColor.setXYZ(i, p.col[0]*dim, p.col[1]*dim, p.col[2]*dim);
       }
       // things that stand still: only written again when the list changed or the reference point moved
-      if (T.fresh || !tw.G){ T.fresh = false; tw.G = G; const n = [0, 0, 0], one = (mesh, i, r, z) => { this.q.setFromAxisAngle(this.ax, r[2]); const e = r[4] || 1; mesh.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + z), this.q, this.sc.set(e, e, e))); };
-        for (const r of T.parked){ const M = this.parkM[r[4]], i = n[r[4]]++; one(M, i, [r[0], r[1], r[2], r[3]], 0.13); M.instanceColor.setXYZ(i, ...r[5]); }
-        this.parkM.forEach((M, i) => { M.count = n[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = true; });
+      if (T.fresh || !tw.G){ T.fresh = false; tw.G = G; const one = (mesh, i, r, z) => { this.q.setFromAxisAngle(this.ax, r[2]); const e = r[4] || 1; mesh.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + z), this.q, this.sc.set(e, e, e))); };
         for (const [M, L] of [[this.lampM, T.lamps], [this.mastM, T.masts], [this.poolM, T.lamps], [this.bulbM, T.lamps]]){ L.forEach((r, i) => one(M, i, r, 0.1)); M.count = L.length; M.instanceMatrix.needsUpdate = true; }
       }
+      const nq = this.parkM.map(() => 0);
+      if (z >= 15.9) for (const r of T.parked){ const X = gx + r[0]*k, Y = gy + r[1]*k; if (!VIEW.sees(X, Y, 5, r[3])) continue;
+        const kd = VIEW.ppm(X, Y) < 14 ? r[4] + 3 : r[4], M = this.parkM[kd], i = nq[kd]; if (i >= 700) continue; nq[kd]++;
+        this.q.setFromAxisAngle(this.ax, r[2]); M.setMatrixAt(i, this.m4.compose(this.v.set(r[0], r[1], r[3] + 0.13), this.q, this.sc.set(1, 1, 1))); M.instanceColor.setXYZ(i, ...r[5]); }
+      this.parkM.forEach((M, i) => sendInstances(M, nq[i]));
       for (const M of [...this.parkM, this.lampM, this.mastM, this.poolM, this.bulbM]){ M.position.set(gx, gy, 0); M.scale.setScalar(k); }
       if (state.playing) map.triggerRepaint();
     }
@@ -1391,9 +1407,8 @@ const cityStreetsLayer = {
     const still = showT && z >= 15.9;
     for (const M of [...this.parkM, this.lampM, this.mastM]) M.visible = still;
     this.poolM.visible = this.bulbM.visible = still && atm.lightsOn; this.poolMat.uniforms.uA.value = 0.42*Math.max(atm.night, atm.lightsOn ? 0.35 : 0);
-    this.carM.forEach((M, i) => { M.count = nc[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = true; });
-    this.pedM.forEach((M, i) => { M.count = np[i]; M.instanceMatrix.needsUpdate = M.instanceColor.needsUpdate = M.geometry.attributes.pz.needsUpdate = true; });
-    cityCamera(this, matrix, o, m0);
+    this.carM.forEach((M, i) => sendInstances(M, nc[i]));
+    this.pedM.forEach((M, i) => sendInstances(M, np[i], M.geometry.attributes.pz));
     this.renderer.resetState(); this.renderer.clearStencil();
     this.renderer.render(this.scene, this.camera);
     this.renderer.state.buffers.stencil.setMask(0xff); this.renderer.clearStencil();

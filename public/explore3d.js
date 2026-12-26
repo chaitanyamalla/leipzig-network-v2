@@ -176,7 +176,7 @@ function stopsNear(max = 45, below){                   // below: only the trains
   const per = new Set(); return deps.filter(q => { const k = q.type + q.line + q.headsign; if (per.has(k)) return false; per.add(k); return true; }).slice(0, innerWidth <= 700 ? 3 : 4);
 }
 const stopIdx = (trip, e) => trip.stops.findIndex(s => s[4] === e.name && !s.border && `${s[2].toFixed(5)},${s[3].toFixed(5)}|${s[4]}` === e.key);
-function waitFor(dep){ standUp(); EX.selfie = false; const i = Math.max(0, stopIdx(dep.trip, dep.stop)); EX.wait = {trip:dep.trip, i, name:dep.stop.name, line:dep.line, type:dep.type, headsign:dep.headsign}; state.playing = true; $("play").textContent = "❚❚"; EX.panelAt = 0; repaint(); }
+function waitFor(dep){ EX.knows = true; standUp(); EX.selfie = false; const i = Math.max(0, stopIdx(dep.trip, dep.stop)); EX.wait = {trip:dep.trip, i, name:dep.stop.name, line:dep.line, type:dep.type, headsign:dep.headsign}; state.playing = true; $("play").textContent = "❚❚"; EX.panelAt = 0; repaint(); }
 function skipWait(){ const w = EX.wait; if (!w) return; const s = w.trip.stops[w.i]; stopLive(); state.t = Math.max(state.t, s[0] - (w.i ? 9 : 0)); if (state.speed > 5){ state.speed = 1; $("speed").value = "1"; } state.playing = true; drawHistogram(); repaint(); }
 function board(trip){
   standUp(); EX.wait = null; EX.speed = 0; EX.selfie = false; EX.sight = null;
@@ -455,22 +455,33 @@ function exPanel(force){
   } else if (EX.mode === "walk"){
     const E = EX.esc ? null : entranceHere(), deps = !state.data || EX.esc ? [] : stopsNear(E && E.low ? 600 : 45, E && E.low ? E.e.n : null);
     const way = !E ? "" : `<div class="b">` + btn(E.low ? "⬆️ " + L2("Up to the street", "Nach oben") : "⬇️ " + L2("Down to the S-Bahn", "Runter zur S-Bahn"), () => takeEscalator(E.e, !E.low), "main") + `</div>`;
-    if (deps.length){ h = `<div class="t">🚏 ${escH(deps[0].stop.name)}</div><div class="deps">` + deps.map(d => btn(`<span class="linechip" style="background:${d.color}">${escH(d.line)}</span><span class="to">${escH(d.headsign)}</span><em>${inMin(d.t - state.t)}</em>`, () => waitFor(d), "dep")).join("") + `</div><div class="s">${L2("Tap a line to get on.", "Linie antippen und einsteigen.")}</div>`; }
-    h = E && !E.low ? way + h : h + way;
+    if (deps.length){ h = `<div class="t">🚏 ${escH(deps[0].stop.name)}</div><div class="deps">` + deps.map(d => btn(`<span class="linechip" style="background:${d.color}">${escH(d.line)}</span><span class="to">${escH(d.headsign)}</span><em>${inMin(d.t - state.t)}</em>`, () => waitFor(d), "dep")).join("") + `</div>${EX.knows ? "" : `<div class="s">${L2("Tap a line to get on.", "Linie antippen und einsteigen.")}</div>`}`; }
+    h += way;
     const st = SIGHTS.find(s => Math.hypot((s.at[0] - EX.lon)*C_KX, (s.at[1] - EX.lat)*C_KY) < 90); if (st && !st.benches) placeSight(st);
   }
+  // closed: only a small button is left; it opens the panel again
+  const icon = EX.ride ? "🚪" : EX.wait ? "⏳" : h.includes("🚏") ? "🚏" : "⬇️";
+  if (h) h = EX.doShut ? `<button class="open" aria-label="${L2("Show", "Anzeigen")}">${icon}<i>▾</i></button>` : `<button class="shut" aria-label="${L2("Close", "Schließen")}">✕</button>` + h;
+  box.classList.toggle("chip", !!EX.doShut);
   if (box._h !== h){ box._h = h; box.innerHTML = h; } box._acts = acts;
   box.style.display = h ? "block" : "none"; placeDo();
 }
 function placeDo(){ const box = $("exDo"), bar = $("exBar").getBoundingClientRect(); if (bar.top < innerHeight/2){ box.style.top = Math.round(bar.bottom + 8) + "px"; box.style.bottom = "auto"; } else { box.style.top = "auto"; box.style.bottom = Math.round(innerHeight - bar.top + 8) + "px"; } }
-$("exDo").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const f = $("exDo")._acts?.[+b.dataset.a]; if (f){ f(); if (EX.on) exPanel(true); } });
+$("exDo").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.classList.contains("shut") || b.classList.contains("open")){ EX.doShut = b.classList.contains("shut"); exPanel(true); return; } const f = $("exDo")._acts?.[+b.dataset.a]; if (f){ f(); if (EX.on) exPanel(true); } });
 function exToast(t){ const b = $("exToast"); b.textContent = t; b.classList.add("show"); clearTimeout(exToast.t); exToast.t = setTimeout(() => b.classList.remove("show"), 1900); }
 
 /* ---------------- buttons and the list of sights ---------------- */
 $("exSit").onclick = () => { EX.selfie = false; if (EX.sit) standUp(); else sitDown(); };
 $("exSelfie").onclick = selfie;
 $("exPhoto").onclick = () => takePhoto();
+// the tool bar folds up (phones start that way), and one button clears the whole screen
+function foldBar(on){ $("exBar").classList.toggle("fold", on); try { localStorage.setItem("lnr-fold", on ? "1" : "0"); } catch (e){} placeExUI(); placeDo(); }
+{ let f = null; try { f = localStorage.getItem("lnr-fold"); } catch (e){} $("exBar").classList.toggle("fold", f === null ? innerWidth <= 700 : f === "1"); }
+$("exMore").onclick = () => foldBar(!$("exBar").classList.contains("fold"));
+function cleanView(on){ document.body.classList.toggle("clean", on); $("exClean").classList.toggle("on", on); }
+$("exClean").onclick = () => cleanView(!document.body.classList.contains("clean"));
 function exExtraHUD(){
+  for (const [id, a, b] of [["exMore", "More tools", "Mehr Werkzeuge"], ["exClean", "Hide all panels", "Alle Fenster ausblenden"], ["exExit", "Exit", "Beenden"]]){ $(id).title = L2(a, b); $(id).setAttribute("aria-label", L2(a, b)); }
   const walk = EX.mode === "walk", ride = !!EX.ride;
   $("exSit").style.display = walk && !ride ? "" : "none"; $("exSit").innerHTML = `<span class="ic">${EX.sit ? "🧍" : "🪑"}</span><span class="txt"> ${EX.sit ? L2("Stand up", "Aufstehen") : L2("Sit", "Sitzen")}</span>`;
   $("exSelfie").style.display = walk && !ride ? "" : "none"; $("exSelfie").innerHTML = `<span class="ic">🤳</span><span class="txt"> Selfie</span>`; $("exSelfie").classList.toggle("on", !!EX.selfie);
@@ -531,7 +542,9 @@ $("phCopy").onclick = async () => { try { const png = await new Promise((r, j) =
 class PhotoControl { onAdd(){ const b = this.box = document.createElement("div"); b.className = "maplibregl-ctrl maplibregl-ctrl-group"; b.innerHTML = `<button type="button" id="photoBtn" title="${L2("Take a photo", "Foto machen")}" aria-label="${L2("Take a photo", "Foto machen")}">📷</button>`; b.firstChild.onclick = () => takePhoto(); return b; } onRemove(){ this.box.remove(); } }
 map.addControl(new PhotoControl(), "bottom-right");
 
-/* ---------------- slow devices: fewer pixels when the picture gets slow ---------------- */
-{ let n = 0, sum = 0, last = 0; map.on("render", () => { const t = performance.now(), d = t - last; last = t; if (d > 400 || document.hidden || PHOTO.busy) return; sum += d; if (++n < 90) return; const avg = sum/n; n = sum = 0;
-    const r = map.getPixelRatio(); if (avg > 48 && r > 1.05) map.setPixelRatio(Math.max(1, r - 0.2)); }); }
+/* ---------------- slow devices: fewer pixels, then fewer extras, when the picture gets slow ----------------
+   LITE.on: no shadows, half the people and trees. Looked at every 40 pictures; twice slow in a row counts. */
+{ let n = 0, sum = 0, last = 0, slow = 0; map.on("render", () => { const t = performance.now(), d = t - last; last = t; if (d > 400 || document.hidden || PHOTO.busy || LITE.fixed) return; sum += d; if (++n < 40) return; const avg = sum/n; n = sum = 0;
+    slow = avg > 37 ? slow + 1 : 0; if (slow < 2) return; slow = 0;
+    const r = map.getPixelRatio(); if (r > 1.05) map.setPixelRatio(Math.max(1, r - 0.25)); else if (avg > 42 && !LITE.on){ LITE.on = true; TREES.listKey = ""; } }); }
 window.explore3dReady = true;

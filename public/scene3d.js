@@ -478,24 +478,26 @@ function placePlatforms(L, o, m0){
 function placeGround(L, o, m0){
   if (typeof BRIDGES === "undefined" || !BRIDGES.O) return;
   if (!L.ground){
-    const open = [], cells = new Set();
+    // in squares of 2 km, so that only those in the picture are drawn
+    const open = new Map(), cells = new Set(), S = 50, list = (M, a, b) => { const k = Math.floor(a/S) + "," + Math.floor(b/S); let l = M.get(k); if (!l) M.set(k, l = []); return l; };
     for (const it of BRIDGES.items){
       if (it.b !== 11 || !it.p.some(q => q[2] < -0.05)) continue;
       for (let i = 0; i < it.t.length; i += 3){
         if (![0, 1, 2].some(k => it.p[it.t[i+k]][2] < -0.05)) continue;
-        const T = [0, 1, 2].map(k => it.xy[it.t[i+k]]); for (const q of T) open.push(q[0], q[1], 0);
+        const T = [0, 1, 2].map(k => it.xy[it.t[i+k]]), l = list(open, T[0][0]/40, T[0][1]/40); for (const q of T) l.push(q[0], q[1], 0);
         const X = T.map(q => q[0]), Y = T.map(q => q[1]); for (let a = Math.floor(Math.min(...X)/40) - 1; a <= Math.floor(Math.max(...X)/40) + 1; a++) for (let b = Math.floor(Math.min(...Y)/40) - 1; b <= Math.floor(Math.max(...Y)/40) + 1; b++) cells.add(a + "," + b);
       }
     }
-    const lid = []; for (const c of cells){ const [i, j] = c.split(",").map(Number), x = i*40, y = j*40; for (const [u, v] of [[0, 0], [40, 0], [40, 40], [0, 0], [40, 40], [0, 40]]) lid.push(x + u, y + v, -0.04); }
+    const lids = new Map(); for (const c of cells){ const [i, j] = c.split(",").map(Number), x = i*40, y = j*40, lid = list(lids, i, j); for (const [u, v] of [[0, 0], [40, 0], [40, 40], [0, 0], [40, 40], [0, 40]]) lid.push(x + u, y + v, -0.04); }
     const geo = a => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(a, 3)); return g; }, base = {colorWrite:false, side:THREE.DoubleSide, stencilWrite:true, stencilWriteMask:128, stencilFuncMask:128};
-    const g1 = geo(lid), m = (g, order, opt) => { const q = new THREE.Mesh(g, new THREE.MeshBasicMaterial({...base, ...opt})); q.frustumCulled = false; q.matrixAutoUpdate = false; q.renderOrder = order; L.scene.add(q); return q; };
-    L.ground = [m(g1, -30, {depthTest:false, depthWrite:false, stencilRef:0, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}),
-                m(geo(open), -29, {depthTest:false, depthWrite:false, stencilRef:128, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp}),
-                m(g1, -28, {depthTest:true, depthWrite:true, stencilRef:128, stencilFunc:THREE.NotEqualStencilFunc, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:2})];
+    L.ground = new THREE.Group(); L.ground.matrixAutoUpdate = false; L.scene.add(L.ground);
+    const m = (geos, order, opt) => { const mat = new THREE.MeshBasicMaterial({...base, ...opt}); for (const g of geos){ const q = new THREE.Mesh(g, mat); q.matrixAutoUpdate = false; q.renderOrder = order; L.ground.add(q); } }, g1 = [...lids.values()].map(geo);
+    m(g1, -30, {depthTest:false, depthWrite:false, stencilRef:0, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp});
+    m([...open.values()].map(geo), -29, {depthTest:false, depthWrite:false, stencilRef:128, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp});
+    m(g1, -28, {depthTest:true, depthWrite:true, stencilRef:128, stencilFunc:THREE.NotEqualStencilFunc, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:2});
   }
   const O = BRIDGES.O, k = O.m/m0, on = map.getZoom() >= 14.6 && state.opts.buildings3d !== false;
-  for (const q of L.ground){ q.visible = on; q.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0); }
+  L.ground.visible = on; L.ground.matrix.makeScale(k, k, k).setPosition((O.x - o.x)/m0, -(O.y - o.y)/m0, 0);
 }
 function placeStops3D(L, o, m0){
   if (!L.stops3d){

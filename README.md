@@ -116,6 +116,10 @@ Nothing about the visitor is stored and there are no cookies; reloads, robots an
 open Storage, create an "Upstash for Redis" database, connect it to the project (Production) and deploy again. Until then the page shows no number.
 The number is at the end of the About panel.
 
+**Speed:** only what is in the picture is drawn (`VIEW` in `index.html`), and people, cars, trams, buses and trains that look small use a simpler copy of
+their model (`lowPoly`). If the picture still gets slow, the page first uses fewer pixels, then drops shadows and half of the people and trees (`LITE`).
+MapLibre and Three.js are served from `public/lib/`, so the page needs no other site for its code; map tiles come from OpenFreeMap.
+
 **Explore (walk, drive, ride; `explore3d.js`):** tap the 🚶 button on the right. Sights are in the search
 (🔍, together with addresses and stops); the 🚶 beside a sight walks there, and each has benches to sit on. To ride inside
 a tram, bus or S-Bahn, tap it on the map and choose "Ride inside", or walk to any stop and tap a line; choose a window seat,

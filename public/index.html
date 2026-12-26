@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Leipzig · Network replay</title>
-<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<link href="lib/maplibre-gl-4.7.1.css" rel="stylesheet">
+<script src="lib/maplibre-gl-4.7.1.js"></script>
+<script src="lib/three-r128.min.js"></script>
 <style>
   *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b}
   #map{position:absolute;inset:0}
@@ -312,6 +312,8 @@
   #haze{position:absolute;inset:0;pointer-events:none;opacity:0;
     background:linear-gradient(to bottom,rgba(222,234,243,.85) 0%,rgba(226,236,243,.42) 10%,rgba(232,238,242,.12) 24%,transparent 36%)}
   body.night #haze{background:linear-gradient(to bottom,rgba(24,34,64,.85) 0%,rgba(24,34,64,.4) 12%,transparent 34%)}
+  /* phones: plain panels. Blurring the moving picture behind every panel costs the graphics chip a lot */
+  @media (max-width:900px),(pointer:coarse){ body.glass{--g-blur:none;--g-bg:rgba(255,255,255,.95)} body.glass.night{--g-bg:rgba(19,26,42,.94)} .panel,#exPad{backdrop-filter:none!important;-webkit-backdrop-filter:none!important} }
   body.glass{color:var(--g-ink)}
   body.glass .panel{border-radius:18px;color:var(--g-ink)}
   body.glass #head{width:416px;padding:12px}
@@ -384,6 +386,19 @@
     body.glass .ticks{font-size:9px}
     body.glass #layers, body.glass #sky{top:62px;left:6px;right:6px;width:auto}
     body.glass #about{top:8px;max-height:none}
+  }
+  /* walk, drive and ride: small panels that can be closed */
+  #exDo .shut{position:absolute;top:0;right:0;width:36px;height:34px;padding:0;border:0!important;background:none!important;font-size:13px;color:#66728a;border-radius:12px}
+  #exDo .t{padding-right:30px} #exDo .shut + .b{padding-right:30px;margin-top:0}
+  #exDo.chip{width:auto;min-width:0;padding:0} #exDo .open{display:block;border:0;background:none!important;padding:8px 11px;font-size:16px;line-height:1.2} #exDo .open i{font-style:normal;font-size:10px;margin-left:4px;opacity:.6}
+  #exBar.fold #exSit,#exBar.fold #exSelfie,#exBar.fold #exPhoto,#exBar.fold #exStyle,#exBar.fold #exRun,#exBar.fold #exSwap{display:none!important}
+  body.clean .panel:not(#exBar):not(#photoDlg), body.clean .maplibregl-ctrl-bottom-right, body.clean #badges, body.clean #exBar button:not(#exClean):not(#exExit), body.clean #exLabel{display:none!important}
+  @media(max-width:700px){
+    body.glass #exDo{left:6px;transform:none;width:min(236px,calc(100% - 12px));padding:6px 8px;font-size:12px;border-radius:13px} body.glass #exDo.chip{width:auto;padding:0}
+    #exDo .t{font-size:12.5px;line-height:20px} #exDo .s{font-size:11px;margin-top:2px} #exDo .deps{gap:3px;margin-top:3px} #exDo .dep{gap:6px;padding:4px 7px;min-height:32px} #exDo .dep .linechip{font-size:11px;padding:1px 7px}
+    #exDo .b{margin-top:5px;gap:4px} #exDo .b button{padding:7px 6px;font-size:12px;border-radius:9px}
+    body.glass #exBar{left:6px;transform:none;padding:3px 4px 3px 10px;gap:2px} body.glass #exBar button{min-width:34px;height:34px;padding:0 6px}
+    body.pov #slider,body.pov #hist,body.pov .ticks{display:none!important} body.pov.glass #controls{padding:4px 8px;width:auto;left:6px;right:6px;transform:none} body.pov.glass #controls button.ctl, body.pov.glass #controls select{height:30px} body.pov.glass #controls #play{width:32px;min-width:32px;height:32px}
   }
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
@@ -471,7 +486,7 @@
   <small>Arrow keys or W A S D to move, Shift to run, Esc to stop. On phones: slide the wheel to move, drag the picture to turn.</small>
   <small>To ride along: tap a tram, bus or train on the map and choose “Ride inside”, or walk to any stop and tap a line.</small></div>
 <div class="panel" id="exBar"><span id="exLabel">🚶 Walking</span><span class="hint" id="exHint">Arrows / WASD · drag to turn · Esc</span>
-  <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
+  <button id="exSit">🪑</button><button id="exSelfie">🤳</button><button id="exPhoto">📷</button><button id="exStyle">🎨</button><button id="exRun"><span class="ic">🏃</span><span class="txt"> Run</span></button><button id="exSwap">🚗 Drive</button><button id="exMore">⋯</button><button id="exClean">⛶</button><button id="exExit"><span class="ic">✕</span><span class="txt"> Exit</span></button></div>
 <div class="panel" id="exDo"></div><div id="exToast" role="status"></div><div id="flash"></div>
 <div id="photoDlg"><div class="ph"><img id="phImg" alt="Photo"><div class="row"><button id="phShare" class="main"></button><button id="phSave"></button><button id="phCopy"></button><button id="phClose"></button></div><small id="phNote"></small></div></div>
 <div class="panel" id="exGarage"><div id="exVehWrap"><div class="ttl">Vehicle</div><div class="veh" id="exVeh"></div></div>
@@ -1004,7 +1019,7 @@ function brDecode(items){
   for (const it of items){
     if (it.q){ it.p = pts(it.q); it.q = null; }
     if (it.e) it.e = it.e.map(pts);
-    if (it.t){ let p = 0; for (let i = 0; i < it.t.length; i += 3){ p += it.t[i]; it.t[i] = p; it.t[i+1] += p; it.t[i+2] += p; } }
+    if (it.t && it.b !== 10){ let p = 0; for (let i = 0; i < it.t.length; i += 3){ p += it.t[i]; it.t[i] = p; it.t[i+1] += p; it.t[i+2] += p; } }
   }
 }
 function brIndex(){
@@ -1238,12 +1253,12 @@ function buildBridgeMesh(L, list){
   g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
   g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, L.bridgeMat || (L.bridgeMat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide})));
-  mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 5; mesh.matrixAutoUpdate = false;
   // only what stands above the street throws a shadow on it, not the floor and walls of a cutting
   const SP = []; for (let i = 0; i < P.length; i += 9) if (Math.max(P[i+2], P[i+5], P[i+8]) > 0.4) for (let q = 0; q < 9; q++) SP.push(q % 3 === 2 ? Math.max(0, P[i+q]) : P[i+q]);
   const gs = new THREE.BufferGeometry(); gs.setAttribute("position", new THREE.Float32BufferAttribute(SP, 3));
   const sh = new THREE.Mesh(gs, L.shadowMat);
-  sh.frustumCulled = false; sh.renderOrder = 1; sh.matrixAutoUpdate = false;
+  sh.renderOrder = 1; sh.matrixAutoUpdate = false; if (!SP.length) sh.frustumCulled = false;
   L.scene.add(mesh); L.scene.add(sh); return [mesh, sh];
 }
 function placeBridges(L, o, m0, castShadows){
@@ -1381,6 +1396,27 @@ function placeLines3D(L, o, m0, on){
   }
 }
 
+/* ---------- drawing only what can be seen ----------
+   Every 3D layer asks here, in metres around the map centre: is this in the picture, and how large is it there?
+   Small things far away are drawn with a simpler copy of their model (lowPoly). */
+const VIEW = {f:new THREE.Frustum(), m:null, half:400,
+  set(P){ this.f.setFromProjectionMatrix(P); const m = this.m = P.elements; this.px = Math.hypot(m[0], m[4], m[8])*map.getCanvas().clientWidth/2; },
+  sees(x, y, r, z = 1.5){ for (const p of this.f.planes) if (p.normal.x*x + p.normal.y*y + p.normal.z*z + p.constant < -r) return false; return true; },
+  ppm(x, y){ const m = this.m, w = m[3]*x + m[7]*y + m[15]; return w > 0 ? this.px/w : 1e9; }};             // pixels per metre there
+// the same model with corners moved to a grid and what collapses left out. flat: faces stay in their plane (windows on a body)
+function lowPoly(geo, cell, flat){
+  const g = geo.index ? geo.toNonIndexed() : geo, A = g.attributes, p = A.position.array, seen = new Set(), keep = [], pos = [], s = v => Math.round(v/cell), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < p.length; i += 9){
+    const k = [0, 3, 6].map(j => s(p[i+j]) + "," + s(p[i+j+1]) + "," + s(p[i+j+2])); if (k[0] === k[1] || k[1] === k[2] || k[0] === k[2]) continue;
+    const q = k.slice().sort().join("|"); if (!flat){ if (seen.has(q)) continue; seen.add(q); }
+    let ax = -1; if (flat){ a.fromArray(p, i); b.fromArray(p, i + 3).sub(a); c.fromArray(p, i + 6).sub(a); b.cross(c).normalize(); const t = [Math.abs(b.x), Math.abs(b.y), Math.abs(b.z)]; ax = t.indexOf(Math.max(...t)); if (t[ax] < 0.9) ax = -1; }
+    for (let j = 0; j < 9; j++) pos.push(j % 3 === ax ? p[i+j] : s(p[i+j])*cell); keep.push(i/3);
+  }
+  const o = new THREE.BufferGeometry(); o.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  for (const n in A) if (n !== "position" && !A[n].isInstancedBufferAttribute){ const z = A[n].itemSize, v = A[n].array, w = new Float32Array(keep.length*3*z); keep.forEach((i, t) => { for (let j = 0; j < 3*z; j++) w[t*3*z + j] = v[i*z + j]; }); o.setAttribute(n, new THREE.BufferAttribute(w, z, A[n].normalized)); }
+  return o;
+}
+const LITE = {on:false, fixed:false};                  // slow phones: see the end of explore3d.js
 const vehicleLayer = {
   id:"vehicles-3d", type:"custom", renderingMode:"3d",
   onAdd(map, gl){
@@ -1420,10 +1456,15 @@ const vehicleLayer = {
         gm.instanceMatrix = mesh.instanceMatrix; gm.frustumCulled = false; gm.renderOrder = 11; gm.count = 0;
         this.scene.add(gm); this.glow[name] = gm;
       }
+      if (geo.attributes.position.count > 400){                    // the simpler copy for far away, and for the shadows
+        const lm = new THREE.InstancedMesh(lowPoly(geo, 0.3, true), mat, m.cap); lm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        lm.frustumCulled = false; lm.renderOrder = 10; lm.count = 0; this.scene.add(lm); this.pools[name + "~"] = lm;
+        if (this.glow[name]){ const gm = new THREE.InstancedMesh(lowPoly(this.glow[name].geometry, 0.3, true), this.glow[name].material, m.cap); gm.instanceMatrix = lm.instanceMatrix; gm.frustumCulled = false; gm.renderOrder = 11; gm.count = 0; this.scene.add(gm); this.glow[name + "~"] = gm; }
+      }
     }
     this.shadowPools = {};
     for (const name of SHADOW_MODELS){
-      const sm = new THREE.InstancedMesh(this.pools[name].geometry, this.shadowMat, MODELS[name].cap);
+      const sm = new THREE.InstancedMesh((this.pools[name + "~"] || this.pools[name]).geometry, this.shadowMat, MODELS[name].cap);
       sm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       sm.frustumCulled = false; sm.renderOrder = 2; sm.count = 0;
       this.scene.add(sm); this.shadowPools[name] = sm;
@@ -1449,20 +1490,23 @@ const vehicleLayer = {
     // vehicles stand still for several frames and then hop.
     const o = maplibregl.MercatorCoordinate.fromLngLat(this.map.getCenter(), 0);
     const m0 = o.meterInMercatorCoordinateUnits();
+    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(typeof povMatrix === "function" ? povMatrix(matrix) : matrix)
+      .multiply(new THREE.Matrix4().makeTranslation(o.x, o.y, 0))
+      .multiply(new THREE.Matrix4().makeScale(m0, -m0, m0));      // local y = north (right-handed)
+    VIEW.set(this.camera.projectionMatrix);
     const counts = {};
     for (const name in this.pools) counts[name] = 0;
     const shadowCounts = Object.fromEntries(SHADOW_MODELS.map(n => [n, 0]));
     applyAtmosphereToScene(this);
     if (typeof cityGrade === "function" && CITYLOOK.on){ cityGrade(this); this.amb.intensity *= 1.12; }
-    const castShadows = atm.shadow > 0.02;
+    const castShadows = atm.shadow > 0.02 && !LITE.on;
     if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
     // exaggerate a little when zoomed out so models stay readable
     const zoomScale = vehicleScale();
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
           e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
     const put = (part, lon, lat, bearingDeg, altM=0, scaleXYZ=null, pitch=0) => {
-      const pool = this.pools[part];
-      if (!pool || counts[part] >= MODELS[part].cap) return;
+      if (!this.pools[part]) return;
       const rad = bearingDeg * Math.PI/180;
       const mx = (lon + 180) / 360;
       const sinLat = Math.sin(lat * Math.PI/180);
@@ -1473,14 +1517,17 @@ const vehicleLayer = {
       e.set(0, -pitch, Math.PI/2 - rad, "ZYX");          // pitch: nose up on a ramp
       q.setFromEuler(e);
       v.set((mx - o.x) / m0, -(my - o.y) / m0, (altM + 0.02) * k);
+      if (!VIEW.sees(v.x, v.y, (castShadows ? 32 : 13)*zoomScale, v.z)) return;                       // not in the picture
+      if (this.pools[part + "~"] && VIEW.ppm(v.x, v.y)*zoomScale < 11) part += "~";                       // small there: the simpler model
+      const base = part.replace("~", ""), pool = this.pools[part]; if (counts[part] >= MODELS[base].cap) return;
       if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
       else sc.set(s, s, s);
       m4.compose(v, q, sc);
       pool.setMatrixAt(counts[part]++, m4);
-      const sp = castShadows && this.shadowPools[part];
-      if (sp && shadowCounts[part] < MODELS[part].cap){
+      const sp = castShadows && this.shadowPools[base];
+      if (sp && shadowCounts[base] < MODELS[base].cap){
         this.sm4.copy(m4).premultiply(this.P);
-        sp.setMatrixAt(shadowCounts[part]++, this.sm4);
+        sp.setMatrixAt(shadowCounts[base]++, this.sm4);
       }
     };
     // Each car hangs between two bogie points on the trip's path (across stop
@@ -1538,13 +1585,11 @@ const vehicleLayer = {
       if (atm.lightsOn) placeCar("headlight", veh, lay.nose, 0.3, false);
     }
     for (const [name, pool] of Object.entries(this.pools)){
-      pool.count = counts[name];
-      pool.instanceMatrix.needsUpdate = true;
+      sendInstances(pool, counts[name]);
     }
-    for (const [name, gm] of Object.entries(this.glow)) gm.count = atm.windows > 0.02 ? counts[name] : 0;
+    for (const [name, gm] of Object.entries(this.glow)) gm.count = atm.windows > 0.02 ? counts[name] : 0, gm.visible = gm.count > 0;
     for (const [name, sp] of Object.entries(this.shadowPools)){
-      sp.count = castShadows ? shadowCounts[name] : 0;
-      sp.instanceMatrix.needsUpdate = true;
+      sendInstances(sp, castShadows ? shadowCounts[name] : 0);
     }
     placeBridges(this, o, m0, castShadows);
     if (typeof placeEntrances === "function") placeEntrances(this, o, m0);
@@ -1570,9 +1615,6 @@ const vehicleLayer = {
       const ks = bo.m / m0; bs.scale.set(ks, ks, 1);
       bs.updateMatrix();
     }
-    this.camera.projectionMatrix = new THREE.Matrix4().fromArray(typeof povMatrix === "function" ? povMatrix(matrix) : matrix)
-      .multiply(new THREE.Matrix4().makeTranslation(o.x, o.y, 0))
-      .multiply(new THREE.Matrix4().makeScale(m0, -m0, m0));      // local y = north (right-handed)
     this.renderer.resetState();
     if (castShadows) this.renderer.clearStencil();
     this.renderer.render(this.scene, this.camera);
@@ -1920,7 +1962,7 @@ function startExplore(mode){
   $("exBar").style.display = "flex";
   const touch = matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
   $("exPad").style.display = touch ? "block" : "none";         // desktop: keyboard
-  placeExUI(); updateExButton();
+  placeExUI(); updateExButton(); setTimeout(() => { if (EX.on){ placeExUI(); placeDo(); } }, 250);      // again when the panels have their small size
   repaint();
 }
 function freeSpot(){                       // nearest free ground (start, or after changing vehicle)
@@ -1934,7 +1976,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
 }
 function stopExplore(){
   if (!EX.on) return;
-  EX.on = false; EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
+  EX.on = false; cleanView(false); EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
   EX.ride = EX.wait = EX.sit = EX.sight = EX.esc = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
   map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
@@ -1999,7 +2041,7 @@ function placeExUI(){
     gar.style.bottom = "auto"; gar.style.top = Math.round(head.bottom + 8 + bar.offsetHeight + 8) + "px";
   }
   const modes = innerWidth <= 700 ? $("modes").getBoundingClientRect() : null;
-  $("exPad").style.bottom = Math.round(innerHeight - Math.min(ctr.top, modes ? modes.top : Infinity) + 10) + "px";
+  $("exPad").style.bottom = Math.round(innerHeight - Math.min(ctr.top, modes && modes.height ? modes.top : Infinity) + 10) + "px";
 }
 addEventListener("resize", () => { if (EX.on) placeExUI(); });
 class ExploreControl {
@@ -2715,7 +2757,7 @@ function maybeRebuildTrees(){
   }
   if (all) TREES.streets = CITYLOOK.s.reg?.size;
   // the whole view shares the tree budget: if it does not fit, thin out (far ones first) until it does
-  const cap = phone ? 2800 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
+  const cap = LITE.on ? 1300 : phone ? 2800 : 7000, have = want.map(w => [w, TREES.chunks.get(w.cx + "," + w.cy)]).filter(([, ch]) => ch);
   let f = 1;
   for (let a = 0; a < 8; a++){
     let tot = 0;
@@ -2728,7 +2770,7 @@ function maybeRebuildTrees(){
     ch.used = t0;
     let lv = treeLevel(w.d/f), n = ch.pack.at[lv];
     if (count + n.trunk > cap){ lv = 0.04; n = ch.pack.at[lv]; if (count + n.trunk > cap) continue; }
-    count += n.trunk; order.push({P:ch.pack, n, shadow:w.d < TREE_SHADOW_D});
+    count += n.trunk; const mid = maplibregl.MercatorCoordinate.fromLngLat({lng:(w.cx + 0.5)*C/TREE_KX, lat:(w.cy + 0.5)*C/TREE_KY}, 0); order.push({P:ch.pack, n, shadow:w.d < TREE_SHADOW_D, mx:mid.x, my:mid.y});
     key += w.cx + "," + w.cy + ":" + ch.pack.trees.length + ":" + ch.sv + ":" + lv + ";";
   }
   if (key !== TREES.listKey && t0 - TREES.lastUpload > 120){
@@ -2808,10 +2850,14 @@ function placeTrees(L, o, m0, castShadows){
   T.leafy.material.emissive.setRGB(0.07*nt, 0.12*nt, 0.08*nt);
   T.conifer.material.emissive.setRGB(0.05*nt, 0.1*nt, 0.07*nt);
   T.trunk.material.emissive.setRGB(0.07*nt, 0.05*nt, 0.04*nt);
+  const G0 = TREES.G; let seen = "";                  // the squares in the picture (with room for shadows that fall into it)
+  if (G0) for (const o1 of TREES.order){ o1.see = VIEW.sees((o1.mx - o.x)/m0, -(o1.my - o.y)/m0, 325, 8); seen += o1.see ? 1 : 0; }
+  if (seen !== TREES.seen){ TREES.seen = seen; TREES.dirty = true; }
   if (TREES.dirty){                                 // copy the squares' ready-made data (no per-tree work)
     TREES.dirty = false;
     const n = {trunk:0, leafy:0, conifer:0}, ns = {leafy:0, conifer:0};
-    for (const {P, n:c, shadow} of TREES.order){            // nearest squares first
+    for (const {P, n:c, shadow, see} of TREES.order){            // nearest squares first
+      if (see === false) continue;
       T.trunk.instanceMatrix.array.set(P.trunk.subarray(0, c.trunk*16), n.trunk*16); n.trunk += c.trunk;
       for (const kind of ["leafy", "conifer"]){
         T[kind].instanceMatrix.array.set(P[kind].subarray(0, c[kind]*16), n[kind]*16);
@@ -4710,6 +4756,7 @@ function tickBody(ts){
 
 }
 
+const ONROAD = {data:null, t:0, list:[]};
 function renderVehicles(ts, dt){
   if (!state.data) return;
   const b = map.getBounds();
@@ -4718,7 +4765,10 @@ function renderVehicles(ts, dt){
   if (typeof POV !== "undefined" && POV.on) Object.assign(view, {w:POV.lon - 0.013, e:POV.lon + 0.013, s:POV.lat - 0.008, n:POV.lat + 0.008});
   const vehicles = [];
   let nTram=0, nBus=0, nTrain=0;
-  for (const trip of state.data.trips){
+  // only the trips around this time of day, looked up again every 15 seconds of it
+  if (ONROAD.data !== state.data || Math.abs(state.t - ONROAD.t) > 15){ ONROAD.data = state.data; ONROAD.t = state.t;
+    ONROAD.list = state.data.trips.filter(q => { const a = q.stops[0][1] - 40, b = q.stops[q.stops.length-1][0] + 40, T = state.t; return T >= a && T <= b || T + 86400 >= a && T + 86400 <= b; }); }
+  for (const trip of ONROAD.list){
     const r = routeOf(trip);
     if (r.type===0 && !state.showTram) continue;
     if (r.type===3 && !state.showBus) continue;
