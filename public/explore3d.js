@@ -210,10 +210,7 @@ function rideStep(dt){
   let x, y, z, yaw, tilt = 83;
   if (R.seat === "front"){ x = I.x1 - (veh.type === 2 ? 0.1 : 0.25); y = veh.type === 3 ? -0.35 : 0; z = V.floor + (veh.type === 2 ? 1.75 : 1.68); yaw = 0; }
   else if (R.seat === "aisle"){ x = I.x0 + 0.7; y = 0; z = V.floor + 1.62; yaw = 0; }
-  else { const s = R.seat === "right" ? -1 : 1, free = I.seats.filter(q => q.s === s && q.k === 0 && q.dir > 0 && !q.taken && q.x < V.L*0.2), q = free.sort((a, b) => a.x - b.x)[Math.floor(free.length/2)] || {x:-1, y:s*0.7};
-    // beside the window pane, not beside the pillar
-    const wins = windowSpans(V.from, V.to, V.doors.filter(d => d[2] === 0 || d[2] === s).map(d => [d[0], d[1]]), V.win).filter(w => w[1] - w[0] > 0.8), w = wins.sort((a, b) => Math.abs((a[0] + a[1])/2 - q.x) - Math.abs((b[0] + b[1])/2 - q.x))[0];
-    x = w ? w[0] + 0.12*(w[1] - w[0]) : q.x; y = s*(V.W/2 - 0.42); z = V.floor + 1.18; yaw = -s*(innerWidth < innerHeight ? 76 : 60); }
+  else { const s = R.seat === "right" ? -1 : 1; ({x, y, z} = windowSpot(key, s)); yaw = -s*(innerWidth < innerHeight ? 57 : 60); }
   const h = c.brg*Math.PI/180, fx = Math.sin(h), fy = Math.cos(h), move = state.playing && !veh.pos.atStop ? 1 : 0, t = performance.now()/1000;
   R.bob = (R.bob || 0) + (move - (R.bob || 0))*Math.min(1, dt*2); z += R.bob*(Math.sin(t*7.3)*0.004 + Math.sin(t*11.9)*0.003);         // a little sway on the rails
   // the seat may face either way: always look in the direction of travel first

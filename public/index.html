@@ -53,6 +53,11 @@
   #card::after{content:"";position:absolute;left:var(--arrow-x,50%);bottom:-7px;width:12px;height:12px;margin-left:-6px;
     background:inherit;border-right:1px solid rgba(20,30,45,.12);border-bottom:1px solid rgba(20,30,45,.12);transform:rotate(45deg)}
   #card.below::after{bottom:auto;top:-7px;transform:rotate(225deg)}
+  #adCard{display:none;left:50%;bottom:150px;transform:translateX(-50%);width:min(320px,calc(100vw - 32px));box-sizing:border-box;padding:14px 16px;z-index:12;font-size:14px;line-height:1.45}
+  #adCard h2{margin:0 24px 2px 0;font-size:17px}#adCard p{margin:8px 0 12px}#adCard small{display:block;color:#66788c}#adCard .mail{margin-top:8px;user-select:all}
+  #adCard .go{display:inline-block;background:#1d2b3a;color:#fff;border-radius:10px;padding:10px 16px;text-decoration:none;font-weight:600}
+  #adCard .close{position:absolute;top:4px;right:6px;border:0;background:none;font-size:22px;cursor:pointer;color:#66788c;padding:6px 10px}
+  body.night #adCard small{color:#9fb0c4}body.night #adCard .go{background:#ffcb05;color:#1d2b3a}
   #card h2{margin:0 0 4px;font-size:16px}#card p{margin:3px 0;color:#52657a;font-size:13px;line-height:1.45}
   #card .close,#layers .close,#about .close{position:absolute;top:6px;right:10px;border:0;background:none;font-size:20px;cursor:pointer;color:#66788c;padding:4px 8px}
   #about{left:16px;top:190px;width:min(400px,calc(100% - 32px));max-height:calc(100% - 370px);overflow-y:auto;
@@ -357,6 +362,7 @@
   body.glass .maplibregl-ctrl-group{border-radius:12px;box-shadow:var(--g-shadow)!important}
   body.glass .landmark .pin{background:#14213a;width:7px;height:7px}
   body.glass .landmark .name{color:#14213a;font-weight:650}
+  @media(min-width:701px) and (max-width:800px){ body.glass #modes{top:196px} }                   /* below the menu bar, not over the language button */
   @media(min-width:701px) and (max-width:1500px){ body.glass #controls{bottom:34px} }      /* room for the map credits */
   @media(max-width:700px){
     body.glass #head{width:auto;padding:7px;display:flex;align-items:center;gap:6px;border-radius:15px}
@@ -448,6 +454,8 @@
   <button class="close" id="aboutClose" aria-label="Close">×</button>
   <div id="aboutBody"><p>Loading data…</p></div>
 </section>
+
+<section class="panel" id="adCard"></section>
 
 <section class="panel" id="card">
   <button class="close" id="cardClose" aria-label="Close">×</button>
@@ -613,13 +621,16 @@ function aboutHTML(o){
     S-Bahnen im City-Tunnel erscheinen als grün gestrichelte Marke.${o.total ? ` ${o.routed} von ${o.total} Abschnitten zwischen
     Haltestellen folgen den echten Gleisen und Straßen.` : ""} Der Fahrplan wird jede Nacht neu geladen.</p>
   <h3>Ein Hobbyprojekt</h3>
-  <p>Leipzig Netz-Replay ist ein privates Hobbyprojekt – nicht kommerziell. Ich bin kein Partner und kein
+  <p>Leipzig Netz-Replay ist ein privates Hobbyprojekt. Ich bin kein Partner und kein
     Mitarbeiter der LVB, des MDV, der Deutschen Bahn oder der Stadt Leipzig, und dies ist kein offizielles Angebot.
     Alles beruht auf frei zugänglichen, offenen Daten (Fahrplan und OpenStreetMap); daraus habe ich dieses Modell gebaut.
     Es kann von der Wirklichkeit abweichen – für deine Fahrt nutze bitte die offizielle Fahrplanauskunft.</p>
+  <h3>Werbeflächen</h3>
+  <p>In der 3D-Stadt stehen freie Werbetafeln, zum Beispiel am Hauptbahnhof und am Augustusplatz. Tafel antippen oder schreiben an ${mail}.</p>
   <h3>Als Nächstes</h3>
   <p>Echtzeit: Positionen und Verspätungen live – sehr gern gemeinsam mit den LVB, wenn sie mitmachen möchten.</p>
   <div class="maker"><b>Gemacht von Malla</b><br>Ideen, Feedback oder Zusammenarbeit:<br>${mail}</div>
+  <p id="visits" style="display:none"></p>
   <h3>Quellen &amp; Dank</h3>
   <p class="credits">Fahrplan: DELFI e.V. über gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig und S-Bahn Mitteldeutschland.
     Kartendaten: © OpenStreetMap-Mitwirkende (ODbL), Overture Maps. Höhen, Straßenflächen, Bäume und Grünflächen aus Höhen-, Kataster- und Luftbilddaten: GeoSN, dl-de/by-2-0 (Daten verändert). Kartenkacheln: OpenFreeMap, OpenMapTiles.
@@ -646,13 +657,16 @@ function aboutHTML(o){
     the City Tunnel appear as a green dashed badge.${o.total ? ` ${o.routed} of ${o.total} sections between stops follow
     the real tracks and roads.` : ""} The timetable is refreshed every night.</p>
   <h3>A hobby project</h3>
-  <p>Leipzig Network Replay is a private hobby project, not a commercial one. I'm not a partner or employee of the
+  <p>Leipzig Network Replay is a private hobby project. I'm not a partner or employee of the
     LVB, MDV, Deutsche Bahn or the City of Leipzig, and this is not an official service. Everything is built from
     publicly available open data (the timetable and OpenStreetMap); I made this model out of it. It can differ
     from reality – for your journey, please use the official timetable information.</p>
+  <h3>Advertising space</h3>
+  <p>There are free billboards in the 3D city, for example at the main station and Augustusplatz. Tap one, or write to ${mail}.</p>
   <h3>Coming next</h3>
   <p>Live data: real-time positions and delays – I'd love to build this together with the LVB, if they want to collaborate.</p>
   <div class="maker"><b>Made by Malla</b><br>Ideas, feedback or collaboration:<br>${mail}</div>
+  <p id="visits" style="display:none"></p>
   <h3>Credits</h3>
   <p class="credits">Timetable: DELFI e.V. via gtfs.de (CC BY 4.0) – LVB, Regionalbus Leipzig and S-Bahn Mitteldeutschland.
     Map data: © OpenStreetMap contributors (ODbL), Overture Maps. Heights, street areas, trees and green areas from terrain data, land survey and aerial photos: GeoSN, dl-de/by-2-0 (data modified). Map tiles: OpenFreeMap, OpenMapTiles.
@@ -667,7 +681,7 @@ function renderDataTexts(){
   const routed = Object.values(g).reduce((a,v)=>a+v.routed,0);
   const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
   const n = data.trips.length.toLocaleString(de ? "de-DE" : "en-GB"), note = t(data.meta.note);
-  $("aboutBody").innerHTML = aboutHTML({de, n, day, routed, total, sample:!data.meta.carryover});
+  $("aboutBody").innerHTML = aboutHTML({de, n, day, routed, total, sample:!data.meta.carryover}); if (typeof renderVisits === "function") renderVisits();
 }
 function setLang(l){
   LANG = l;
@@ -841,13 +855,10 @@ function outline(L, W, rF, rB, breaks = [], n = 7){
   for (const x of [...xs].sort((u, v) => u - v)) pts.push([x, -hy]);         // right side, back -> front
   return pts;
 }
-function insetOutline(pts, d){
+function insetOutline(pts, d){               // drawn in towards the middle: the outline never folds over itself, however tight its corners
   if (!d) return pts;
-  return pts.map((p, i) => {
-    const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
-    let nx = b[1] - a[1], ny = -(b[0] - a[0]); const l = Math.hypot(nx, ny) || 1;   // outward normal (CCW)
-    return [p[0] - nx/l*d, p[1] - ny/l*d];
-  });
+  let hx = 0, hy = 0; for (const p of pts){ hx = Math.max(hx, Math.abs(p[0])); hy = Math.max(hy, Math.abs(p[1])); }
+  return pts.map(p => [p[0]*(1 - d/hx), p[1]*(1 - d/hy)]);
 }
 // bands: [z0, z1, colour, inset0, inset1, noseColour?, rearColour?]
 // paint(x, y, zMid) may override the colour of side faces (windows, pillars, doors)
@@ -1093,40 +1104,32 @@ function exLedge(lon, lat, ahead){
   if (!ahead) return false;
   const h = EX.heading*Math.PI/180, a = Math.sign(EX.speed || 1)*ahead, dx = Math.sin(h)*a/C_KX, dy = Math.cos(h)*a/C_KY; return off(lon + dx, lat + dy) > 0.9 && off(EX.lon + dx, EX.lat + dy) <= 0.9;
 }
-// is there another deck at this point and height? (then no railing goes across it)
-function deckBeside(x, y, z, it){
-  for (const s of BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []){
-    if (s.it === it || s.prof || s.it.b > 1) continue;
-    const t = (x - s.ax)*s.dx + (y - s.ay)*s.dy; if (t < -0.5 || t > s.len + 0.5 || Math.abs((x - s.ax)*s.dy - (y - s.ay)*s.dx) > s.w/2 + 0.1) continue;
-    if (Math.abs(s.az + (s.bz - s.az)*t/s.len - z) < 1.1) return true;
-  }
-  return false;
-}
 function buildBridgeMesh(L, list){
   const P = [], C = [];
   const tri = (a, b, c, col) => { P.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) C.push(...col); };
   const quad = (a, b, c, d, col) => { tri(a, b, c, col); tri(a, c, d, col); };
-  // a railing with posts and two bars from a to b ([x, y, z of the ground])
-  const fence = (a, b, h, it) => {
+  // a railing with posts and two bars from a to b ([x, y, z of the ground]); where they stand: scripts/build_structures.py
+  const fence = (a, b, h) => {
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(len/2.6)), at = i => [0, 1, 2].map(k => a[k] + (b[k] - a[k])*i/n), ux = (b[0] - a[0])/(len || 1)*0.05, uy = (b[1] - a[1])/(len || 1)*0.05;
     for (let i = 0; i < n; i++){
-      const p = at(i), q = at(i + 1); if (it && deckBeside((p[0] + q[0])/2, (p[1] + q[1])/2, (p[2] + q[2])/2, it)) continue;
+      const p = at(i), q = at(i + 1);
       for (const [z0, z1] of [[h - 0.07, h], [h*0.5 - 0.03, h*0.5 + 0.03]]) quad([p[0], p[1], p[2] + z0], [q[0], q[1], q[2] + z0], [q[0], q[1], q[2] + z1], [p[0], p[1], p[2] + z1], BR_RAIL);
       quad([p[0] - ux, p[1] - uy, p[2]], [p[0] + ux, p[1] + uy, p[2]], [p[0] + ux, p[1] + uy, p[2] + h], [p[0] - ux, p[1] - uy, p[2] + h], BR_RAIL);
     }
   };
   const BED = {rail:[0.52,0.48,0.43], tram:[0.54,0.51,0.47], road:[0.40,0.41,0.43]}, WALL2 = BR_WALL.map(v => v*0.92);
-  const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], hill:[0.61,0.72,0.51], walk:[0.80,0.785,0.75]}, PAVE2 = [0.80,0.79,0.76];
+  const GROUND = {rail:BED.rail, tram:[0.66,0.65,0.62], road:BED.road, path:[0.86,0.81,0.71], bank:[0.61,0.72,0.51], wall:BR_WALL, hill:[0.61,0.72,0.51], walk:[0.80,0.785,0.75]};
   for (const it of list){
     if (it.b === 8 && it.rail){                                    // a track the page does not draw itself: sleepers' bed is there, add the rails
       for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1])/d, ny = (b[0] - a[0])/d;
         for (const s of [0.72, -0.72]) quad([a[0] + nx*(s + 0.05), a[1] + ny*(s + 0.05), z0 + 0.12], [a[0] + nx*(s - 0.05), a[1] + ny*(s - 0.05), z0 + 0.12], [b[0] + nx*(s - 0.05), b[1] + ny*(s - 0.05), z1 + 0.12], [b[0] + nx*(s + 0.05), b[1] + ny*(s + 0.05), z1 + 0.12], BR_STEEL); }
       continue;
     }
+    if (it.b === 14){ for (let i = 0; i + 1 < it.xy.length; i++) fence([...it.xy[i], it.p[i][2] - 0.13], [...it.xy[i+1], it.p[i+1][2] - 0.13], it.k === "rail" ? 0.93 : 1.13); continue; }      // railing
     if (it.b === 8 || it.b === 13 || it.h) continue;                              // heights only, or part of a slab
     if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
-      const col = GROUND[it.c], high = it.c === "road" && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
-      for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? PAVE2 : col);
+      const col = GROUND[it.c], high = (it.c === "road" || it.c === "tram") && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
+      for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? GROUND.bank : col);
       continue;
     }
     if (it.b === 12){                                              // piers
@@ -1139,7 +1142,7 @@ function buildBridgeMesh(L, list){
       continue;
     }
     if (it.b === 6 && it.f){                                       // retaining wall of an embankment
-      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2]; quad([...a, -0.05], [...b, -0.05], [...b, z1 - 0.12], [...a, z0 - 0.12], BR_WALL); if (it.f[i] && it.k !== "rail") fence([...a, z0 - 0.1], [...b, z1 - 0.1], 1); }
+      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2]; quad([...a, -0.05], [...b, -0.05], [...b, z1 - 0.12], [...a, z0 - 0.12], BR_WALL); }
       continue;
     }
     if (it.b === 6){                                               // its walls: darker at the foot, a parapet and a railing on top
@@ -1203,14 +1206,13 @@ function buildBridgeMesh(L, list){
     const off = (i, s, z) => [pts[i][0] + nor[i][0]*s, pts[i][1] + nor[i][1]*s, z];
     const rails = it.k === "tram" || it.k === "rail";
     if (it.b === 1){
-      const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8, rh = it.k === "rail" ? 0.7 : 0.9;
+      const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
       for (let i = 0; i < n - 1; i++){
         const z0 = pts[i][2], z1 = pts[i+1][2];
         quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);                     // deck
         quad(off(i, h, z0), off(i+1, h, z1), off(i+1, h, z1 - t), off(i, h, z0 - t), BR_SIDE);            // edges
         quad(off(i, -h, z0), off(i, -h, z0 - t), off(i+1, -h, z1 - t), off(i+1, -h, z1), BR_SIDE);
         quad(off(i, h, z0 - t), off(i+1, h, z1 - t), off(i+1, -h, z1 - t), off(i, -h, z0 - t), BR_UNDER);  // underside
-        fence(off(i, h, z0), off(i+1, h, z1), rh + 0.1, it); fence(off(i, -h, z0), off(i+1, -h, z1), rh + 0.1, it);     // railings
         if (rails) for (const r of [0.72, -0.72]){
           quad(off(i, r + 0.05, z0 + 0.03), off(i, r - 0.05, z0 + 0.03), off(i+1, r - 0.05, z1 + 0.03), off(i+1, r + 0.05, z1 + 0.03), BR_STEEL);
         }
@@ -4893,6 +4895,8 @@ $("rideBtn").onclick = () => { const trip = state.selected, p = trip && position
 map.on("click", e => {
   if (window.ADMIN?.capturing) return;                          // the line editor handles taps
   if (performance.now() - (FZ.dragAt || 0) < 350) return;      // end of an orbit/twist, not a tap
+  $("adCard").style.display = "none";
+  const board = typeof billboardAt === "function" && state.opts.buildings3d ? billboardAt(e.point) : null; if (board){ showBillboard(board); return; }
   const hit = badgeAt(e.point);
   if (hit){
     const trip = tripById.get(hit.id);
@@ -4937,5 +4941,6 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="landmarks3d.js"></script>
 <script src="models3d.js"></script>
 <script src="explore3d.js"></script>
+<script src="extras.js"></script>
 </body>
 </html>

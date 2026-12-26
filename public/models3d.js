@@ -221,6 +221,13 @@ function posePerson(p, pose, phase = 0, amp = 0, wave = 0){
 }
 
 /* ---------------- inside a tram, bus or S-Bahn ---------------- */
+// where you look out from a window seat (side 1 left, -1 right): near the rear edge of a wide pane, close to the glass
+function windowSpot(key, s){
+  const V = VEH3[key], wins = windowSpans(V.from, V.to, V.doors.filter(d => d[2] === 0 || d[2] === s).map(d => [d[0], d[1]]), V.win).filter(w => w[1] - w[0] > 0.8);
+  const rank = q => Math.abs((q[0] + q[1])/2 + 1) - 4*Math.min(q[1] - q[0], 2.2);              // a wide window near the middle
+  const w = wins.sort((a, b) => rank(a) - rank(b))[0] || [-1.5, 0];
+  return {x:w[0] + 0.2*(w[1] - w[0]), y:s*(V.W/2 - 0.74), z:Math.max(V.floor + 1.42, V.wz[0] + 0.62*(V.wz[1] - V.wz[0]))};
+}
 // one car seen from inside; colours are final (no scene light needed inside)
 function interiorGeometry(key){
   const V = VEH3[key], sb = key.startsWith("sb"), bus = key === "bus", F = V.floor, T = V.ceil, h = V.W/2 - 0.05, x0 = -V.L/2 + 0.02, x1 = V.L/2 - (V.front ? (bus ? 0.5 : sb ? 2.2 : 1.15) : 0.02);
@@ -243,16 +250,16 @@ function interiorGeometry(key){
       B(0.05, 0.03, 0.07, d1 + 0.06, y - s*0.35, F + 1.15, [0.85, 0.12, 0.10]); }                               // stop button
   }
   // seats: pairs along both sides, leaving the doors free; every third row faces backwards
-  const seats = [], people = [], pitch = 0.86, sw = sb ? 0.47 : 0.44;
+  const seats = [], people = [], pitch = 0.86, sw = sb ? 0.47 : 0.44, spots = {1:windowSpot(key, 1), "-1":windowSpot(key, -1)};
   for (const s of [-1, 1]) for (let x = x0 + 0.7, n = 0; x < x1 - (V.front ? 0.9 : 0.55); x += pitch, n++){
     if (V.doors.some(d => (d[2] === 0 || d[2] === s) && x > d[0] - 0.45 && x < d[1] + 0.45)) continue;
     const dir = sb && n % 4 > 1 ? -1 : 1;
     for (let k = 0; k < (bus && s < 0 || !bus ? 2 : 2); k++){
       const y = s*(h - 0.30 - k*sw); if (Math.abs(y) < 0.36) continue;
-      B(0.42, sw - 0.05, 0.10, x, y, F + 0.45, seatC); B(0.09, sw - 0.05, 0.64, x - dir*0.23, y, F + 0.78, seatC); B(0.10, sw - 0.10, 0.18, x - dir*0.25, y, F + 1.16, seat2); B(0.06, sw - 0.16, 0.38, x, y, F + 0.20, dark);
+      B(0.42, sw - 0.05, 0.10, x, y, F + 0.45, seatC); B(0.09, sw - 0.05, 0.50, x - dir*0.23, y, F + 0.71, seatC); B(0.10, sw - 0.10, 0.12, x - dir*0.25, y, F + 0.99, seat2); B(0.06, sw - 0.16, 0.38, x, y, F + 0.20, dark);
       seats.push({x, y, dir, s, k});
     }
-    parts.push([new THREE.CylinderBufferGeometry(0.018, 0.018, 0.16, 6).rotateX(Math.PI/2).translate(x - dir*0.24, s*(h - 0.30 - sw*1.5), F + 1.2), pole]);
+    parts.push([new THREE.CylinderBufferGeometry(0.018, 0.018, 0.16, 6).rotateX(Math.PI/2).translate(x - dir*0.24, s*(h - 0.30 - sw*1.5), F + 1.03), pole]);
   }
   for (let x = x0 + 1.4; x < x1 - 0.8; x += 2.4){ parts.push([new THREE.CylinderBufferGeometry(0.02, 0.02, T - F, 8).rotateX(Math.PI/2).translate(x, (Math.round(x) % 2 ? 1 : -1)*0.42, (T + F)/2), pole]); }
   for (const s of [-1, 1]){ parts.push([new THREE.CylinderBufferGeometry(0.016, 0.016, span - 0.6, 8).rotateZ(Math.PI/2).translate(xm, s*0.42, T - 0.28), pole]);
@@ -272,7 +279,7 @@ function interiorGeometry(key){
   for (const x of ends){ for (const s of [-1, 1]){ B(0.55, 0.10, T - F, x, s*(h - 0.18), (T + F)/2, C.bellows); for (let i = -2; i <= 2; i++) B(0.05, 0.05, T - F, x + i*0.1, s*(h - 0.25), (T + F)/2, dark); } B(0.6, 2*h, 0.06, x, 0, T, C.bellows); B(0.6, 2*h, 0.05, x, 0, F - 0.02, floorC); }
   // fellow passengers on some seats
   const coats = [[0.24,0.36,0.55], [0.55,0.24,0.24], [0.26,0.48,0.36], [0.80,0.62,0.26], [0.36,0.30,0.52], [0.20,0.20,0.22], [0.72,0.72,0.74]];
-  seats.forEach((q, i) => { const r = hash2(i, key.length, 77); if (r > 0.34 || (q.k === 0 && Math.abs(q.x) < 1.3)) return; q.taken = true;
+  seats.forEach((q, i) => { const r = hash2(i, key.length, 77); if (r > 0.34 || Math.abs(q.x - spots[q.s].x) < 2.6) return;      // nobody sits in your view q.taken = true;
     const o = {hair:HAIRS[Math.floor(hash2(i, 3, 5)*HAIRS.length)], long:hash2(i, 9, 2) > 0.5}, coat = coats[Math.floor(hash2(i, 5, 9)*coats.length)], pants = [0.18, 0.21, 0.28], m = new THREE.Matrix4().makeRotationZ(q.dir > 0 ? 0 : Math.PI).setPosition(q.x - q.dir*0.08, q.y, F + 0.50 - 0.88);
     for (const [g, c, p] of torsoParts(o)) parts.push([g.applyMatrix4(m), p ? coat : c]);
     for (const s of [1, -1]) parts.push([G3.limb(0.08, 0.062, 0.40).rotateY(-Math.PI/2).translate(0, s*0.09, 0.93).applyMatrix4(m), pants], [G3.limb(0.06, 0.05, 0.36).translate(0.42, s*0.09, 0.92).applyMatrix4(m), pants], [G3.ball(0.06, 0.47, s*0.09, 0.47, 1.8, 0.85, 0.8).applyMatrix4(m), dark],

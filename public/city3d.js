@@ -922,7 +922,6 @@ function overhead(pts, len, r, wire, masts){
   }
 }
 const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
-const tramOn = ln => { const m = ln[ln.length >> 1]; return !!segAt(m[0]*C_KX, m[1]*C_KY, 1.5, r => r.kind === "tram"); };
 function buildChunkStreets(list, G, near, key){
   const B = Object.fromEntries(ST_BINS.map(k => [k, {P:[], C:[], S:[], E:[]}])), lanes = [], wire = [], masts = [], nodes = CITYLOOK.s.nodes || new Map();
   let total = 0, j0 = 0, j1 = 0, ex = 0, uStart = 0;
@@ -930,8 +929,8 @@ function buildChunkStreets(list, G, near, key){
     const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:lon, lat}, 0);
     return [(mc.x - G.x)/G.m, -(mc.y - G.y)/G.m, z || 0, corner ?? 1];
   };
-  let bin = null, kin = "road";
-  const binOf = (kindW, a, b, join) => { if (bin && Math.abs(a) <= 0.06 && Math.abs(b) <= 0.06) return B[bin]; const k = kindW > 9.5 ? kin : kindW === 3 ? "walk" : kindW === 4 ? "path" : kindW > 5 ? "track" : "road"; return B[Math.abs(a) > 0.06 || Math.abs(b) > 0.06 ? k + "R" : join && k !== "path" ? k + "J" : k]; };
+  let bin = null;
+  const binOf = (kindW, a, b, join) => { if (bin && Math.abs(a) <= 0.06 && Math.abs(b) <= 0.06) return B[bin]; const k = kindW === 3 ? "walk" : kindW === 4 ? "path" : kindW > 5 ? "track" : "road"; return B[Math.abs(a) > 0.06 || Math.abs(b) > 0.06 ? k + "R" : join && k !== "path" ? k + "J" : k]; };
   const ribbon = (pts, off0, off1, z, col, kindW, halfW, centreOff) => {
     // band between offsets off0..off1 (metres, left positive) along pts
     let u = uStart;
@@ -984,6 +983,12 @@ function buildChunkStreets(list, G, near, key){
     bin = "mark"; const line = (q, ty) => { const w = MARK_W[ty], o = w + 0.12; total = ty; ribbon(deltas(q, X0, Y0).map(at2), -o, o, 0.13, [1, 1, 1], 20, w, 0); };
     for (const q of F.k || []) line(q, 6); for (const [ty, q] of F.m || []) line(q, ty);
     bin = null; total = 0;
+    // on bridges, on ramps and in cuttings: the same kind of plan, every corner with its own height [x, y, z, metres along, metres to the left]
+    for (const [sf, mk, hw, len, rings] of F.h || []){
+      const R = rings.map(q => { const o = []; let x = 0, y = 0, z = 0, u = 0, v = 0; for (let i = 0; i < q.length; i += 5){ x += q[i]; y += q[i+1]; z += q[i+2]; u += q[i+3]; v += q[i+4]; const l = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]), w = new THREE.Vector2(l[0], l[1]); w.h = z/50; w.u = u/10; w.v = v/20; o.push(w); } return o; }), all = R.flat();
+      const walk = mk === 3, path = mk === 4, lit = path && sf === "a", [k0, ...col] = lit ? ST_LIGHT : ST_FLAT[sf], kind = sf === "a" && (mk === 1 || mk === 2) ? mk : k0, dz = walk || path ? 0.1 : 0.13, {P, C, S, E} = B[walk ? "walkR" : path ? "pathR" : "roadR"];
+      for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 0); }
+    }
   }
   for (const r of list){
     const pts = (r.done ? r.ln.map(p => [p[0], p[1], 0, 1]) : streetHeights(r.ln, r.kind)).map(toLocal), hw = r.w/2;
@@ -1015,10 +1020,8 @@ function buildChunkStreets(list, G, near, key){
       let run = []; for (const p of [...pts, null]){ if (p && !(p[2] < 0.05 && overCut(p, G))) run.push(p); else { if (run.length > 1) ribbon(run, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); run = []; } }
       continue;
     }
-    if (r.sf){                                             // a finished street where it runs over a bridge or ramp: its own surface, a pavement on each side, flush with the street-level part
-      const path = r.kind === "path", [kw, ...cl] = r.sf === "a" ? path ? ST_LIGHT : [0, ...ST_COL.asphalt] : ST_FLAT[r.sf], sw = path ? 0 : ST_WALK[r.cls]; kin = path ? "path" : "road";
-      if (sw) for (const s of [1, -1]) if (r.sides & (s > 0 ? 1 : 2)) ribbon(pts, Math.min(s*(hw - 0.1), s*(hw + sw)), Math.max(s*(hw - 0.1), s*(hw + sw)), 0.1, ST_COL.walk, 3, sw/2, s*(hw + sw/2));
-      ribbon(pts, -hw, hw, path ? 0.1 : 0.13, cl, kw || (r.oneway || tramOn(r.ln) ? 2 : 1), hw, 0); kin = "road";
+    if (r.sf){                                             // a finished street where it runs over a bridge or ramp: its area is drawn already
+      const path = r.kind === "path", sw = path ? 0 : ST_WALK[r.cls];
       if (len > 25) lanes.push({pts, len, cls:r.cls, hw, oneway:r.oneway, walk:path ? 0 : sw && r.sides ? hw + sw/2 : 0, sides:r.sides, path, j0, j1, bridge:true, r}); continue;
     }
     if (r.kind === "path"){ ribbon(pts, -hw, hw, 0.09, ST_COL.path, 4, hw, 0); joins(pts, hw, 0.09, ST_COL.path, 4); if (len > 30) lanes.push({pts, len, cls:"path", hw, walk:0, path:true, bridge:r.bridge}); continue; }
@@ -1155,6 +1158,7 @@ const cityBuildingsLayer = {
     placeChunks(CITYLOOK.b, o, m0);
     if (typeof placeStops3D === "function") placeStops3D(this, o, m0);
     if (typeof placeLandmarks === "function") placeLandmarks(this, o, m0);
+    if (typeof placeBillboards === "function") placeBillboards(this, o, m0);
     cityCamera(this, matrix, o, m0);
     this.renderer.resetState();
     this.renderer.render(this.scene, this.camera);

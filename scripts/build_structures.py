@@ -7,8 +7,8 @@ Usage: build_structures.py heights.json water.json public/tracks.json public/bri
 Items {"k": kind, "b": type, "w": width m, "q": points}; q is delta coded: [lon, lat, z, dlon, dlat, dz, ...] in 1e-6 degrees / 2 cm.
   b 1 deck (h 1: heights only, part of a slab)   b 4 water           b 6 wall {u: under a slab, f: railing}    b 7 slab {q, t, e: edges, f: railing}
   b 8 height profile of a line                   (the ground opens wherever a b 11 surface is low)            b 10 tunnel mouth {a: direction, t: tracks of a portal, metres beside its middle}
-  b 11 ground surface {q, t, c: rail | tram | road | path | bank | hill | walk}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
-  b 13 railway platform {q: outline at track height, t}
+  b 11 ground surface {q, t, c: rail | tram | road | path | bank | wall | hill | walk}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
+  b 13 railway platform {q: outline at track height, t}      b 14 railing {q: its foot}: only along outer edges with a drop beside them, never across a way
 """
 import heapq, json, math, os, sys
 from collections import defaultdict, Counter
@@ -158,6 +158,8 @@ PLF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "platforms.json")
 PLF = [q for r in json.load(open(PLF))["rail"] for q in polys(shapely.make_valid(Polygon([((x - LON0)*KX, (y - LAT0)*KY) for x, y in r])))] if os.path.exists(PLF) else []
 PLT = STRtree(PLF)
 areas = lambda g: unary_union(list(polys(g)))                    # areas only, no stray lines
+def closed(g, keep):                                             # without small holes; larger ones are closed too where nothing lies in them at street level
+    return unary_union([Polygon(q.exterior, [r for r in q.interiors if (a := Polygon(r).area) > 45 and (a > 400 or keep.intersects(Polygon(r)))]) for q in polys(g) if q.area > 30])
 def surface(sel, sign, cell):
     """floor/top of all low (high) lines as one surface, the slopes to street level around it, and what is left as walls"""
     s = shapely.buffer(geo[sel], hw[sel] + 0.35, cap_style="flat", join_style="mitre")
@@ -174,14 +176,16 @@ def surface(sel, sign, cell):
     if sign > 0:                                                 # a yard on a bank stays open above the ramps and cuttings in it
         cutg = [OL.g[i] for i in OL.t.query(core, predicate="intersects")]
         if cutg: core = areas(core.difference(unary_union(cutg).difference(unary_union(list(shapely.buffer(geo[sel], np.minimum(hw[sel], 2.2), cap_style="flat"))))))
-    core = unary_union([Polygon(q.exterior, [r for r in q.interiors if Polygon(r).area > 45]) for q in polys(core.simplify(0.4)) if q.area > 30])
+    core = closed(core.simplify(0.4), keep)
     ctree = STRtree(geo[sel])
     def height(x, y):
         x, y = np.asarray(x), np.asarray(y); p = shapely.points(x, y); i = sel[ctree.nearest(p)]; u = shapely.line_locate_point(geo[i], p)/LEN[i]
         return ZA[i] + (ZB[i] - ZA[i])*u, i
     # slopes: as wide as measured
     B = []
+    stairs = set(sel[PLT.query(geo[sel], predicate="dwithin", distance=4)[0]].tolist()) if PLF else set()
     for i in sel:
+        if kd[i] == "path" and i in stairs: continue             # stairs and ramps of a station stand on walls
         li, j, a, b, _ = E[i]; d = math.dist(a[:2], b[:2]); nx, ny = -(b[1] - a[1])/d, (b[0] - a[0])/d; bk = H[li]["b"]
         for si, sg in enumerate((1, -1)):
             w = []
@@ -190,7 +194,7 @@ def surface(sel, sign, cell):
             if max(w) < 0.3: continue
             h0 = hw[i]*0.9; B.append(Polygon([(a[0] + nx*sg*h0, a[1] + ny*sg*h0), (b[0] + nx*sg*h0, b[1] + ny*sg*h0), (b[0] + nx*sg*(hw[i] + 0.3 + w[1]), b[1] + ny*sg*(hw[i] + 0.3 + w[1])), (a[0] + nx*sg*(hw[i] + 0.3 + w[0]), a[1] + ny*sg*(hw[i] + 0.3 + w[0]))]))
     slopes = unary_union([q.buffer(0.3, quad_segs=1) for q in B if q.is_valid]).buffer(2, quad_segs=2).buffer(-2.6, quad_segs=2).buffer(0.6, quad_segs=2).difference(keep) if B else Polygon()
-    allp = unary_union([core, slopes]); allp = unary_union([Polygon(q.exterior, [r for r in q.interiors if Polygon(r).area > 45]) for q in polys(allp.simplify(0.6)) if q.area > 30])
+    allp = unary_union([core, slopes]); allp = closed(allp.simplify(0.6), keep)
     core = core.intersection(allp); out = []; whole, frame = allp, cell.boundary; shapely.prepare(frame)
     seg = lambda g: shapely.segmentize(g, STEPV)
     bound = allp.boundary; shapely.prepare(bound); dcore = core; shapely.prepare(dcore); core, allp = core.intersection(cell), allp.intersection(cell)
@@ -237,7 +241,8 @@ def surface(sel, sign, cell):
     for k in ("rail", "tram"):                                    # gravel only beside railway tracks, paving beside trams; between two carriageways lies a green strip
         m = sel[kd[sel] == k]
         if len(m): r = unary_union(list(shapely.buffer(geo[m], hw[m] + 0.36))).buffer(6 if k == "rail" else 3, quad_segs=2); out += [(k, *q) for q in level(rest.intersection(r))]; rest = areas(rest.difference(r))
-    out += [("bank", *m) for m in level(rest)]
+    pl = unary_union([PLF[i] for i in np.unique(PLT.query(rest.buffer(3), predicate="intersects"))]).buffer(3) if PLF and not rest.is_empty else Polygon()
+    for k, r in (("wall", rest.intersection(pl)), ("bank", rest.difference(pl))): out += [(k, *m) for m in level(areas(r))]
     def zbank(V):
         p = shapely.points(V); z = height(V[:, 0], V[:, 1])[0]; dc = shapely.distance(p, dcore); db = shapely.distance(p, bound)
         return np.where((db < 0.12) & (dc > 0.25), 0, np.where(dc < 0.25, z, z*np.clip(db/(db + dc + 1e-6), 0, 1)))
@@ -304,6 +309,15 @@ for q in polys(Y):
                 if t: ny_ += 1; meshL.append(("rail", v, [0.04]*len(v), t))
 print("yard pieces", ny_, flush=True)
 
+CLR = np.where(kd == "rail", 2.0, np.where(kd == "tram", 1.7, np.where(kd == "path", 1.3, 0)))
+for i in np.flatnonzero(kd == "road"): CLR[i] = OMT.get(H[E[i][0]]["c"], 6.5)/2 + 0.2
+DIR_ = np.array([[e[3][0] - e[2][0], e[3][1] - e[2][1]] for e in E])/LEN[:, None]; LINE = np.array([e[0] for e in E])
+def crossed(P, Z, T, own):                                       # does a way at this height run through these points?
+    P, Z, T, own = map(np.asarray, (P, Z, T, own)); out = np.zeros(len(P), bool); pt = shapely.points(P); i, j = tree.query(pt, predicate="dwithin", distance=7.5)
+    ok = (LINE[j] != own[i]) & ~dp[j]; i, j = i[ok], j[ok]; d = shapely.distance(pt[i], geo[j]); z = ZA[j] + (ZB[j] - ZA[j])*shapely.line_locate_point(geo[j], pt[i])/LEN[j]
+    hit = (d < CLR[j]) & (abs(z - Z[i]) < 1.1) & ~((kd[j] == "path") & (abs((DIR_[j]*T[i]).sum(1)) > 0.9)) & ~((fl[j] == 2) & (z > -0.5)); out[i[hit]] = True; return out
+def free_edge(a, b, z): L = math.dist(a[:2], b[:2]) or 1; return not crossed([((a[0] + b[0])/2, (a[1] + b[1])/2)], [z], [((b[0] - a[0])/L, (b[1] - a[1])/L)], [-1])[0]
+
 # ---- decks
 br = np.where(fl == 1)[0]; bylane = defaultdict(list)
 decks = []
@@ -349,7 +363,7 @@ shapely.prepare(S); rails = 0
 for q in polys(S):
     q = Polygon(q.exterior, [r for r in q.interiors if Polygon(r).area > 40]); v, t = tris(q); e, f = [], []
     for ring in (q.exterior, *q.interiors):
-        c = list(LineString(ring.coords).segmentize(4).coords); e.append(enc(c)); f.append([1 if OL.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) and hL([(a[0] + b[0])/2], [(a[1] + b[1])/2])[0][0] < -1.2 else 0 for a, b in zip(c, c[1:])]); rails += sum(f[-1])
+        c = list(LineString(ring.coords).segmentize(4).coords); e.append(enc(c)); f.append([1 if OL.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) and hL([(a[0] + b[0])/2], [(a[1] + b[1])/2])[0][0] < -1.2 and free_edge(a, b, 0.0) else 0 for a, b in zip(c, c[1:])]); rails += sum(f[-1])
     items.append({"k": "road", "b": 7, "w": 1, "q": enc([(*p, 0.04) for p in v]), "t": dt(t), "e": e, "f": f})
 print("decks", len(decks), "in slabs", sum(1 for d in decks if d.get("h")), "slabs", len(polys(S)), flush=True)
 for d in decks: items.append({"k": d["k"], "b": 1, "w": round(d["w"], 1), "q": enc(thin(d["p"])), **({"h": 1} if d.get("h") else {})})
@@ -377,12 +391,80 @@ for x, y, top, foot, a, w, k in pt: g[(k, w)].append((x, y, top, foot, a))
 for (k, w), l in g.items(): items.append({"k": k, "b": 12, "w": round(w, 1), "q": enc([(x, y, t) for x, y, t, *_ in l]), "d": [round(f*50) for *_, f, _ in l], "a": [round(a, 2) for *_, a in l]})
 print("piers", len(pt), flush=True)
 
+# ---- railings: one per real outer edge
+TRI, TZ = [], []
+for _, v, z, t in meshL + meshH:
+    q = np.array(v, float)[np.array(t).reshape(-1, 3)]; TRI.append(q); TZ.append(np.array(z, float)[np.array(t).reshape(-1, 3)])
+TRI, TZ = np.concatenate(TRI), np.concatenate(TZ); ttree = STRtree(shapely.polygons(TRI)); WAT = STRtree([LineString([((p[0] - LON0)*KX, (p[1] - LAT0)*KY) for p in it["p"]]).buffer(it["w"]/2 + 1) for it in W0["items"] if it["b"] == 4 and len(it["p"]) > 1])
+def ground(P, Z):                                                # the highest ground below these points; water lies deeper
+    g = np.full(len(P), -99.0); pt = shapely.points(P); i, j = ttree.query(pt, predicate="intersects"); a, b, c = TRI[j, 0], TRI[j, 1], TRI[j, 2]; q = np.asarray(P)[i]
+    d = (b[:, 1] - c[:, 1])*(a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0])*(a[:, 1] - c[:, 1]); d = np.where(abs(d) < 1e-9, 1e-9, d); u = ((b[:, 1] - c[:, 1])*(q[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0])*(q[:, 1] - c[:, 1]))/d; w = ((c[:, 1] - a[:, 1])*(q[:, 0] - c[:, 0]) + (a[:, 0] - c[:, 0])*(q[:, 1] - c[:, 1]))/d
+    z = u*TZ[j, 0] + w*TZ[j, 1] + (1 - u - w)*TZ[j, 2]; ok = z < np.asarray(Z)[i] + 0.4; np.maximum.at(g, i[ok], z[ok]); some = np.zeros(len(P), bool); some[i] = True; g[~some] = 0; g[g < -90] = 0
+    k, _ = WAT.query(pt, predicate="within"); g[k] = np.minimum(g[k], -1.5); return g
+dtree = STRtree([d["s"] for d in decks]); sides = []             # (points, height, direction, outward, deck)
+for n, d in enumerate(decks):
+    if d.get("h"): continue
+    q = np.array(thin(d["p"])); a, b = q[np.maximum(np.arange(len(q)) - 1, 0)], q[np.minimum(np.arange(len(q)) + 1, len(q) - 1)]; t = (b - a)[:, :2]; t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+    e = (q - a)[:, :2]; le = np.maximum(np.hypot(*e.T), 1e-6); m = np.where((np.arange(len(q)) > 0) & (np.arange(len(q)) < len(q) - 1), np.minimum(1.6, 1/np.maximum(0.6, (e*t).sum(1)/le)), 1)      # as the page draws the deck
+    for sg in (1, -1):
+        o = np.c_[-t[:, 1], t[:, 0]]*sg; e = np.c_[q[:, :2] + o*(m*d["w"]/2)[:, None], q[:, 2]]; L = np.r_[0, np.cumsum(np.hypot(*np.diff(e[:, :2], axis=0).T))]; k = max(1, round(L[-1])); u = np.linspace(0, L[-1], k + 1); pt = np.c_[[np.interp(u, L, e[:, c]) for c in range(3)]].T
+        dr = np.diff(pt[:, :2], axis=0); dr /= np.maximum(np.hypot(*dr.T), 1e-6)[:, None]; sides.append((n, pt, dr, np.c_[-dr[:, 1], dr[:, 0]]*sg))
+MID = np.concatenate([(p[1:] + p[:-1])/2 for _, p, _, _ in sides]); T_ = np.concatenate([t for *_, t, _ in sides]); O_ = np.concatenate([o for *_, o in sides]); ND = np.concatenate([np.full(len(p) - 1, n) for n, p, _, _ in sides])
+bad = crossed(MID[:, :2], MID[:, 2], T_, np.array([d["l"] for d in decks])[ND]); why = Counter(way=int(bad.sum()))
+out_ = MID[:, :2] + O_*0.7; i, j = dtree.query(shapely.points(out_), predicate="within")                          # another deck goes on beside it
+dz = np.array([abs(np.interp(LineString([p[:2] for p in decks[b]["p"]]).project(Point(out_[a])), np.r_[0, np.cumsum([math.dist(x[:2], y[:2]) for x, y in zip(decks[b]["p"], decks[b]["p"][1:])])], [p[2] for p in decks[b]["p"]]) - MID[a, 2]) if ND[a] != b else 9 for a, b in zip(i, j)]); bes = np.zeros(len(MID), bool); bes[i[dz < 1.1]] = True
+shapely.prepare(S); bes |= shapely.contains_xy(S, out_[:, 0], out_[:, 1]) & (abs(MID[:, 2]) < 0.8); why["deck beside"] = int((bes & ~bad).sum()); drop = MID[:, 2] - ground(MID[:, :2] + O_*1.0, MID[:, 2]) > 0.7
+for n in np.unique(ND):
+    m = ND == n
+    if drop[m].mean() < 0.15: drop[m] = True                     # a bridge over something that is not in the data
+why["no drop"] = int((~drop & ~bad & ~bes).sum()); keep = ~bad & ~bes & drop; RL = []; at = 0
+for n, p, _, _ in sides:
+    k = keep[at:at + len(p) - 1].copy(); at += len(p) - 1; a = 0
+    while a < len(k):
+        if not k[a]: a += 1; continue
+        b = a
+        while b + 1 < len(k) and (k[b + 1] or b + 2 < len(k) and k[b + 2] and not bad[at - len(p) + 1 + b + 1]): b += 1
+        if b - a >= 1: RL.append([decks[n]["k"], [tuple(q) for q in p[a:b + 2]]])
+        a = b + 1
+for w, who in wallH:                                             # and on top of the retaining walls of embankments
+    a = 0; w2 = [q for x, y in zip(w, w[1:]) for q in [tuple(np.array(x) + (np.array(y) - np.array(x))*v/max(1, round(math.dist(x[:2], y[:2])))) for v in range(max(1, round(math.dist(x[:2], y[:2]))))]] + [tuple(w[-1])]
+    if len(w2) < 3 or who[0] == "rail": continue
+    A_ = np.array(w2, float); m = (A_[1:] + A_[:-1])/2; t = np.diff(A_[:, :2], axis=0); t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]; k = ~crossed(m[:, :2], m[:, 2], t, np.full(len(m), -1)) & (m[:, 2] > 1.0)
+    i, j = dtree.query(shapely.points(m[:, :2]), predicate="within"); k[[x for x, y in zip(i, j) if abs(decks[y]["m"] - m[x, 2]) < 1.5]] = False
+    while a < len(k):
+        if not k[a]: a += 1; continue
+        b = a
+        while b + 1 < len(k) and k[b + 1]: b += 1
+        if b - a >= 2: RL.append([str(who[0]), w2[a:b + 2]])
+        a = b + 1
+# loose ends close to each other are joined, what stays short and alone goes
+for turn in range(2):
+    ends = [(n, e, np.array(l[e])) for n, (_, l) in enumerate(RL) if l for e in (0, -1)]; et = STRtree([Point(q[:2]) for *_, q in ends]); used = set()
+    for x, (n, e, q) in enumerate(ends):
+        if x in used: continue
+        c = [y for y in et.query(Point(q[:2]), predicate="dwithin", distance=1.6) if y not in used and ends[y][0] != n and abs(ends[y][2][2] - q[2]) < 0.5]
+        if not c: continue
+        y = min(c, key=lambda y: math.dist(ends[y][2][:2], q[:2])); m, f, o = ends[y]; d = math.dist(o[:2], q[:2])
+        if not RL[n][1] or not RL[m][1] or d > 0.3 and not free_edge(q, o, q[2]): continue
+        a, b = RL[n][1], RL[m][1]
+        if tuple(a[e]) != tuple(q) or tuple(b[f]) != tuple(o): continue
+        a = a if e == -1 else a[::-1]; b = b if f == 0 else b[::-1]; RL[n][1], RL[m][1] = a + (b[1:] if d < 0.05 else b), []; used |= {x, y}
+RL = [(k, thin(l, 0.05, 0.05)) for k, l in RL if l and sum(math.dist(a[:2], b[:2]) for a, b in zip(l, l[1:])) > 3]
+for k, l in RL: items.append({"k": k, "b": 14, "w": 1, "q": enc(l)})
+print("railings", len(RL), "km", round(sum(math.dist(a[:2], b[:2]) for _, l in RL for a, b in zip(l, l[1:]))/1000, 1), "of", round(len(MID)/1000, 1), "left out", dict(why), flush=True)
+
 # ---- the ground
-for tag, v, z, t in meshL + meshH: items.append({"k": tag if tag != "bank" else "rail", "b": 11, "w": 1, "c": tag, "q": enc([(*p, float(h)) for p, h in zip(v, z)]), "t": dt(t)})
+def steep(tag, v, z, t):                                         # where a street or track surface climbs steeply to its neighbour it is a slope (green), or an abutment (concrete)
+    if tag not in ("road", "path", "tram", "rail"): return [(tag, v, z, t)]
+    T3 = np.array(t).reshape(-1, 3); V = np.c_[np.array(v, float), np.array(z, float)][T3]; n = np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]); g = np.hypot(n[:, 0], n[:, 1])/np.maximum(abs(n[:, 2]), 1e-6)
+    kind = np.where((g > 1.3) & (np.ptp(V[:, :, 2], axis=1) > 1), "wall", np.where(g > 0.3, "bank", tag)); out = []
+    for k in sorted(set(kind)):
+        q = T3[kind == k]; u, i = np.unique(q, return_inverse=True); out.append((str(k), [v[a] for a in u], [z[a] for a in u], i.ravel().tolist()))
+    return out
+for tag, v, z, t in [q for m in meshL + meshH for q in steep(*m)]: items.append({"k": tag if tag not in ("bank", "wall") else "rail", "b": 11, "w": 1, "c": tag, "q": enc([(*p, float(h)) for p, h in zip(v, z)]), "t": dt(t)})
 for w, who in wallL:
-    u = [1 if S.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) else 0 for a, b in zip(w, w[1:])]; items.append({"k": str(who[0]), "b": 6, "w": 1, "q": enc(w), "u": u})
-decksu = Many([d["s"].buffer(1.0) for d in decks if d["m"] > 0.7])
-for w, who in wallH: items.append({"k": str(who[0]), "b": 6, "w": 1, "q": enc(w), "f": [1 if a[2] > 1.2 and not decksu.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) else 0 for a, b in zip(w, w[1:])]})
+    u = [1 if S.contains(Point((a[0] + b[0])/2, (a[1] + b[1])/2)) or (abs(a[2]) < 8 and not free_edge(a, b, 0.0)) else 0 for a, b in zip(w, w[1:])]; items.append({"k": str(who[0]), "b": 6, "w": 1, "q": enc(w), "u": u})
+for w, who in wallH: items.append({"k": str(who[0]), "b": 6, "w": 1, "q": enc(w), "f": [0]*(len(w) - 1)})
 
 # ---- tunnel mouths
 deg = defaultdict(set)

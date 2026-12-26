@@ -93,16 +93,17 @@ def even(e, share=.3):                                          # one calm line 
 class Raised:
     TOL = {"rail": 3.6, "tram": 3.4, "path": 2.4, "road": 6}
     def __init__(s, items):
-        s.k = {}; cut, slab, G = [], [], defaultdict(list)
+        s.k = {}; cut, slab, deck, G = [], [], [], defaultdict(list)
         for it in items:
-            if it["b"] not in (7, 8, 11): continue
+            if it["b"] not in (1, 7, 8, 11): continue
             q = np.array(it["q"], float).reshape(-1, 3).cumsum(0)*[KX/1e6, KY/1e6, 1/50]
+            if it["b"] == 1: deck += [LineString(q[:, :2]).buffer(it["w"]/2 + .5)] if it["k"] == "road" and len(q) > 1 else []; continue
             if it["b"] == 8: G[it["k"]] += [(q[i], q[i+1]) for i in range(len(q) - 1) if np.hypot(*(q[i+1] - q[i])[:2]) > .05]; continue
             t = np.array(it["t"]).reshape(-1, 3).copy(); t[:, 0] = t[:, 0].cumsum(); t[:, 1] += t[:, 0]; t[:, 2] += t[:, 0]; T = q[t]
             if it["b"] == 7: slab += list(shapely.polygons(T[:, :, :2]))
             else: T = T[T[:, :, 2].min(1) < -.1]; cut += list(shapely.polygons(T[:, :, :2])) if len(T) else []
         for k, l in G.items(): a = np.array(l); s.k[k] = a, STRtree(shapely.linestrings(a[:, :, :2]))
-        s.cut, s.slab = STRtree(cut), STRtree(slab)
+        s.cut, s.slab, s.deck = STRtree(cut), STRtree(slab), STRtree(deck)
     def z(s, P, N, kind, own=None):
         out = np.zeros(len(P)); best = np.full(len(P), 1e9)
         for k, tol, dot in [(kind, s.TOL[kind], .88 if kind == "road" else .8)] + ([("road", 5, .88)] if kind == "tram" else []):
@@ -260,6 +261,120 @@ def flat(g, x0, y0, tol=.08):                                   # rings as whole
 def ints(l, x0, y0): a = np.round((np.array(l.coords if hasattr(l, "coords") else l) - [x0, y0])*Q).astype(int); a = a[np.r_[True, (np.diff(a, axis=0) != 0).any(1)]]; return np.r_[a[:1], np.diff(a, axis=0)].ravel().tolist()
 
 
+# ---- streets on bridges, ramps and in cuttings: again one merged ground plan, but every corner with its own height
+SW = {"primary": 2.8, "secondary": 2.6, "tertiary": 2.4, "minor": 2.1}      # pavement on bridges, as in build_structures.py
+SAME = 1.2                                                       # two streets less than this apart in height belong to one surface
+class Piece:
+    def __init__(p, kind, rank, sf, mark, s, P, N, L, R, z, walk):
+        p.kind, p.rank, p.sf, p.mark, p.s, p.P, p.N, p.L, p.R, p.z, p.walk = kind, rank, sf, mark, s, P, N, L, R, z, walk; p.line = LineString(P); p.wide = float((L + R).max()/2) + max(walk)
+    def at(p, V):                                                # metres along, metres to the left, height
+        g = shapely.points(V); u = shapely.line_locate_point(p.line, g); d = shapely.distance(p.line, g); i = np.clip(np.searchsorted(p.s, u), 1, len(p.s) - 1); n = p.N[i - 1] + p.N[i]
+        q = np.c_[np.interp(u, p.s, p.P[:, 0]), np.interp(u, p.s, p.P[:, 1])]; return u, d*np.where(((V - q)*n).sum(1) < 0, -1, 1), np.interp(u, p.s, p.z)
+def quads(p, l, r):                                              # areas between two lines beside a street, one for each step; l, r: metres to the left
+    a, b = p.P + p.N*l[:, None], p.P + p.N*r[:, None]; return shapely.convex_hull(shapely.multipoints(np.stack([a[:-1], a[1:], b[1:], b[:-1]], 1)))
+def calm(v, n):                                                  # no stretch shorter than n stations
+    v = v.copy(); a = 0
+    for i in range(1, len(v) + 1):
+        if i == len(v) or v[i] != v[a]:
+            if i - a < n and a > 0: v[a:i] = v[a - 1]
+            a = i
+    return v
+
+
+def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, surface, marking 0 none 1 two-way 2 one-way 3 pavement 4 path, half width, length, rings of [x, y, z, along, across])], sides with pavement
+    C, M, R = D["C"], D["M"], D["R"]; B = b0.buffer(60); L = []; sides = {}; decks = lambda V: np.array([len(R.deck.query(p, predicate="within")) > 0 for p in shapely.points(V)])
+    trams = [D["T"][i][0] for i in D["Tt"].query(B) if D["T"][i][1] and D["T"][i][2] == "tram"]; TB = STRtree([t.buffer(2.2) for t in trams]); shapely.prepare(SP); shapely.prepare(GR)
+    for i in D["Ct"].query(B):
+        c = C[i]
+        if not c[1]: continue
+        s, P, N, l, r, _ = M[i]; z = R.z(P, N, "road"); sw = SW.get(c[2], 0); w = []
+        for sg, h in ((1, l), (-1, r)):
+            V = P + sg*N*(h + sw/2)[:, None]; w.append(calm(decks(P) | (shapely.contains_xy(SP, *V.T) & ~shapely.contains_xy(GR, *V.T)), 4)*sw if sw else np.zeros(len(P)))
+        sides[i] = [int((x > 0).mean() > .5) for x in w]; tr = np.mean([len(TB.query(p, predicate="within")) > 0 for p in shapely.points(P)]) > .5 if trams else False
+        p = Piece("r", RANK[c[2]], c[3], 2 if c[4] or tr or c[2] == "service" else 1, s, P, N, l, r, z, (sw, sw)); p.w = w; p.open = D["open"][i]; L.append(p)
+    for i in D["Pt"].query(B):
+        l, up, c, sf, w, sub = D["P"][i]
+        if not up or l.length < .5: continue
+        s, P, N = along(np.array(l.coords), 5.0); h = np.full(len(s), min(max(w or PATHW[c], .9), 9)/2); p = Piece("p", 9, sf, 4, s, P, N, h, h, R.z(P, N, "path"), (0, 0)); p.w = [np.zeros(len(s))]*2; p.open = (0, -1); L.append(p)
+    if not L: return [], sides
+    ax = STRtree([p.line for p in L])
+    for k, p in enumerate(L):                                    # fewer steps where a street runs alone and evenly
+        busy = np.zeros(len(p.s), bool)
+        for j in ax.query(p.line.buffer(p.wide), predicate="dwithin", distance=11):
+            if j != k: _, d, z = L[j].at(p.P); busy |= (abs(d) < p.wide + L[j].wide + 6) & (abs(z - p.z) < SAME + .4)
+        F = np.c_[p.P + p.N*p.L[:, None], p.P - p.N*p.R[:, None], p.z*1.5, p.w[0], p.w[1]]; keep = [0]; i = 0
+        while i < len(p.s) - 1:
+            j = i + 1
+            while j + 1 < len(p.s) and not busy[j] and p.s[j + 1] - p.s[i] < 32:
+                t = ((p.s[i:j + 2] - p.s[i])/(p.s[j + 1] - p.s[i]))[:, None]
+                if abs(F[i:j + 2] - (F[i] + (F[j + 1] - F[i])*t)).max() > .05: break
+                j += 1
+            keep.append(j); i = j
+        p.full = p.line; p.k = np.array(keep)
+        for a in ("s", "P", "N", "L", "R", "z"): setattr(p, a, getattr(p, a)[p.k])
+        p.w = [w[p.k] for w in p.w]; p.line = LineString(p.P); p.s = np.r_[0, np.cumsum(np.hypot(*np.diff(p.P, axis=0).T))]
+    # cells: (piece, area); a street of higher rank keeps its area, the others end at its edge
+    road, wk = [], []
+    for k, p in enumerate(L):
+        road += [(k, g, 0) for g in quads(p, p.L, -p.R)]
+        road += [(k, Point(p.P[e]).buffer(float(min(p.L[e], p.R[e]))*.98, quad_segs=5), 1) for e in p.open]
+        for sg, h, w in ((1, p.L, p.w[0]), (-1, p.R, p.w[1])):
+            if w.max() > 0: wk += [(k, g, 2) for g, a, b in zip(quads(p, sg*(h - .05), sg*(h + w)), w, w[1:]) if a > 0 and b > 0]
+    rt = STRtree([c[1] for c in road]); order = lambda k, t: (L[k].rank, t, k)
+    def near(k, g, j, h):                                        # do both lie at the same height where they meet?
+        q = g.intersection(h).centroid
+        if q.is_empty: return False
+        V = np.array([[q.x, q.y]]); return abs(L[k].at(V)[2][0] - L[j].at(V)[2][0]) < SAME
+    X = U([c[1] for c in road if L[c[0]].kind == "r"]); fills = []
+    for g in polys(closed(X, 3).difference(X)):                 # corners where streets meet are round
+        q = [j for j in ax.query(g, predicate="dwithin", distance=9) if L[j].kind == "r" and L[j].line.distance(g) < L[j].wide + .5]
+        if .05 < g.area < 30 and len(q) > 1:
+            z = [L[j].at(np.array(g.centroid.coords))[2][0] for j in q]
+            if np.ptp(z) < .8: fills.append((min(q, key=lambda j: L[j].line.distance(g)), g.buffer(.03), 1))
+    FL = STRtree([f[1] for f in fills]); out = []; done = []
+    for n, (k, g, t) in enumerate(road + fills + wk):
+        p = L[k]; own = n < len(road)
+        cand = [road[j] for j in rt.query(g, predicate="intersects") if not (own and j == n)]; sub_ = []
+        for j, h, t2 in cand:
+            if own and not order(j, t2) < order(k, t): continue
+            if own and j == k and t == 0: continue
+            if t == 2 and p.kind == "r" and L[j].kind == "p" : continue                    # the pavement goes on past a path
+            if j == k or near(k, g, j, h): sub_.append(h)
+        if t == 2 or p.kind == "p" and own: sub_ += [fills[j][1] for j in FL.query(g, predicate="intersects") if fills[j][0] == k or near(k, g, *fills[j][:2])]
+        a = g.difference(U(sub_)) if sub_ else g
+        if not a.intersects(b0) or a.is_empty: continue
+        done.append((k, a, t, p.kind))
+    W = [d for d in done if d[2] == 2]; wt = STRtree([w[1] for w in W]); seen = {}
+    for m, (k, a, t, kind) in enumerate(done):
+        p = L[k]
+        if t == 2 or kind == "p":                                # pavements: one keeps the shared part; tracks and street-level roads stay free
+            idx = next((i for i, w in enumerate(W) if w[1] is a), -1) if t == 2 and len(W) < 1 else -1
+            sub_ = [W[j][1] for j in wt.query(a, predicate="intersects") if W[j][1] is not a and (kind == "p" or id(W[j][1]) in seen) and W[j][0] != k and near(k, a, W[j][0], W[j][1])]
+            low = abs(p.at(np.array(a.centroid.coords))[2][0]) < .5
+            if low: sub_ += [CW, BED]
+            sub_ += [h for h in (TB.geometries[j] for j in TB.query(a, predicate="intersects"))] if t == 2 else []
+            seen[id(a)] = 1; a = a.difference(U(sub_)) if sub_ else a
+        for g in polys(a):
+            if g.area < .25 or g.buffer(-.12).is_empty: continue
+            c = g.centroid
+            if not (b0.bounds[0] <= c.x < b0.bounds[2] and b0.bounds[1] <= c.y < b0.bounds[3]): continue
+            out.append((k, g.simplify(.03), 3 if t == 2 else 4 if kind == "p" else 0 if t == 1 else p.mark))
+    # heights: all streets of one surface have a say, the nearest the most
+    rings = [[np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)] for _, g, _ in out]
+    if not out: return [], sides
+    V = np.concatenate([r for q in rings for r in q]); own = np.concatenate([np.full(sum(len(r) for r in q), k) for q, (k, _, _) in zip(rings, out)]); u, o, ref = np.zeros((3, len(V)))
+    for k in np.unique(own): m = own == k; u[m], o[m], ref[m] = L[k].at(V[m])
+    ax = STRtree([p.line for p in L]); i, j = ax.query(shapely.points(V), predicate="dwithin", distance=13); sw_, sz = np.zeros(len(V)), np.zeros(len(V))
+    for k in np.unique(j):
+        m = i[j == k]; _, d, z = L[k].at(V[m]); w = np.maximum(0, 1 - abs(d)/(L[k].wide + 1.5))**3 * (abs(z - ref[m]) < SAME); sw_[m] += w; sz[m] += w*z
+    z = np.where(sw_ > 1e-9, sz/np.maximum(sw_, 1e-9), ref); res = []; n = 0
+    for q, (k, g, mk) in zip(rings, out):
+        p = L[k]; rr = []
+        for r_ in q: e = n + len(r_); rr.append(np.c_[r_, z[n:e], u[n:e], o[n:e]]); n = e
+        res.append((g.centroid, "w" if mk == 3 else p.sf, mk, float(np.median(p.L + p.R))/2, p.line.length, rr))
+    return res, sides
+
+
 def tile(q):
     try: return square(q)
     except Exception as e: print("failed", q, repr(e)[:300], flush=True); return q, None
@@ -343,6 +458,7 @@ def square(q):
     # --- kerbs, sleepers, markings
     edge = CW.boundary.intersection(U([W, LOT]).buffer(.3)).intersection(keep); edge = edge.difference(BED.buffer(.4)); kerb = [l for l in lines(linemerge(lines(edge)) if len(lines(edge)) > 1 else edge) if l.length > 1.5]
     marks = marking(D, ci, B, CW, J, tram, hole)
+    HI, walks = raised(D, b0, SP, GR, CW, BED)
     # --- write
     out = {"o": [x0, y0], "c": {}}
     for cx in range(4):
@@ -354,6 +470,7 @@ def square(q):
             e["k"] = [ints(l.simplify(.06), X, Y) for g in kerb for l in inb(g) if l.length > .4]; e["s"] = [ints(l.simplify(.04), X, Y) for g in sleepers for l in inb(g) if l.length > .5]
             e["m"] = [[t, ints(l.simplify(.05), X, Y)] for t, g in marks for l in inb(g) if l.length > .4]
             e["c"] = [[round((x - X)*Q), round((y - Y)*Q), round(a*100)] for x, y, a in D["slots"].get((X//CH, Y//CH), [])]
+            e["h"] = [[sf, mk, round(hw, 2), round(ln_), [np.r_[a[:1], np.diff(a, axis=0)].ravel().tolist() for a in (np.round((r - [X, Y, 0, 0, 0])*[Q, Q, 50, 10, Q]).astype(int) for r in rg)]] for c, sf, mk, hw, ln_, rg in HI if X <= c.x < X + CH and Y <= c.y < Y + CH]
             e = {k: v for k, v in e.items() if v}
             if e: out["c"][f"{X//CH},{Y//CH}"] = e
     # --- lines for cars, people and everything that asks "is this a street?": filed under the file of their middle
@@ -363,7 +480,7 @@ def square(q):
         for a, b in pieces(M[i]):
             s, P, N, L, R_, _ = M[i]; m = slice(a, b + 1); P1, N1, l1, r1 = P[m], N[m], L[m], R_[m]; g = LineString(P1 + N1*((l1 - r1)/2)[:, None])
             if not inT(g): continue
-            hw = float(np.median(l1 + r1))/2; side = lambda sg, h: int(s[b] - s[a] > 14 and shapely.contains_xy(CW, *(P1 + sg*N1*(h + 1.3)[:, None]).T).mean() < .4) if c[1] else int(shapely.contains_xy(W, *(P1 + sg*N1*(h + 1.0)[:, None]).T).mean() > .6)
+            hw = float(np.median(l1 + r1))/2; side = lambda sg, h: walks.get(i, (0, 0))[0 if sg > 0 else 1] if c[1] else int(shapely.contains_xy(W, *(P1 + sg*N1*(h + 1.0)[:, None]).T).mean() > .6)
             ln.append([c[2], c[3], round(hw*2, 1), int(c[4]) + 2*(c[1] > 0) + 4*side(1, l1) + 8*side(-1, r1), ints(g.simplify(.05), x0, y0)])
     for i in near(D["Pt"]):
         l, up, c, sf, w, sub_ = D["P"][i]

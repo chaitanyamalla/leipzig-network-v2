@@ -46,7 +46,8 @@ fronts are generated (the map data has only outlines and heights); landmarks hav
 `scripts/build_heights.py` takes the state's laser-scanned terrain (DGM1, ground without bridges, and DOM1, surface with
 bridges; GeoSN, dl-de/by-2-0) and the Overture Maps transportation segments (ODbL) and works out how far every track, street and
 path lies above or below the streets around it. `scripts/build_structures.py heights.json scripts/water.json
-public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls and tunnel mouths.
+public/tracks.json public/bridges.json` turns that into cuttings, embankments, decks, piers, walls, railings and tunnel mouths.
+Railings stand only on outer edges with a real drop, never across a street or path. Run `build_streets.py` after it.
 Streets themselves stay at height 0, because the city on the page is flat. The two north ramps of the City Tunnel are corrected by hand
 (see the script), because the terrain model has filled one of them in. Vehicles, the ride view and the drawn tracks
 share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fall 1.6 m count as plain street level.
@@ -60,8 +61,8 @@ trams) is one merged area, and the page paints them in a fixed order: no patches
 kerbs, which are measured across every street in the terrain model DGM1; where no kerb can be seen a usual width is taken. Pavements are the paved rest of the official street area in the
 land survey (GeoSN ALKIS, dl-de/by-2-0), so there are none where the city has none, and none on top of mapped paths. Surfaces, lane
 directions, crossings and parking spaces are OpenStreetMap data by way of Overture Maps (ODbL); aerial photos tell grass, ballast and paved track
-beds apart. The same files hold the lines that cars, people, stops and trees ask "is this a street?". Bridges and ramps get
-their streets drawn on the measured heights. Outside the city plain streets come from the map tiles. To renew it after some months:
+beds apart. The same files hold the lines that cars, people, stops and trees ask "is this a street?". On bridges, on ramps and in cuttings
+the same plan is kept with a height at every corner, so lanes, pavements and tracks stay one surface there too (a pavement never crosses a lane). Outside the city plain streets come from the map tiles. To renew it after some months:
 `scripts/fetch_streets.py DATA_DIR RELEASE`, then `scripts/build_streets.py DATA_DIR public` (about 20 minutes).
 
 **Trees and green areas:** `public/trees.bin` holds 544,000 trees at their real place and height. `scripts/build_trees.py`
@@ -76,6 +77,15 @@ must not draw as houses, are in `public/places.json`. Run it before `build_struc
 **Landmarks (`landmarks3d.js`, `landmarks.json`):** 25 sights and official buildings have their own 3D model.
 Outlines, heights and roof shapes come from the Overture Maps buildings and building parts (ODbL), fetched by
 `scripts/build_landmarks.py`; towers, domes, porticos and statues are modelled in code and simplified.
+
+**Billboards (`extras.js`, `billboards.json`):** free advertising boards beside main streets. A tap opens a card with the contact address
+(`contact` in the file). To sell a board, give it `"img": "ads/name.jpg"` (picture 4:3, for example 1024 x 768, in `public/ads/`), `"partner"` and
+`"url"` (https); it is then marked as an advertisement. New boards: add a line with `at` (longitude, latitude) and `a` (direction it faces, degrees from east, anticlockwise).
+
+**Visitor counter (`api/visits.js`):** a small function on Vercel that counts how often the site is opened, in total and per day (Berlin time).
+Nothing about the visitor is stored and there are no cookies; reloads, robots and preview pages are not counted. It needs a store once: in the Vercel project
+open Storage, create an "Upstash for Redis" database, connect it to the project (Production) and deploy again. Until then the page shows no number.
+The number is at the end of the About panel.
 
 **Explore (walk, drive, ride; `explore3d.js`):** tap the 🚶 button on the right. Sights are in the search
 (🔍, together with addresses and stops); the 🚶 beside a sight walks there, and each has benches to sit on. To ride inside

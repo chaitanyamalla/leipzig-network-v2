@@ -1,0 +1,23 @@
+{"contact": "malla_007@outlook.de", "boards": [
+ {"id": 1, "name": "Willy-Brandt-Platz", "at": [12.383206, 51.343511], "a": 286},
+ {"id": 2, "name": "Augustusplatz", "at": [12.382322, 51.338846], "a": 270},
+ {"id": 3, "name": "Goerdelerring", "at": [12.369114, 51.342221], "a": 298},
+ {"id": 4, "name": "Wilhelm-Leuschner-Platz", "at": [12.374647, 51.335454], "a": 183},
+ {"id": 5, "name": "Bayerischer Bahnhof", "at": [12.380391, 51.329712], "a": 200},
+ {"id": 6, "name": "Connewitzer Kreuz", "at": [12.376234, 51.310513], "a": 298},
+ {"id": 7, "name": "Waldplatz", "at": [12.360405, 51.342075], "a": 245},
+ {"id": 8, "name": "Sportforum", "at": [12.352858, 51.341818], "a": 347},
+ {"id": 9, "name": "Angerbrücke", "at": [12.339835, 51.335452], "a": 215},
+ {"id": 10, "name": "Lindenauer Markt", "at": [12.332651, 51.336135], "a": 320},
+ {"id": 11, "name": "Plagwitz", "at": [12.318914, 51.327674], "a": 271},
+ {"id": 12, "name": "Messegelände", "at": [12.404955, 51.393592], "a": 97},
+ {"id": 13, "name": "Maximilianallee", "at": [12.392283, 51.364983], "a": 83},
+ {"id": 14, "name": "Völkerschlachtdenkmal", "at": [12.411854, 51.314818], "a": 256},
+ {"id": 15, "name": "Reudnitz", "at": [12.402231, 51.338954], "a": 96},
+ {"id": 16, "name": "Paunsdorf", "at": [12.463809, 51.348641], "a": 308},
+ {"id": 17, "name": "Grünau, Allee-Center", "at": [12.293048, 51.315627], "a": 222},
+ {"id": 18, "name": "Zoo", "at": [12.371455, 51.347554], "a": 307},
+ {"id": 19, "name": "Johannisplatz", "at": [12.389197, 51.336212], "a": 197},
+ {"id": 20, "name": "Eutritzscher Zentrum", "at": [12.390077, 51.363169], "a": 287},
+ {"id": 21, "name": "Adler", "at": [12.32448, 51.321966], "a": 203}
+]}

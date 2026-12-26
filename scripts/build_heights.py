@@ -220,13 +220,15 @@ def spread(start, reach):
             if nd < reach and nd < D.get(b, 1e9): D[b] = nd; heapq.heappush(H, (nd, b))
     return D
 SL = {"rail": 0.05, "tram": 0.09, "road": 0.11, "path": 0.25}
+stair = {i for l in lines if l["c"] == "steps" for i in l["i"]}         # stairs fall far more steeply than a path
 def envelope(zone, sign):                                        # highest (lowest) line of possible slope through the measured points
     v = {a: sign*z[a] for a in zone}; H = [(q, a) for a, q in v.items()]; heapq.heapify(H)
     while H:
         q, a = heapq.heappop(H)
         if q > v[a]: continue
         for b, w in nb[a].items():
-            if b in v and q + SL[K[a]]*w[0] < v[b] - 1e-6: v[b] = q + SL[K[a]]*w[0]; heapq.heappush(H, (v[b], b))
+            g = 0.7 if a in stair and b in stair else SL[K[a]]
+            if b in v and q + g*w[0] < v[b] - 1e-6: v[b] = q + g*w[0]; heapq.heappush(H, (v[b], b))
     return v
 lowd = spread({q for a, b in over for q in meta[b][1:3] if not bridge[q]} | {a for a in range(n) if tunnel[a] and not deep[a]}, 90)
 low_zone = [a for a in lowd if not bridge[a] and not deep[a]]; ev = envelope(low_zone, 1); bad = {a for a in low_zone if z[a] - ev[a] > 0.7} | {a for a in low_zone if tunnel[a]}
@@ -254,8 +256,7 @@ for a in range(n):
     lo, hi = DEAD[K[a]]; v = abs(z[a]); s = 0 if v <= lo else v if v >= hi else hi*(v - lo)/(hi - lo)
     if K[a] in REACH: s = min(s, max(0, 0.06*(REACH[K[a]] - D.get(a, 1e9))))
     z[a] = math.copysign(s, z[a])
-steps = {i for l in lines if l["c"] == "steps" for i in l["i"]}
-gr = np.array([0.6 if i in steps else GRADE[k] for i, k in enumerate(K)])
+gr = np.array([0.6 if i in stair else GRADE[k] for i, k in enumerate(K)])
 z[deep] = 0
 nbl = [[(b, v[0]) for b, v in nb[a].items() if deep[b] == deep[a]] for a in range(n)]
 def relax(rounds, act):
