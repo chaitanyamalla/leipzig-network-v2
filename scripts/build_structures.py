@@ -147,6 +147,29 @@ def ghosts():
 assert all(len(l["b"]) == len(l["p"]) for l in H)
 H[:] = ghosts()
 
+# paths on a bridge that the map draws as plain paths: they start and end at street level, dip in between, but the surface scan shows street level all the way: they run on the deck
+def deck_paths():
+    n = 0; done = set()
+    for l in H:
+        if l["k"] != "path" or l["c"] == "steps": continue
+        P = l["p"]; i = 1
+        while i < len(P) - 1:
+            if P[i][2] > -0.05: i += 1; continue
+            j = i
+            while j < len(P) - 1 and P[j][2] <= -0.05: j += 1
+            if P[i-1][2] > -0.1 and P[j][2] > -0.1 and min(p[2] for p in P[i:j]) < -0.8 and 2 not in l["f"][i-1:j]:
+                t = LineString([p[:2] for p in P[i-1:j+1]]); V = np.array([t.interpolate(s_).coords[0] for s_ in np.arange(1, t.length, 1.0)]); lo, up = dgm(V), dgm(V, "dom1")
+                if (lo < -2).sum() >= 4 and np.mean(up > -0.9) > 0.97 and np.mean(abs(up[lo < -2]) < 1.3) > 0.8:
+                    for p in P[i:j]: p[2] = 0.0; done.add(key(p))
+                    n += 1
+            i = j + 1
+    for l in H:
+        if l["k"] == "path" and l["c"] != "steps":
+            for p in l["p"]:
+                if key(p) in done: p[2] = 0.0
+    print("paths put on their deck", n, flush=True)
+deck_paths()
+
 # ---- one street, one height: tram tracks, paths and pavements that lie in or right beside a street share its height
 # (the surface model often shows a passing tram or a railing instead of the track, which put one track metres above the other)
 def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5):
@@ -195,6 +218,45 @@ big_ = np.zeros(n_, bool); np.logical_or.at(big_, lab, np.array(kf_)); top_[~big
 flat_ = np.where(top_[lab] < 1.6)[0]; print("flattened km", round(shapely.length(g_[flat_]).sum()/1000, 1), "areas", int((top_ < 1.6).sum()))
 for i in flat_: q_[i][0][2] = q_[i][1][2] = 0.0
 
+# the same for streets and tram tracks among themselves: a bridge whose deck lies level with the street (cars and trams in the scan lift single lanes a little),
+# even if stairs or a ramp beside it go deep; its pavements and the short footways from it to a lift or stairs are level too
+def level_decks():
+    Q = [(p, q, f) for l in H if l["k"] in ("road", "tram") for p, q, f in zip(l["p"], l["p"][1:], l["f"]) if f != 2 and (p[2] or q[2]) and math.dist(p[:2], q[:2]) > 0.05]
+    if not Q: return
+    g = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q, _ in Q])); a, b = STRtree(g).query(g, predicate="dwithin", distance=6)
+    n, lab = connected_components(coo_matrix((np.ones(len(a)), (a, b)), shape=(len(Q),)*2), directed=False); top = np.zeros(n); np.maximum.at(top, lab, np.array([max(abs(p[2]), abs(q[2])) for p, q, _ in Q]))
+    on = np.zeros(n, bool); np.logical_or.at(on, lab, np.array([f == 1 for *_, f in Q])); sel = np.flatnonzero((top[lab] < 1.6) & on[lab]); zero = {key(p) for i in sel for p in Q[i][:2]}
+    for i in sel:
+        for p in Q[i][:2]: p[2] = 0.0
+    R = STRtree(g[sel]); m = 0; flat_p = set()
+    for l in H:
+        if l["k"] != "path": 
+            for p in l["p"]:
+                if key(p) in zero: p[2] = 0.0
+            continue
+        j = 0
+        while j < len(l["f"]):
+            k = j
+            while k + 1 < len(l["f"]) and l["f"][k+1] == l["f"][j]: k += 1
+            P = l["p"][j:k+2]; t = LineString([p[:2] for p in P]); v = [p[2] for p in P]
+            if l["c"] != "steps" and l["f"][j] != 2 and max(v) > 0.05 and max(v) < 3.2 and min(v) > -0.7 and t.length < 90 and len(R.query(t, predicate="dwithin", distance=13)) and (l["f"][j] == 1 and t.length < 30 or np.mean([len(R.query(Point(p[:2]), predicate="dwithin", distance=16)) > 0 for p in P]) > 0.6): flat_p |= {key(p) for p in P}; m += 1
+            j = k + 1
+    for l in H:                                                  # and longer footways that rise a little where they pass over it
+        P = l["p"]; j = 0
+        while l["k"] == "path" and l["c"] != "steps" and j < len(P):
+            if abs(P[j][2]) < 0.02: j += 1; continue
+            k = j
+            while k + 1 < len(P) and abs(P[k+1][2]) >= 0.02: k += 1
+            v = [p[2] for p in P[j:k+1]]
+            if max(v) < 1.6 and min(v) > -0.7 and np.mean([len(R.query(Point(p[:2]), predicate="dwithin", distance=16)) > 0 for p in P[j:k+1]]) > 0.6: flat_p |= {key(p) for p in P[j:k+1]}; m += 1
+            j = k + 1
+    for l in H:
+        if l["k"] == "path":
+            for p in l["p"]:
+                if key(p) in flat_p and -0.7 < p[2] < 3.2: p[2] = 0.0
+    print("bridges level with the street", len({lab[i] for i in sel}), "km", round(shapely.length(g[sel]).sum()/1000, 1), "footways", m, flush=True)
+level_decks()
+
 # ---- edges
 E = []                                                           # (line, j, a, b, flag, za, zb)
 for li, l in enumerate(H):
@@ -231,6 +293,7 @@ def thin(p, tol=0.04, tz=0.04):
 # railway platforms (build_platforms.py): the ground stays level below them
 PLF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "platforms.json")
 PLF = [q for r in json.load(open(PLF))["rail"] for q in polys(shapely.make_valid(Polygon([((x - LON0)*KX, (y - LAT0)*KY) for x, y in r])))] if os.path.exists(PLF) else []
+PLF = [w for q in PLF for w in polys(q.buffer(2.6, join_style="mitre").buffer(-2.6, join_style="mitre").simplify(0.1)) if w.area > 1]      # without the notch around a lift
 PLT = STRtree(PLF)
 areas = lambda g: unary_union(list(polys(g)))                    # areas only, no stray lines
 def closed(g, keep):                                             # without small holes; larger ones are closed too where nothing lies in them at street level
@@ -414,6 +477,17 @@ if S:
     fi = [i for i in fi if fl[i] == 0 and abs(zm[i]) <= 0.02]; S = unary_union([S] + [strip(i, 0.2) for i in fi]).buffer(3).buffer(-3).simplify(0.15)
     S = unary_union([q for q in polys(S) if OL.intersects(q)])
 else: S = Polygon()
+def scan_deck(q):                                                # the real outline of such a bridge: where the surface scan lies at street level and the terrain below is deep
+    x0, y0, x1, y1 = q.buffer(12).bounds; gx, gy = np.arange(x0, x1, 0.5), np.arange(y0, y1, 0.5); X_, Y_ = np.meshgrid(gx, gy); V = np.c_[X_.ravel(), Y_.ravel()]; t, u = dgm(V).reshape(X_.shape), dgm(V, "dom1").reshape(X_.shape)
+    near = shapely.contains_xy(q.buffer(12), V[:, 0], V[:, 1]).reshape(X_.shape); deep_ = t < -2.0; M = deep_ & near & (abs(u) < 0.9)
+    M = nd.binary_closing(M, iterations=2) | (nd.binary_fill_holes(M | ~deep_) & deep_ & near & nd.binary_closing(M, iterations=7)); M = nd.binary_opening(M, iterations=4)
+    if not M.any(): return Polygon()
+    pts, off = contourpy.contour_generator(gx, gy, nd.gaussian_filter(M.astype(float), 1.0), fill_type="OuterOffset").filled(0.5, 9)
+    a = unary_union([shapely.make_valid(Polygon(p[o[0]:o[1]], [p[i:j] for i, j in zip(o[1:-1], o[2:])])) for p, o in zip(pts, off) if len(p) > 3]).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre").simplify(0.6)
+    return unary_union([w for w in polys(areas(a)) if w.intersection(q).area > 8])
+if not S.is_empty:
+    lid_ = unary_union([strip(i, 1.2) for i in lids]) if len(lids) else Polygon(); new_ = [scan_deck(q) for q in polys(S) if q.intersection(lid_).area < 0.3*q.area]; a0 = S.area
+    S = unary_union([q for q in polys(areas(unary_union([S] + new_).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre").simplify(0.2))) if q.area > 4]); print("level bridges as wide as in the scan: m2", round(a0), "->", round(S.area), flush=True)
 for d in level:
     if d["s"].intersection(S).area > 0.6*d["s"].area: d["h"] = 1
 def tris(q):
@@ -667,7 +741,7 @@ if len(sys.argv) > 6:
                 for c_ in polys(W2.intersection(u_.buffer(7))):
                     if c_.area > 30: extra = extra.union(c_.convex_hull.intersection(u_.buffer(1)).intersection(near_).intersection(B_))
             extra = areas(extra.difference(LC))
-        FLAT = unary_union([strip(i, 0.1) for i in fi] + [Y.intersection(B_)])
+        FLAT = unary_union([strip(i, 0.1) for i in fi] + [Y.intersection(B_)]).difference(S.buffer(0.05))          # under a street-level bridge lies the cutting
         extra = areas(extra.difference(FLAT).difference(HC)); LX = unary_union([LC, extra]).buffer(0.02).buffer(-0.02)
         TER = areas(Zp.difference(unary_union([HC, LX, FLAT])))
         TER = unary_union([q for q in polys(TER) if q.area > 1.5 and not q.buffer(-0.2).is_empty])
