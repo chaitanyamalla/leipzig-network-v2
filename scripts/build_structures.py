@@ -9,6 +9,7 @@ Items {"k": kind, "b": type, "w": width m, "q": points}; q is delta coded: [lon,
   b 8 height profile of a line                   (the ground opens wherever a b 11 surface is low)            b 10 tunnel mouth {a: direction, t: tracks of a portal, metres beside its middle}
   b 11 ground surface {q, t, c: rail | tram | road | path | bank | wall | hill | walk}, low or high                                  b 12 piers {q: tops, d: feet, a: directions}
   b 13 railway platform {q: outline at track height, t}      b 14 railing {q: its foot}: only along outer edges with a drop beside them, never across a way
+  b 15 open entrance of an underground station {q: top step and far end, w, n: stop, l: lanes [s | e, width] from left to right}, drawn by public/stations3d.js
 """
 import heapq, json, math, os, sys
 from collections import defaultdict, Counter
@@ -42,6 +43,22 @@ def enc(pts):
         c = (round((LON0 + p[0]/KX)*1e6), round((LAT0 + p[1]/KY)*1e6), round((p[2] if len(p) > 2 else 0)*50)); out += [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; a = c
     return out
 
+
+# ---- open entrances of the underground stations, measured in the aerial photo (GeoSN DOP): the page draws their stairs and escalators
+# (name of the stop, middle of the top step, middle of the far end, clear width, depth, lanes from left to right looking down: s stairs, e escalator, with their widths)
+ENT = [("Leipzig Hbf (tief)", (12.379542, 51.344401), (12.379432, 51.344447), 2.5, 4.9, [("s", 2.5)]),
+       ("Leipzig Hbf (tief)", (12.379443, 51.344309), (12.379325, 51.344358), 3.2, 4.9, [("s", 1.7), ("e", 1.5)]),
+       ("Leipzig Hbf (tief)", (12.379342, 51.344217), (12.379232, 51.344258), 2.5, 4.9, [("s", 2.5)]),
+       ("Leipzig Hbf (tief)", (12.379082, 51.344042), (12.379075, 51.344129), 7.6, 4.9, [("s", 2.4), ("e", 1.5), ("e", 1.5), ("s", 2.2)]),
+       ("Leipzig Markt", (12.374344, 51.341058), (12.374571, 51.341064), 6.0, 6.0, [("e", 1.5), ("s", 3.0), ("e", 1.5)])]
+for e in range(len(ENT)):
+    n, a, b, w, d, lanes = ENT[e]; a, b = [((x - LON0)*KX, (y - LAT0)*KY) for x, y in (a, b)]; L = math.dist(a, b); u = ((b[0] - a[0])/L, (b[1] - a[1])/L)
+    ENT[e] = (n, a, b, w, d, lanes, L, lambda t, v, a=a, u=u: (a[0] + u[0]*t - u[1]*v, a[1] + u[1]*t + u[0]*v))
+    box_ = Polygon([ENT[e][7](t, v) for t, v in ((-0.5, -w/2), (L + 1, -w/2), (L + 1, w/2), (-0.5, w/2))]).buffer(1.0)
+    for l in H:                                                  # the mapped stairs in it are no ramps of their own
+        if l["k"] == "path" and l["c"] == "steps" and box_.intersects(LineString([p[:2] for p in l["p"]])):
+            l["f"] = [2]*len(l["f"])
+            for p in l["p"]: p[2] = 0.0
 
 # less than 35 cm off the street does not count: such a line lies on the street, and leaves it from there without a step
 for l in H:
@@ -555,6 +572,10 @@ while todo:
     items = new; x, y = at(u0, mid)
     items = [it for it in items if not (it["b"] == 10 and it["k"] == "rail" and math.dist(dec(it["q"])[0][:2], (x, y)) < 16)]
     items.append({"k": "rail", "b": 10, "w": round(2*half, 1), "q": enc([(x, y, z)]), "a": round(a, 3), "t": sorted(round(v - mid, 1) for v in V_)})
+for n, a, b, w, d, lanes, L, at_ in ENT:                          # the opening in the ground (what one walks on), and what the page needs for the model
+    v = [(*at_(t, s*w/2), z) for t, z in ((0, -0.06), (0.6, -0.06), (L - 1.2, -d), (L, -d)) for s in (-1, 1)]
+    items.append({"k": "path", "b": 11, "w": 1, "c": "wall", "q": enc(v), "t": dt([i for k in (0, 2, 4) for i in (k, k + 2, k + 3, k, k + 3, k + 1)])})
+    items.append({"k": "path", "b": 15, "w": w, "q": enc([(*a, 0), (*b, -d)]), "n": n, "l": lanes})
 json.dump({"source": W0["source"] + "; heights: GeoSN, dl-de/by-2-0", "v": 2, "items": items}, open(sys.argv[4], "w"), separators=(",", ":"))
 sz = Counter()
 for it in items: sz[it["b"]] += len(json.dumps(it, separators=(",", ":")))

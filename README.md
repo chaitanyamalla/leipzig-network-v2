@@ -54,6 +54,9 @@ share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fa
 `scripts/build_hill.py` makes `scripts/hill.json`, the banks and the mound of the Völkerschlachtdenkmal, from the same terrain model.
 The job "Build 3D bridges (OSM)" (started by hand) only refreshes `scripts/water.json`.
 The tunnel tube, and its stations are modelled along the real tracks and simplified.
+The open entrances of the underground stations (four at Hauptbahnhof, one at Markt) are listed by hand in
+`scripts/build_structures.py`, measured in the aerial photo (GeoSN DOP); their depth and details are simplified. `public/stations3d.js` draws the
+stairs and moving escalators, and takes you down to the trains and up again when you walk.
 
 **Streets, tracks and paths:** `public/streets/` holds the finished ground plan of the city, one file per 1200 m square, made once by
 `scripts/build_streets.py`. Every kind of surface (asphalt, granite setts, paving stones, gravel, concrete, pavement, grass or ballast under

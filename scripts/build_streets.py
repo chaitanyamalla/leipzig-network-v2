@@ -104,6 +104,8 @@ class Raised:
             else: T = T[T[:, :, 2].min(1) < -.1]; cut += list(shapely.polygons(T[:, :, :2])) if len(T) else []
         for k, l in G.items(): a = np.array(l); s.k[k] = a, STRtree(shapely.linestrings(a[:, :, :2]))
         s.cut, s.slab, s.deck = STRtree(cut), STRtree(slab), STRtree(deck)
+        sh = [(np.array(it["q"], float).reshape(-1, 3).cumsum(0)*[KX/1e6, KY/1e6, 1/50], it["w"]) for it in items if it["b"] == 15]
+        s.shaft = U([LineString(q[:, :2]).buffer(w/2 + 1.2, cap_style="flat") for q, w in sh])                      # the open entrances of underground stations
     def z(s, P, N, kind, own=None):
         out = np.zeros(len(P)); best = np.full(len(P), 1e9)
         for k, tol, dot in [(kind, s.TOL[kind], .88 if kind == "road" else .8)] + ([("road", 5, .88)] if kind == "tram" else []):
@@ -179,6 +181,7 @@ def load(D, pub):
     for p, l in G.items():
         for m in lines(linemerge(l, directed=p[2])) if len(l) > 1 else l: chains += [(q, up, *p) for up, q in split(m, "road", R)]
     P2 = [(q, up, *p[1:]) for p in paths for up, q in split(p[0], "path", R)]
+    P2 = [p for p in P2 if not (p[2] == "steps" and R.shaft.intersects(p[0].interpolate(.5, normalized=True)))]          # those stairs are models: public/stations3d.js
     T = []
     for f in json.load(open(f"{pub}/tracks.json"))["features"]:
         if f["properties"].get("tunnel"): continue

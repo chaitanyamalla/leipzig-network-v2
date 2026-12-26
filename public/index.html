@@ -1126,7 +1126,7 @@ function buildBridgeMesh(L, list){
       continue;
     }
     if (it.b === 14){ for (let i = 0; i + 1 < it.xy.length; i++) fence([...it.xy[i], it.p[i][2] - 0.13], [...it.xy[i+1], it.p[i+1][2] - 0.13], it.k === "rail" ? 0.93 : 1.13); continue; }      // railing
-    if (it.b === 8 || it.b === 13 || it.h) continue;                              // heights only, or part of a slab
+    if (it.b === 8 || it.b === 13 || it.b === 15 || it.h) continue;                              // heights only, or part of a slab
     if (it.b === 11){                                              // the shaped ground: a little below the tracks and streets drawn on it
       const col = GROUND[it.c], high = (it.c === "road" || it.c === "tram") && it.p.some(q => q[2] > 0.3), V = it.xy.map((q, i) => { const z = it.p[i][2]; return [q[0], q[1], Math.abs(z) < 0.05 ? z : z - 0.13]; });
       for (let i = 0; i < it.t.length; i += 3) tri(V[it.t[i]], V[it.t[i+1]], V[it.t[i+2]], high ? GROUND.bank : col);
@@ -1547,6 +1547,7 @@ const vehicleLayer = {
       sp.instanceMatrix.needsUpdate = true;
     }
     placeBridges(this, o, m0, castShadows);
+    if (typeof placeEntrances === "function") placeEntrances(this, o, m0);
     // trees in woods and parks
     maybeRebuildTrees();
     if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
@@ -1895,7 +1896,7 @@ function startExplore(mode){
   if (map.getZoom() < EX_MIN_ZOOM) map.jumpTo({zoom:17.6, pitch:60});              // from the overview: go down to the street first
   $("exMenu").style.display = "none";
   const first = !EX.on;
-  EX.mode = mode; EX.speed = 0;
+  EX.mode = mode; EX.speed = 0; EX.esc = null;
   if (first){
     const c = map.getCenter();
     EX.lon = c.lng; EX.lat = c.lat; EX.heading = EX.camBrg = map.getBearing();
@@ -1934,7 +1935,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
 function stopExplore(){
   if (!EX.on) return;
   EX.on = false; EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
-  EX.ride = EX.wait = EX.sit = EX.sight = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
+  EX.ride = EX.wait = EX.sit = EX.sight = EX.esc = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
   map.dragPan.enable(); map.dragRotate.enable(); map.keyboard.enable(); map.doubleClickZoom.enable();
   map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
@@ -4942,5 +4943,6 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="models3d.js"></script>
 <script src="explore3d.js"></script>
 <script src="extras.js"></script>
+<script src="stations3d.js"></script>
 </body>
 </html>

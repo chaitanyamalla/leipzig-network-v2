@@ -64,18 +64,19 @@ const camZ = () => EX.on ? CAMX.vz : map.getZoom();
 function exCamera(dt, view){
   if (FZ.target !== null){ FZ.target = clamp(FZ.target, ...camRange()); CAMX.vz += (FZ.target - CAMX.vz)*Math.min(1, dt*10); if (Math.abs(FZ.target - CAMX.vz) < 0.004){ CAMX.vz = FZ.target; FZ.target = null; } }
   const sit = !!EX.sit, dist = exBaseDist()*2**(20 - CAMX.vz), b = view*Math.PI/180, k = exK(EX.lat), head = sit ? 1.05 : EX.mode === "walk" ? 1.55 : 1.2;
-  const elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch, 2, 74)*Math.PI/180, zb = exZ() + wetZ();
+  const shaft = entranceIn(), elev = clamp((EX.mode === "walk" ? 11 : 15) - EX.look.pitch + shaftTilt(shaft, view, dist, dt), 2, 74)*Math.PI/180, zb = exZ() + wetZ();
   // keep the camera out of the walls behind us
   let back = dist*Math.cos(elev);
   if (back < 40) for (let d = 0.8; d < back; d += 0.5){
     const x = (EX.lon - COL.lon0)*COL.kx - Math.sin(b)*d, y = (EX.lat - COL.lat0)*COL.ky - Math.cos(b)*d;
-    if (zb < -1 && zb + head + d*Math.tan(elev) < 0.5 && !inOpening(EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1])){ back = Math.max(3, d - 0.6); break; }      // the wall of an underpass
+    if (zb < -1 && zb + head + d*Math.tan(elev) < 0.5 && !inOpening(EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1]) && !(shaft && inPassage(shaft, EX.lon - Math.sin(b)*d/k[0], EX.lat - Math.cos(b)*d/k[1]))){ back = Math.max(shaft ? 1 : 3, d - 0.6); break; }      // the wall of an underpass
     if (hitBuilding(x, y, 0.25)){ back = Math.max(EX.mode === "walk" ? 2 : 5, d - 0.4); break; }
   }
   CAMX.back = CAMX.back === undefined || back < CAMX.back ? back : CAMX.back + (back - CAMX.back)*Math.min(1, dt*3);
   let z = Math.max(0.9, head + CAMX.back*Math.tan(elev));
   if (zb < -2.5 && [0, 0.5, 1].some(f => onSlab(EX.lon - Math.sin(b)*CAMX.back*f/k[0], EX.lat - Math.cos(b)*CAMX.back*f/k[1]))) CAMX.roof = Math.min(1, (CAMX.roof || 0) + dt*3); else CAMX.roof = Math.max(0, (CAMX.roof || 0) - dt*1.5);
   if (CAMX.roof) z += (Math.min(z, -1.5 - zb) - z)*CAMX.roof;                      // duck under the bridge
+  if (shaft && inPassage(shaft, EX.lon - Math.sin(b)*CAMX.back/k[0], EX.lat - Math.cos(b)*CAMX.back/k[1])) z = Math.min(z, 2.4 - shaft.D - zb);      // under its ceiling
   POV.near = 0.35;
   povCamera(EX.lon - Math.sin(b)*CAMX.back/k[0], EX.lat - Math.cos(b)*CAMX.back/k[1], zb + z, view, 90 - elev*180/Math.PI + 6, EX.mode === "walk" ? 55 : 50, EX.look.pitch - 9);
 }
@@ -129,7 +130,7 @@ function placeExplore(L, o, m0){                 // called by the vehicle layer:
 }
 function goToSight(s, then){
   if (EX.ride) leaveRide(true);
-  $("exMenu").style.display = "none"; if (EX.on) standUp();
+  $("exMenu").style.display = "none"; if (EX.on) standUp(); EX.esc = null;
   const start = () => {
     EX.lon = s.at[0]; EX.lat = s.at[1]; EX.heading = EX.camBrg = s.look; EX.speed = 0; EX.look.brg = EX.look.pitch = 0;
     buildColliders(); const b = placeSight(s)[1] || s.benches[0], h = s.look*Math.PI/180;
@@ -162,9 +163,9 @@ function selfie(){ if (EX.ride) return; EX.selfie = !EX.selfie; EX.speed = 0; if
 const RIDE_SEATS = {right:["Window seat, right", "Fensterplatz rechts"], left:["Window seat, left", "Fensterplatz links"], front:["Front view", "Blick nach vorn"], aisle:["Standing in the aisle", "Stehplatz im Gang"]};
 const modeIcon = ty => ty === 0 ? "🚊" : ty === 2 ? "🚆" : "🚌";
 // departures of the stops around the walker
-function stopsNear(max = 45){
+function stopsNear(max = 45, below){                   // below: only the trains of this underground station
   const out = [], kx = C_KX, ky = C_KY;
-  for (const e of stopIndex.values()){ const d = Math.hypot((e.lon - EX.lon)*kx, (e.lat - EX.lat)*ky); if (d < max) out.push({e, d}); }
+  for (const e of stopIndex.values()){ const d = Math.hypot((e.lon - EX.lon)*kx, (e.lat - EX.lat)*ky); if (d < max && (below ? e.name === below && e.type === 2 : e.type !== 2 || !(entrances() || []).some(q => q.n === e.name))) out.push({e, d}); }
   const seen = new Set(), deps = [];
   for (const {e, d} of out.sort((a, b) => a.d - b.d)) for (const q of e.deps){
     if (q.t < state.t - 4 || q.t > state.t + 5400 || !q.trip) continue;
@@ -188,7 +189,7 @@ function leaveRide(quick){
   const pos = positionNow(R.trip) || R.last; EX.ride = null; POV.tunnel = false; document.body.classList.remove("riding");
   if (pos){ const b = (R.brg ?? pos.bearing)*Math.PI/180, off = routeOf(R.trip).type === 3 ? 2.6 : 3.4;         // on the right-hand side, beside the doors
     EX.lon = pos.lon + Math.cos(b)*off/C_KX; EX.lat = pos.lat - Math.sin(b)*off/C_KY; EX.heading = EX.camBrg = R.brg ?? pos.bearing; }
-  EX.speed = 0; EX.look.brg = EX.look.pitch = 0; CAMX.back = undefined; buildColliders(); freeSpot(); if (!quick){ updateExHUD(); EX.panelAt = 0; repaint(); }
+  EX.speed = 0; EX.look.brg = EX.look.pitch = 0; CAMX.back = undefined; buildColliders(); if (!(!quick && pos && pos.atStop && arriveBelow(pos.atStop))) freeSpot(); if (!quick){ updateExHUD(); EX.panelAt = 0; repaint(); }
 }
 // where a car of the ridden vehicle is: the same two points on the track as the outside model uses
 function carPose(veh, centre, half, flip){
@@ -416,6 +417,7 @@ function exSpecial(dt){                                              // true: th
   const L = EX.look, k = EX.keys, st = EX.stick, moving = k.up || k.down || k.left || k.right || Math.abs(st.x) + Math.abs(st.y) > 0.15;
   exPanel();
   if (EX.ride){ rideStep(dt); repaint(); return true; }
+  if (EX.esc){ escalatorStep(dt); repaint(); return true; }
   if (EX.wait){
     const w = EX.wait, p = positionNow(w.trip), s = w.trip.stops[w.i];
     if (moving){ EX.wait = null; EX.panelAt = 0; }
@@ -451,8 +453,10 @@ function exPanel(force){
     h = `<div class="t">${modeIcon(w.type)} <span class="linechip" style="background:${colorOf(w.trip)}">${escH(w.line)}</span> → ${escH(w.headsign)}</div><div class="s">${escH(w.name)} · ${L2("arrives", "kommt")} ${inMin(left)}</div><div class="b">`
       + (left > 25 ? btn("⏩ " + L2("Skip the wait", "Warten überspringen"), skipWait, "main") : "") + btn(L2("Don't wait", "Nicht warten"), () => { EX.wait = null; exPanel(true); }) + `</div>`;
   } else if (EX.mode === "walk"){
-    const deps = state.data ? stopsNear() : [];
+    const E = EX.esc ? null : entranceHere(), deps = !state.data || EX.esc ? [] : stopsNear(E && E.low ? 600 : 45, E && E.low ? E.e.n : null);
+    const way = !E ? "" : `<div class="b">` + btn(E.low ? "⬆️ " + L2("Up to the street", "Nach oben") : "⬇️ " + L2("Down to the S-Bahn", "Runter zur S-Bahn"), () => takeEscalator(E.e, !E.low), "main") + `</div>`;
     if (deps.length){ h = `<div class="t">🚏 ${escH(deps[0].stop.name)}</div><div class="deps">` + deps.map(d => btn(`<span class="linechip" style="background:${d.color}">${escH(d.line)}</span><span class="to">${escH(d.headsign)}</span><em>${inMin(d.t - state.t)}</em>`, () => waitFor(d), "dep")).join("") + `</div><div class="s">${L2("Tap a line to get on.", "Linie antippen und einsteigen.")}</div>`; }
+    h = E && !E.low ? way + h : h + way;
     const st = SIGHTS.find(s => Math.hypot((s.at[0] - EX.lon)*C_KX, (s.at[1] - EX.lat)*C_KY) < 90); if (st && !st.benches) placeSight(st);
   }
   if (box._h !== h){ box._h = h; box.innerHTML = h; } box._acts = acts;
