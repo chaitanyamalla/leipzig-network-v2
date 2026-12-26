@@ -121,7 +121,7 @@ Nothing about the visitor is stored and there are no cookies; reloads, robots an
 open Storage, create an "Upstash for Redis" database, connect it to the project (Production) and deploy again. Until then the page shows no number.
 The number is at the end of the About panel.
 
-**Feedback (`api/feedback.js`):** the chip under the title opens a short form. With `RESEND_API_KEY` set in the Vercel project (free account at resend.com,
+**Feedback (`api/feedback.js`):** the speech bubble in the menu bar opens a short form. With `RESEND_API_KEY` set in the Vercel project (free account at resend.com,
 opened with the address that should get the messages; then deploy again) the text arrives there as an e-mail. Without the key the button opens the visitor's mail program
 with the text filled in. Nothing is stored; the map view and screen size are sent along. `FEEDBACK_TO` and `FEEDBACK_FROM` change the addresses.
 

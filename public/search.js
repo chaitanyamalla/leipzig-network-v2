@@ -32,7 +32,7 @@ body.night #searchPanel li:hover,body.night #searchPanel li.on{background:#26344
   const btn = document.createElement("button");
   btn.className = "ctl"; btn.id = "searchBtn"; btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
   btn.title = btn.ariaLabel = "Search";
-  const about = document.getElementById("aboutBtn");
+  const about = document.getElementById("fbBtn");
   about.parentNode.insertBefore(btn, about);
 
   const panel = document.createElement("div");

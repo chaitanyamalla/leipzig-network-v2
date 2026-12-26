@@ -81,11 +81,11 @@ if (!["localhost", "127.0.0.1"].includes(location.hostname) || new URLSearchPara
   fetch("/api/visits", {method:again ? "GET" : "POST"}).then(r => r.ok ? r.json() : null).then(d => { if (d && d.total > 0){ VISITS.n = d; renderVisits(); } }).catch(() => {});
 }, 2500));
 
-/* ---------------- feedback: a chip under the title, a short form, a mail to the maker (api/feedback.js) ---------------- */
+/* ---------------- feedback: the speech bubble in the menu bar, a short form, a mail to the maker (api/feedback.js) ---------------- */
 const FB = {to:"malla_007@outlook.de", ready:false, text:"", mail:""};
 const fbText = () => LANG === "de"
-  ? {chip:"💬 Feedback", h:"Dein Feedback", ph:"Was gefällt dir? Was stimmt nicht?", mail:"Deine E-Mail (nur für eine Antwort, freiwillig)", go:"Senden", app:"Per E-Mail senden", busy:"Wird gesendet …", ok:"Danke! Deine Nachricht ist angekommen.", bad:"Das hat nicht geklappt. Bitte per E-Mail senden:", short:"Bitte schreib ein paar Worte.", addr:"Die E-Mail-Adresse stimmt nicht.", note:"Der Kartenausschnitt und die Bildschirmgröße werden mitgeschickt, nicht dein Standort."}
-  : {chip:"💬 Feedback", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Your message has arrived.", bad:"That did not work. Please send it by e-mail:", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
+  ? {about:"Über diese Karte", h:"Dein Feedback", ph:"Was gefällt dir? Was stimmt nicht?", mail:"Deine E-Mail (nur für eine Antwort, freiwillig)", go:"Senden", app:"Per E-Mail senden", busy:"Wird gesendet …", ok:"Danke! Deine Nachricht ist angekommen.", bad:"Das hat nicht geklappt. Bitte per E-Mail senden:", short:"Bitte schreib ein paar Worte.", addr:"Die E-Mail-Adresse stimmt nicht.", note:"Der Kartenausschnitt und die Bildschirmgröße werden mitgeschickt, nicht dein Standort."}
+  : {about:"About this map", h:"Your feedback", ph:"What do you like? What is wrong?", mail:"Your e-mail (only for a reply, optional)", go:"Send", app:"Send by e-mail", busy:"Sending …", ok:"Thank you! Your message has arrived.", bad:"That did not work. Please send it by e-mail:", short:"Please write a few words.", addr:"That e-mail address is not right.", note:"The map view and screen size are sent with it, not your location."};
 const fbInfo = () => { const c = map.getCenter(); return `Karte ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}, Zoom ${map.getZoom().toFixed(1)}, Uhr ${$("clock").textContent}, ${innerWidth}x${innerHeight}, ${LANG}`; };
 const fbMailto = () => `mailto:${FB.to}?subject=${encodeURIComponent("Feedback Leipzig Netz")}&body=${encodeURIComponent(FB.text.slice(0, 1500) + "\n\n--\n" + fbInfo())}`;
 function showFeedback(failed){
@@ -105,11 +105,11 @@ function showFeedback(failed){
     if (!ok){ if (go.isConnected) showFeedback(true); return; }
     FB.text = ""; if (go.isConnected) c.replaceChildren(x, mk("h2", {textContent:T.ok}));
   };
-  c.replaceChildren(x, mk("h2", {textContent:T.h}), text, ...(direct ? [mail, site] : []), go, msg, mk("small", {textContent:T.note}));
+  c.replaceChildren(x, mk("h2", {textContent:T.h}), text, ...(direct ? [mail, site] : []), go, msg, mk("small", {textContent:T.note}), mk("button", {type:"button", className:"aboutLink", textContent:T.about, onclick:() => { close(); $("about").style.display = "block"; }}));
   c.classList.add("fb"); c.style.display = "block";
 }
 {
-  const chip = document.createElement("button"); chip.id = "fbBtn"; chip.type = "button"; chip.textContent = fbText().chip; $("head").append(chip);
+  const chip = $("fbBtn");
   chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
   for (const k of ["keydown", "keyup"]) $("adCard").addEventListener(k, e => e.stopPropagation());          // letters in the form do not steer the walk
 }
