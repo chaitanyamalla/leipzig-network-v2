@@ -397,7 +397,12 @@
   #exDo .t{padding-right:30px} #exDo .shut + .b{padding-right:30px;margin-top:0}
   #exDo.chip{width:auto;min-width:0;padding:0} #exDo .open{display:block;border:0;background:none!important;padding:8px 11px;font-size:16px;line-height:1.2} #exDo .open i{font-style:normal;font-size:10px;margin-left:4px;opacity:.6}
   #exBar.fold #exSit,#exBar.fold #exSelfie,#exBar.fold #exPhoto,#exBar.fold #exStyle,#exBar.fold #exRun,#exBar.fold #exSwap{display:none!important}
-  body.clean .panel:not(#exBar):not(#photoDlg), body.clean .maplibregl-ctrl-bottom-right, body.clean #badges, body.clean #exBar button:not(#exClean):not(#exExit), body.clean #exLabel{display:none!important}
+  body.clean .panel:not(#exBar):not(#photoDlg), body.clean .maplibregl-ctrl-bottom-right, body.clean #badges, body.clean #exBar button:not(#exClean), body.clean #exLabel{display:none!important}
+  /* the camera has its own button on the map; on board only: line (opens the panel), full screen, leave */
+  #exPhoto, body.riding #exMore, body.riding #exDo.chip{display:none!important}
+  #exBar #exLabel button{display:inline-flex;align-items:center;gap:6px;padding:0 8px 0 4px;background:none!important;border:0} #exLabel i{font-style:normal;font-size:10px;opacity:.6}
+  body.clean.glass #exBar{padding:3px 4px}
+  #fbMap{display:none}
   @media(max-width:700px){
     body.glass #exDo{left:6px;transform:none;width:min(236px,calc(100% - 12px));padding:6px 8px;font-size:12px;border-radius:13px} body.glass #exDo.chip{width:auto;padding:0}
     #exDo .t{font-size:12.5px;line-height:20px} #exDo .s{font-size:11px;margin-top:2px} #exDo .deps{gap:3px;margin-top:3px} #exDo .dep{gap:6px;padding:4px 7px;min-height:32px} #exDo .dep .linechip{font-size:11px;padding:1px 7px}
@@ -425,6 +430,9 @@
     body.glass #modes{left:50%;right:auto;transform:translateX(-50%);bottom:84px;padding:2px} body.glass .mode{padding:4px 8px}
     body.glass .maplibregl-ctrl-group button, body.glass .maplibregl-ctrl-group.compass-ctrl button, body.glass .maplibregl-ctrl-group.ex-ctrl button{width:31px!important;height:31px!important;font-size:16px!important;line-height:1}
     .compass-ctrl svg{width:23px;height:23px}
+    /* the credits show at the start and are in "About this map" after that; feedback takes the place of the (i) */
+    #fbBtn, .maplibregl-ctrl-attrib:not(.maplibregl-compact-show){display:none!important} #fbMap{display:block}
+    #fbMap svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
   }
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
@@ -1501,6 +1509,7 @@ const vehicleLayer = {
       const mat = m.color !== undefined
         ? new THREE.MeshLambertMaterial({color:m.color, emissive:m.emissive ?? 0x000000})
         : new THREE.MeshLambertMaterial({vertexColors:true});
+      if (m.color === undefined && typeof vehicleShine === "function") vehicleShine(mat);
       const mesh = new THREE.InstancedMesh(geo, mat, m.cap);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; mesh.renderOrder = 10; mesh.count = 0;
@@ -1557,6 +1566,7 @@ const vehicleLayer = {
     const shadowCounts = Object.fromEntries(SHADOW_MODELS.map(n => [n, 0]));
     applyAtmosphereToScene(this);
     if (typeof cityGrade === "function" && CITYLOOK.on){ cityGrade(this); this.amb.intensity *= 1.12; }
+    if (typeof shineUpdate === "function") shineUpdate(this);
     const castShadows = atm.shadow > 0.02 && !LITE.on;
     if (castShadows) this.P.set(1,0,atm.sx,0, 0,1,-atm.sy,0, 0,0,0,0.05, 0,0,0,1);
     // exaggerate a little when zoomed out so models stay readable
@@ -1576,7 +1586,7 @@ const vehicleLayer = {
       q.setFromEuler(e);
       v.set((mx - o.x) / m0, -(my - o.y) / m0, (altM + 0.02) * k);
       if (!VIEW.sees(v.x, v.y, (castShadows ? 32 : 13)*zoomScale, v.z)) return;                       // not in the picture
-      if (this.pools[part + "~"] && VIEW.ppm(v.x, v.y)*zoomScale < 11) part += "~";                       // small there: the simpler model
+      if (this.pools[part + "~"] && VIEW.ppm(v.x, v.y)*zoomScale < 8) part += "~";                       // small there: the simpler model
       const base = part.replace("~", ""), pool = this.pools[part]; if (counts[part] >= MODELS[base].cap) return;
       if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
       else sc.set(s, s, s);
@@ -2047,7 +2057,7 @@ function stopExplore(){
 }
 function updateExHUD(){
   const walk = EX.mode === "walk", v = VEH[EX.vtype], de = (typeof LANG !== "undefined" && LANG === "de");
-  $("exLabel").innerHTML = walk ? `🚶<span class="txt"> ${de ? "Zu Fuß" : "Walking"}</span>`
+  $("exLabel").innerHTML = walk ? `<span class="txt">🚶 ${de ? "Zu Fuß" : "Walking"}</span>`
                                  : `${v.icon}<span class="txt"> ${de ? v.de : v.name} ·</span> ${v.kmh} km/h`;
   $("exRun").style.display = walk ? "" : "none";
   $("exSwap").innerHTML = walk ? `<span class="ic">🚗</span><span class="txt"> ${de ? "Fahren" : "Drive"}</span>`
@@ -2123,9 +2133,9 @@ class ExploreControl {
 const exploreCtrl = new ExploreControl();
 function updateExButton(){
   const b = exploreCtrl.box; if (!b) return;
-  const show = true;                       // from the overview too: the sights are in this menu
+  const show = !EX.on;                     // from the overview too: the sights are in this menu; on the way the bar has the one ✕
   b.style.display = show ? "" : "none";
-  b.querySelector("button").textContent = EX.on ? "✕" : "🚶";
+  b.querySelector("button").textContent = "🚶";
   if (!show) $("exMenu").style.display = "none";
 }
 map.on("zoom", updateExButton);
@@ -2174,7 +2184,7 @@ $("exStyle").onclick = () => {
 const EX_KEYS = {ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right"};
 addEventListener("keydown", e => {
   if (!EX.on || e.target.closest?.("input,select,textarea")) return;
-  if (e.key === "Escape"){ if ($("photoDlg").style.display === "grid") $("phClose").click(); else stopExplore(); return; }
+  if (e.key === "Escape"){ if ($("photoDlg").style.display === "grid") $("phClose").click(); else if (document.body.classList.contains("clean")) cleanView(false); else stopExplore(); return; }
   if (e.key === "Shift"){ EX.run = true; $("exRun").classList.add("on"); }
   const k = EX_KEYS[e.code]; if (k){ EX.keys[k] = 1; e.preventDefault(); }
 });

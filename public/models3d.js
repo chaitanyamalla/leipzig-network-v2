@@ -41,6 +41,43 @@ function mergeParts(parts, attr){
   return m;
 }
 
+/* ---------------- lacquer and glass: the sky, a skyline and the sun mirrored in trams, buses and trains ---------------- */
+const SHINE_U = {uEye:{value:new THREE.Vector3(0, 0, 100)}, uSunD:{value:new THREE.Vector3(0, 0, 1)}, uSunC:{value:new THREE.Color(1, 1, 1)}, uSkyC:{value:new THREE.Color(0.74, 0.87, 1)}, uLow:{value:new THREE.Color(0.4, 0.4, 0.4)}};
+function vehicleShine(mat){
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, SHINE_U);
+    sh.vertexShader = "varying vec3 vSn, vSp, vLo;\n" + sh.vertexShader.replace("#include <project_vertex>", `#include <project_vertex>
+      { vec4 q = vec4(transformed, 1.0); vec3 n = normal;
+      #ifdef USE_INSTANCING
+        q = instanceMatrix*q; n = mat3(instanceMatrix)*n;
+      #endif
+        vSp = q.xyz; vSn = n; vLo = transformed; }`);
+    sh.fragmentShader = "uniform vec3 uEye, uSunD, uSunC, uSkyC, uLow; varying vec3 vSn, vSp, vLo;\n" + sh.fragmentShader.replace("#include <dithering_fragment>", `#include <dithering_fragment>
+      { vec3 N = normalize(vSn), V = normalize(uEye - vSp), c = gl_FragColor.rgb; float nv = dot(N, V); if (nv < 0.0){ N = -N; nv = -nv; }
+        vec3 R = reflect(-V, N); float top = max(vColor.r, max(vColor.g, vColor.b)), glass = 1.0 - smoothstep(0.17, 0.23, top);
+        c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.18), 0.0)*1.07;                 // fuller colours
+        float az = atan(R.y, R.x)*7.0, i = floor(az), h = 0.05 + 0.22*fract(sin(i*12.9898)*43758.5453);      // house fronts mirrored in the windows
+        float near_ = 1.0 - smoothstep(0.10, 0.45, fwidth(az)), line = mix(0.12, h, near_*glass);
+        vec3 env = mix(uLow, uSkyC*(0.82 + 0.3*clamp(R.z, 0.0, 1.0)), smoothstep(line - 0.03, line + 0.03, R.z));
+        float F = pow(1.0 - nv, 5.0), k = clamp(mix(0.09, 0.34, glass) + F*mix(0.35, 0.6, glass), 0.0, 0.8);
+        // bands of light across the panes and the paint; they glide along as the vehicle passes the camera
+        float side = 1.0 - smoothstep(0.35, 0.8, abs(N.z)), t = fract(vLo.x*0.17 + vLo.z*0.26 + atan(V.y, V.x)*0.9 + 0.13*floor(vLo.x*0.17)), w = clamp(fwidth(vLo.x)*0.17 + fwidth(vLo.z)*0.26, 0.012, 0.3);
+        float band = smoothstep(0.10, 0.10 + w, t)*(1.0 - smoothstep(0.34, 0.34 + w, t)) + 0.6*smoothstep(0.42, 0.42 + w, t)*(1.0 - smoothstep(0.49, 0.49 + w, t));
+        env += uSkyC*band*side*mix(0.55, 0.9, glass);
+        float s = max(dot(R, normalize(uSunD)), 0.0); c = mix(c, env, k) + uSkyC*0.10*smoothstep(0.25, 0.75, N.z)*(1.0 - smoothstep(0.75, 0.97, N.z)) + uSunC*(pow(s, 90.0)*0.9 + pow(s, 14.0)*0.14);
+        gl_FragColor.rgb = c; }`);
+  };
+  mat.customProgramCacheKey = () => "shine"; return mat;
+}
+const shineInv = new THREE.Matrix4(), shineEye = new THREE.Vector4();
+function shineUpdate(L){                                         // once per picture: where the eye is (from the camera matrix), sun and sky
+  shineEye.set(0, 0, 1, 0).applyMatrix4(shineInv.copy(L.camera.projectionMatrix).invert());
+  if (Math.abs(shineEye.w) > 1e-12) SHINE_U.uEye.value.set(shineEye.x/shineEye.w, shineEye.y/shineEye.w, shineEye.z/shineEye.w);
+  const d = 1 - 0.88*atm.night, g = atm.golden*(1 - (atm.wet || 0));
+  SHINE_U.uSunD.value.copy(L.sun.position); SHINE_U.uSunC.value.copy(L.sun.color).multiplyScalar(Math.min(1, L.sun.intensity*1.3));
+  SHINE_U.uSkyC.value.setRGB((0.74 + 0.22*g)*d, (0.87 - 0.06*g)*d, (1 - 0.18*g)*d); SHINE_U.uLow.value.setRGB(0.34*d, 0.36*d, 0.38*d);
+}
+
 /* ---------------- trams, buses, S-Bahn ---------------- */
 // slope the front (dir 1) or rear (dir -1): rake(z) metres back, over the last len metres
 function rakeEnd(g, L, len, rake, dir = 1){

@@ -467,7 +467,7 @@ function exPanel(force){
   box.style.display = h ? "block" : "none"; placeDo();
 }
 function placeDo(){ const box = $("exDo"), bar = $("exBar").getBoundingClientRect(); if (bar.top < innerHeight/2){ box.style.top = Math.round(bar.bottom + 8) + "px"; box.style.bottom = "auto"; } else { box.style.top = "auto"; box.style.bottom = Math.round(innerHeight - bar.top + 8) + "px"; } }
-$("exDo").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.classList.contains("shut") || b.classList.contains("open")){ EX.doShut = b.classList.contains("shut"); exPanel(true); return; } const f = $("exDo")._acts?.[+b.dataset.a]; if (f){ f(); if (EX.on) exPanel(true); } });
+$("exDo").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.classList.contains("shut") || b.classList.contains("open")){ EX.doShut = b.classList.contains("shut"); exPanel(true); if (EX.ride) exExtraHUD(); return; } const f = $("exDo")._acts?.[+b.dataset.a]; if (f){ f(); if (EX.on) exPanel(true); } });
 function exToast(t){ const b = $("exToast"); b.textContent = t; b.classList.add("show"); clearTimeout(exToast.t); exToast.t = setTimeout(() => b.classList.remove("show"), 1900); }
 
 /* ---------------- buttons and the list of sights ---------------- */
@@ -478,16 +478,16 @@ $("exPhoto").onclick = () => takePhoto();
 function foldBar(on){ $("exBar").classList.toggle("fold", on); try { localStorage.setItem("lnr-fold", on ? "1" : "0"); } catch (e){} placeExUI(); placeDo(); }
 { let f = null; try { f = localStorage.getItem("lnr-fold"); } catch (e){} $("exBar").classList.toggle("fold", f === null ? innerWidth <= 700 : f === "1"); }
 $("exMore").onclick = () => foldBar(!$("exBar").classList.contains("fold"));
-function cleanView(on){ document.body.classList.toggle("clean", on); $("exClean").classList.toggle("on", on); }
+function cleanView(on){ document.body.classList.toggle("clean", on); const b = $("exClean"), t = on ? L2("Show the panels again", "Vollbild beenden") : L2("Full picture", "Vollbild"); b.textContent = on ? "✕" : "⛶"; b.title = t; b.setAttribute("aria-label", t); }
 $("exClean").onclick = () => cleanView(!document.body.classList.contains("clean"));
 function exExtraHUD(){
-  for (const [id, a, b] of [["exMore", "More tools", "Mehr Werkzeuge"], ["exClean", "Hide all panels", "Alle Fenster ausblenden"], ["exExit", "Exit", "Beenden"]]){ $(id).title = L2(a, b); $(id).setAttribute("aria-label", L2(a, b)); }
+  for (const [id, a, b] of [["exMore", "More tools", "Mehr Werkzeuge"], ["exExit", "Exit", "Beenden"]]){ $(id).title = L2(a, b); $(id).setAttribute("aria-label", L2(a, b)); }
   const walk = EX.mode === "walk", ride = !!EX.ride;
   $("exSit").style.display = walk && !ride ? "" : "none"; $("exSit").innerHTML = `<span class="ic">${EX.sit ? "🧍" : "🪑"}</span><span class="txt"> ${EX.sit ? L2("Stand up", "Aufstehen") : L2("Sit", "Sitzen")}</span>`;
   $("exSelfie").style.display = walk && !ride ? "" : "none"; $("exSelfie").innerHTML = `<span class="ic">🤳</span><span class="txt"> Selfie</span>`; $("exSelfie").classList.toggle("on", !!EX.selfie);
   $("exPhoto").innerHTML = `<span class="ic">📷</span><span class="txt"> ${L2("Photo", "Foto")}</span>`;
   for (const id of ["exRun", "exStyle", "exSwap"]) if (ride || (id === "exRun" && !walk)) $(id).style.display = "none"; else $(id).style.display = "";
-  if (ride) $("exLabel").innerHTML = `${modeIcon(routeOf(EX.ride.trip).type)}<span class="txt"> ${L2("On board", "An Bord")}</span>`;
+  if (ride){ const t = EX.ride.trip; $("exLabel").innerHTML = `<button type="button" aria-label="${L2("Next stop, get off, change place", "Nächster Halt, aussteigen, Platz wechseln")}"><span class="linechip" style="background:${colorOf(t)}">${escH(routeOf(t).name)}</span><i>${EX.doShut ? "▾" : "▴"}</i></button>`; $("exLabel").firstChild.onclick = () => { EX.doShut = !EX.doShut; exPanel(true); exExtraHUD(); }; }
   $("exPad").classList.toggle("off", ride);
 }
 

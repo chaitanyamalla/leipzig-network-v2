@@ -111,5 +111,8 @@ function showFeedback(failed){
 {
   const chip = $("fbBtn");
   chip.onclick = async e => { e.stopPropagation(); chip.disabled = true; FB.ready = await fetch("/api/feedback", {signal:AbortSignal.timeout(2500)}).then(r => r.json()).then(d => d.ready === true).catch(() => false); chip.disabled = false; showFeedback(); };
+  // on phones it sits in the corner of the map, under the zoom buttons
+  const box = document.createElement("div"); box.id = "fbMap"; box.className = "maplibregl-ctrl maplibregl-ctrl-group"; box.innerHTML = `<button type="button" title="Feedback" aria-label="Feedback">${chip.querySelector("svg").outerHTML}</button>`; box.firstChild.onclick = e => { e.stopPropagation(); chip.click(); };
+  document.querySelector(".maplibregl-ctrl-bottom-right").append(box);
   for (const k of ["keydown", "keyup"]) $("adCard").addEventListener(k, e => e.stopPropagation());          // letters in the form do not steer the walk
 }
