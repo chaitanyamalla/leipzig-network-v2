@@ -21,7 +21,7 @@ import numpy as np, shapely
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from shapely import LineString, Point, Polygon, STRtree, box
-import shapely.ops
+import shapely.affinity, shapely.ops
 from shapely.ops import unary_union
 
 LAT0, LON0 = 51.34, 12.37
@@ -484,7 +484,20 @@ def scan_deck(q):                                                # the real outl
     if not M.any(): return Polygon()
     pts, off = contourpy.contour_generator(gx, gy, nd.gaussian_filter(M.astype(float), 1.0), fill_type="OuterOffset").filled(0.5, 9)
     a = unary_union([shapely.make_valid(Polygon(p[o[0]:o[1]], [p[i:j] for i, j in zip(o[1:-1], o[2:])])) for p, o in zip(pts, off) if len(p) > 3]).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre").simplify(0.6)
-    return unary_union([w for w in polys(areas(a)) if w.intersection(q).area > 8])
+    a = unary_union([w for w in polys(areas(a)) if w.intersection(q).area > 8]); i = tree.query(q, predicate="intersects"); i = i[(fl[i] == 1) & (kd[i] != "path")]
+    if a.is_empty or not len(i): return Polygon()
+    # trees and slopes make that outline ragged: it only tells how much wider the deck is on either side; the edges run straight along the street
+    c = shapely.get_coordinates(geo[i]).reshape(-1, 2, 2); e = c[:, 1] - c[:, 0]; w2 = (e[:, 0] + 1j*e[:, 1])**2; th = np.angle((w2/np.maximum(abs(w2), 1e-9)*LEN[i]).sum())/2; dg = math.degrees(th); o = (q.centroid.x, q.centroid.y)
+    Q_, A_ = (shapely.affinity.rotate(w, -dg, origin=o) for w in (q, a)); u0, v0, u1, v1 = Q_.bounds; f = {1: [], -1: []}; lo, hi = [], []
+    for u_ in np.arange(u0 + 1, u1 - 0.5, 1.0):
+        cut_ = LineString([(u_, v0 - 30), (u_, v1 + 30)]); m, n = Q_.intersection(cut_), A_.intersection(cut_)
+        if m.is_empty or n.is_empty: continue
+        (_, m0, _, m1), (_, n0, _, n1) = m.bounds, n.bounds
+        if n1 - n0 < 0.8*(m1 - m0): continue
+        f[1].append(n1 - m1); f[-1].append(m0 - n0); lo.append(m0); hi.append(m1)
+    if len(lo) < 4 or np.percentile(lo, 85) - np.percentile(lo, 15) > 2.5 or np.percentile(hi, 85) - np.percentile(hi, 15) > 2.5: return Polygon()          # a fork or a bend: no single edge
+    g_ = {k: min(7.0, max(0.0, float(np.percentile(v, 35)))) for k, v in f.items()}; g_ = {k: v if v > 0.9 else 0.0 for k, v in g_.items()}; x0, _, x1, _ = A_.union(Q_).bounds
+    band = box(x0, np.median(lo) - g_[-1], x1, np.median(hi) + g_[1]); return shapely.affinity.rotate(areas(A_.intersection(band).buffer(-0.5).buffer(8.5, join_style="mitre").buffer(-8, join_style="mitre").intersection(band)), dg, origin=o)
 if not S.is_empty:
     lid_ = unary_union([strip(i, 1.2) for i in lids]) if len(lids) else Polygon(); new_ = [scan_deck(q) for q in polys(S) if q.intersection(lid_).area < 0.3*q.area]; a0 = S.area
     S = unary_union([q for q in polys(areas(unary_union([S] + new_).buffer(1.5, join_style="mitre").buffer(-1.5, join_style="mitre").simplify(0.2))) if q.area > 4]); print("level bridges as wide as in the scan: m2", round(a0), "->", round(S.area), flush=True)
