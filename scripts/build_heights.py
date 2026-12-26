@@ -278,11 +278,29 @@ def smooth(times, act):
 act = [a for a in range(n) if abs(z[a]) > 0.02 or any(abs(z[b]) > 0.02 for b, _ in nbl[a])]
 smooth(2, act); relax(60, act)
 # level crossings: tracks and streets meet at the same height, near zero
-ri = np.where(np.isin(mk, ["rail", "tram"]) & (mf == 0))[0]; qa, qb = tree.query(LS[ri], predicate="crosses"); level_x = 0; same = []; onb = spread({a for a in range(n) if bridge[a] and K[a] in ("rail", "tram")}, 25)
+ri = np.where(np.isin(mk, ["rail", "tram"]) & (mf == 0))[0]; qa, qb = tree.query(LS[ri], predicate="crosses"); level_x = 0; same = []; cand = []; onb = spread({a for a in range(n) if bridge[a] and K[a] in ("rail", "tram")}, 25)
 for a, b in zip(ri[qa], qb):
     if mk[b] == mk[a] or mf[b] != 0 or mk[b] == "rail": continue
     if (meta[a][1] in onb or meta[a][2] in onb) and abs(z[meta[a][1]] - z[meta[b][1]]) > 0.8 and lines[meta[b][0]]["k"] == "path": continue      # right at a bridge: a path that goes under it
-    same.append((meta[a][1], meta[a][2], meta[b][1], meta[b][2])); level_x += 1
+    cand.append((a, b))
+# a bridge that the map does not mark as one: the surface model shows a deck well above the terrain where the two cross -> two levels, not a level crossing
+if cand:
+    ca, cb = np.array(cand).T; p_ = shapely.intersection(LS[ca], LS[cb]); p_ = np.array([(q.centroid.x, q.centroid.y) for q in p_]); lon_, lat_ = LON0 + p_[:, 0]/KX, LAT0 + p_[:, 1]/KY; e_, n_ = UTM.transform(lon_, lat_)
+    o_ = [(i, j) for i in (-2, 0, 2) for j in (-2, 0, 2)]; h_ = np.array([sample("dom1", e_ + i, n_ + j) - sample("dgm1", e_ + i, n_ + j) for i, j in o_]); up_ = np.nanpercentile(np.where(np.isfinite(h_), h_, 0), 30, axis=0)
+    g_ = sample("dgm1", e_, n_) - g0(*p_.T); hid = []
+    for (a, b), u, g, lo_, la_ in zip(cand, up_, g_, lon_, lat_):
+        zb = (z[meta[b][1]] + z[meta[b][2]])/2; za = (z[meta[a][1]] + z[meta[a][2]])/2
+        if u > 3.0 and abs(zb - za) > 2 and abs(max(za, zb) - g - u) < 2.8:      # the two really lie at different heights (no tree, no train), and the upper one is the deck in the scan (no platform below a bridge)
+            hi_, lw_ = (b, a) if zb >= za else (a, b); over.append((hi_, lw_)); hid.append((round(lo_, 5), round(la_, 5), mk[a], mk[b], round(float(u), 1), round(float(za), 1), round(float(zb), 1), round(float(g), 1)))
+            l = lines[meta[hi_][0]]; j = next(q for q, x in enumerate(zip(l["i"], l["i"][1:])) if x == meta[hi_][1:3])
+            def deck(q):                                         # is this piece of the upper line in the air?
+                i, k = l["i"][q:q + 2]; e, n__ = (E[i] + E[k])/2, (N[i] + N[k])/2; h = np.array([sample("dom1", np.array([e + x]), np.array([n__ + y]))[0] - sample("dgm1", np.array([e + x]), np.array([n__ + y]))[0] for x, y in o_]); return np.nanpercentile(np.where(np.isfinite(h), h, 0), 30) > 2.5
+            for st_ in (1, -1):                                  # that piece and its neighbours become a bridge
+                q, w = j, 0.0
+                while 0 <= q < len(l["f"]) and w < 60 and l["f"][q] != 2 and (q == j or deck(q)): l["f"][q] = 1; w += math.hypot(X[l["i"][q]] - X[l["i"][q + 1]], Y[l["i"][q]] - Y[l["i"][q + 1]]); q += st_
+            mf[hi_] = 1; continue
+        same.append((meta[a][1], meta[a][2], meta[b][1], meta[b][2])); level_x += 1
+    print("bridges the map does not mark", len(hid)); [print("  ", *q) for q in hid]
 print("level crossings", level_x)
 def deficits():
     out = []

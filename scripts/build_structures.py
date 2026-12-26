@@ -729,14 +729,16 @@ if len(sys.argv) > 6:
             z = zt(v); T3 = np.array(t).reshape(-1, 3); T3 = T3[(abs(z[T3]) > 0.05).any(1)]
             if not len(T3): continue
             u, i = np.unique(T3, return_inverse=True); out.append((tag_, [v[a] for a in u], [float(z[a]) for a in u], i.ravel().tolist()))
-        for q in polys(extra):                                   # the wider floor
+        rl_, ro_ = lo[kd[lo] == "rail"], lo[kd[lo] != "rail"]; RB = unary_union(list(shapely.buffer(geo[rl_], hw[rl_] + 12))) if len(rl_) else Polygon()
+        if len(ro_) and len(rl_): RB = RB.difference(unary_union(list(shapely.buffer(geo[ro_], hw[ro_] + 3.5))))
+        for tag_, q in [("rail", q) for q in polys(areas(extra.intersection(RB)))] + [("walk", q) for q in polys(areas(extra.difference(RB)))]:      # the wider floor: gravel beside railway tracks
             q = shapely.segmentize(q, 8.0); idx, v, t = {}, [], []
             for a in cut(q):
                 for p in a.exterior.coords[:3]:
                     k = (round(p[0], 2), round(p[1], 2))
                     if k not in idx: idx[k] = len(v); v.append(k)
                     t.append(idx[k])
-            if v: out.append(("walk", v, zline(LT, low, v).tolist(), t))
+            if v: out.append((tag_, v, zline(LT, low, v).tolist(), t))
         # walls wherever two of these areas meet at different heights
         W_ = []; tb = TER.buffer(0.3); shapely.prepare(tb); shapely.prepare(LX); shapely.prepare(HC); shapely.prepare(FLAT)
         def other(V, skip):                                      # height of what lies there: floor, street or ground
