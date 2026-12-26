@@ -50,6 +50,7 @@ public/tracks.json public/bridges.json` turns that into cuttings, embankments, d
 Tracks side by side whose gap is covered in the surface scan become one deck, decks reach to the wall at their ends, and every
 railing and wall is checked once more against the finished ground. A footbridge that the scan does not show is left out.
 Where two ways cross and the scan shows a deck in the air, `build_heights.py` treats them as two levels even if the map does not mark a bridge.
+Bridges whose deck lies level with the street are one closed deck, as wide as the scan shows, with edges that run straight along the street; paths on them stay on them.
 Where tram tracks run through a raised street, the rails lie in its asphalt (`tracksInRoad` in `public/city3d.js`).
 Railings stand only on outer edges with a real drop, never across a street or path. Run `build_streets.py` after it.
 Bridges that touch are one body with one outer edge, and the ground around every bridge (about 30 m) is the real ground from
