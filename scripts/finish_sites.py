@@ -92,16 +92,37 @@ def level(path):                                                 # tracks, carri
     json.dump(D, open(path, "w"), separators=(",", ":")); print("one height for", len(V), "points", z.round(1).tolist())
 
 
-if __name__ == "__main__":
-    if sys.argv[1] == "level": level(sys.argv[2]); sys.exit()
-    a, b, t, out = sys.argv[1:5]
-    json.dump(fix(json.load(open(a))), open(f"{out}/seg.json", "w")); pickle.dump(fix(pickle.load(open(b, "rb"))), open(f"{out}/segf.pkl", "wb"))
+def fix_tracks(t, out):
     T = json.load(open(t)); F = T["features"]; near = lambda c, p: math.dist(((c[0] - LO)*KX, (c[1] - LA)*KY), p) < 1.5; J1, J2, W1, E1 = (102.1, 29.0), (-130.8, -50.7), (115.7, 37.0), (-152.4, -55.4)
+    new = None
     for f in list(F):
         c = f["geometry"]["coordinates"]
         if f["properties"].get("kind") != "tram" or not isinstance(c[0][0], (int, float)): continue
         if any(near(q, J1) for q in c) and any(near(q, J2) for q in c): F.remove(f); new = f; continue
         if near(c[-1], J1) and near(c[-2], W1): c.pop()
         if near(c[0], J2) and near(c[1], E1): c.pop(0)
-    for P in (WT, ET): q = copy.deepcopy(new); q["geometry"]["coordinates"] = [[round(v, 6) for v in p] for p in geo(P)]; F.append(q)
+    if new is None: raise ValueError("Check updated Zeppelinbrücke junctions before replacing the tracks")
+    for P in (WT, ET):
+        q = copy.deepcopy(new)
+        pts=geo(P)
+        for i in [0,-1]:
+            pts[i]=min([f["geometry"]["coordinates"][k] for f in F if f["properties"]["kind"]=="tram" for k in (0,-1)],key=lambda p:math.dist(p,pts[i]))
+        q["geometry"]["coordinates"]=pts
+        F.append(q)
+    T["properties"]["tram_lines"]=sum(f["properties"]["kind"]=="tram" for f in F)
+    T["properties"]["points"]=sum(len(f["geometry"]["coordinates"]) for f in F)
+    # Timetable border placeholders may be hundreds of metres off the rail.
+    # Precompute actual track/boundary intersections for matching these legs.
+    boundary=LineString(json.load(open("scripts/leipzig_boundary.json")))
+    for f in F:
+        if f["properties"]["kind"]=="rail":
+            hit=LineString(f["geometry"]["coordinates"]).intersection(boundary)
+            if not hit.is_empty:
+                f["properties"]["exits"]=[[p.x,p.y] for p in getattr(hit,"geoms",[hit]) if p.geom_type=="Point"]
     json.dump(T, open(f"{out}/tracks.json", "w"), separators=(",", ":")); print("length", round(E_, 1), len(F), "tracks")
+
+if __name__ == "__main__":
+    if sys.argv[1] == "level": level(sys.argv[2]); sys.exit()
+    a, b, t, out = sys.argv[1:5]
+    json.dump(fix(json.load(open(a))), open(f"{out}/seg.json", "w")); pickle.dump(fix(pickle.load(open(b, "rb"))), open(f"{out}/segf.pkl", "wb"))
+    fix_tracks(t, out)

@@ -1,0 +1,114 @@
+:root{--signal:#ffcf32;--navy:#101f33;--soft:#aabed2}
+body.glass{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body.glass :is(#head,#modes,#controls,#networkPanel){
+  --g-mut:#b8c8d8;--g-ink:white;--g-chip:#ffffff10;--g-chip-h:#ffffff24;
+  --g-line:#ffffff19;color:white;border:1px solid #ffffff27;
+  background:linear-gradient(130deg,#1b3048f7,#0d1b2ef7);border-radius:17px;
+  box-shadow:0 6px 24px #101f3326,0 2px 6px #101f3325;
+}
+body.glass #head{width:363px;padding:13px;z-index:5}
+body.glass #head h1{letter-spacing:-.7px;font-size:21px;font-weight:780}
+#head h1 i{font-style:normal;color:var(--signal);font-weight:550}
+#head h1 small{color:var(--signal);vertical-align:middle;border:1px solid #ffcf3266;border-radius:4px;padding:2px 4px;letter-spacing:.5px;font:700 10px system-ui;margin-left:7px}
+body.glass #head .sub{font-size:11px;font-weight:500;gap:4px}
+body.glass #head .nogps{color:#ffdc76;background:none;padding:0}
+body.glass #head .langsw::before{background:#ffcf32}
+body.glass #head .langsw span{color:#bbcadb}
+body.glass #head .langsw:not(.de) span:first-child,body.glass #head .langsw.de span:last-child{color:#101f33}
+body.glass #head select{font-size:13px;font-weight:550}
+body.glass #head .tools{margin-top:13px}
+body.glass #head .tools button,body.glass #head select{border-radius:9px;height:35px}
+body.glass #head .tools button{width:35px}
+#tabs3{display:flex;gap:5px;margin-top:8px}
+#tabs3 button,#networkPanel button{cursor:pointer;color:inherit;background:#ffffff0d;font-family:inherit;font-weight:600;font-size:13px;border:0;border-radius:8px;display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:5px 10px}
+#tabs3 button{flex:1;background:none;white-space:nowrap;letter-spacing:-.1px}
+#tabs3 button:nth-child(2){flex:1.16}
+#tabs3 button:hover,#networkPanel button:hover{background:#ffffff1a}
+#tabs3 button[aria-expanded=true],#networkPanel button.primary3,body.glass #controls #play{background:var(--signal);color:var(--navy)}
+#tabs3 button svg{color:var(--signal);flex:none}
+#tabs3 button[aria-expanded=true] svg{color:inherit}
+body.glass #modes{padding:6px;gap:0;top:16px}
+body.glass #modes b span{color:#fff}
+#modeTram .dot{background:#ff7166!important}#modeBus .dot{background:#77b7ff!important}#modeTrain .dot{background:#4bdf9b!important}
+body.glass #controls{width:min(670px,calc(100% - 112px));padding:10px 15px 9px;bottom:32px}
+body.glass #controls #nowBtn.live{background:#2c5261;color:#9cf4cd}
+body.glass #controls #clock{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;letter-spacing:-.8px}
+body.glass #controls .lbl,body.glass #controls label{color:var(--soft)!important}
+body.glass #controls #hist{height:20px;margin-top:4px}
+body.glass #controls #slider::-webkit-slider-thumb{border-color:var(--signal);background:var(--navy)}
+body.glass #controls .ticks{font-size:10px}
+body.glass :is(#networkPanel,#layers,#sky,#about,#adCard.fb){top:190px;left:16px;z-index:11;max-height:calc(100dvh - 223px);overflow:auto;overscroll-behavior:contain}
+body.glass #networkPanel{width:363px;padding:0;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+#networkPanel .top3{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;padding:12px 14px 8px;background:#172a40;z-index:1}
+#networkPanel h2{margin:0;font:700 19px/1.1 inherit;font-size:19px;letter-spacing:-.5px}
+#networkPanel button.close3{font-size:20px;width:32px;min-height:32px}
+#body3{padding:10px 15px 15px;font-size:13px}
+#body3 h3{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#b8ccdf;margin:19px 0 9px}
+#body3 p{font-size:12px;color:#c1d0e0;margin:8px 0 12px;line-height:1.45}
+#body3 label{display:block;color:var(--soft);font-size:12px;margin:0 0 10px}
+#body3 :is(input,select){margin-top:4px;min-width:0;width:100%;font:inherit;font-size:15px;background:#ffffff0e;color:white;border:1px solid #ffffff30;border-radius:8px;height:40px;padding:0 10px;color-scheme:dark;box-sizing:border-box}
+#body3 select{font-size:14px}
+#body3 input::placeholder{color:#afc2d6}
+#body3 .lineGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+#body3 .lineGrid button{padding:0;background:none}
+#body3 .lineNo{display:inline-grid;place-items:center;min-width:42px;width:100%;height:34px;text-shadow:0 1px 2px #0005;font-size:15px;border-radius:7px}
+#body3 .lineGrid button:hover{outline:2px solid white}
+#body3 .leg3,#body3 .lineHead,.actions3{display:flex;gap:8px;align-items:center;margin:10px 0}
+#body3 :is(.leg3,.lineHead) strong{width:42px}
+#body3 .leg3 p{margin:2px 0 0}
+#body3 .actions3>*{flex:1;min-height:38px;margin:0}
+#body3 .actions3 .swap3{flex:0 0 44px;font-size:19px}
+#body3 .places3{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+#body3 button.station3{text-align:left;width:100%;justify-content:flex-start;background:none;padding:7px 3px;border-radius:0;border-bottom:1px solid #ffffff14;font-weight:500;line-height:1.4}
+#body3 button.station3:hover{background:#ffffff14}
+#body3 time{color:var(--signal);font-variant-numeric:tabular-nums;margin-right:6px}
+#body3 article{border-top:1px solid #ffffff24;padding:14px 0 5px}
+#body3 article b{font-size:17px;font-variant-numeric:tabular-nums}
+#body3 article small{float:right;color:var(--signal);font-size:13px}
+#coverage{display:none;pointer-events:none}
+body.glass.pov #tabs3,body.glass.pov #modes,body.glass.pov #head{display:none}
+body.glass.pov #coverage{display:block;position:fixed;left:10px;bottom:3px;z-index:9;padding:2px 6px;font-size:10px;color:white;background:#122137c9;border-radius:5px}
+body.glass.pov #controls{bottom:22px}
+body.glass.pov.clean #coverage{opacity:.82}
+body.glass #loading{z-index:99;background:#102036;color:#ffdc65;letter-spacing:.25px;font-weight:650}
+@media(min-width:701px) and (max-width:755px){body.glass #modes{right:6px}body.glass #modes button{padding:9px 6px}}
+@media(max-width:700px){
+  body.glass #head{padding:7px 8px 5px;flex-wrap:wrap;width:auto;left:7px;right:7px;top:7px;gap:4px 6px}
+  body.glass #head .tools{flex:1 1 50%;gap:3px!important}
+  body.glass #head select{font-size:12px;padding:0 19px 0 7px}
+  body.glass #head .tools button{width:32px}
+  body.glass #head #tabs3{order:3;flex:0 0 100%;margin:0!important}
+  #tabs3 button{min-height:33px;padding:4px;font-size:12px}
+  body.glass :is(#networkPanel,#layers,#about,#sky,#adCard.fb){top:100px;left:7px;right:7px;width:auto;max-height:calc(100dvh - 196px)}
+  body.glass #modes{top:auto;bottom:91px;padding:3px;border-radius:12px}
+  body.glass #controls{bottom:7px;padding:7px 9px;width:calc(100% - 14px);border-radius:14px}
+  body.glass #controls #clock{font-size:14px}
+  body.glass #controls #hist{height:12px}
+  body.glass #controls .ticks{font-size:8px}
+  body.glass #controls #sched{color:#ffdc78;background:none}
+  #body3 :is(input,select){font-size:16px}
+  body.glass.pov #controls{bottom:19px}
+  body.glass.pov #coverage{display:none}
+  body.glass.pov.clean #coverage{display:block}
+}
+@media(max-height:500px){
+  body.glass #head .brand,body.glass #modes, body.glass #controls #hist,body.glass #controls .ticks{display:none}
+  body.glass #head .tools{margin-top:0}
+  body.glass :is(#networkPanel,#layers,#sky,#about){top:100px;max-height:calc(100dvh - 111px)}
+  body.glass #controls{bottom:6px}
+  body.glass #controls #sched{color:#ffe295;background:none}
+}
+body.glass.exploring #head,body.glass.exploring #modes{display:none}
+body.glass.exploring #coverage{display:block;position:fixed;left:8px;bottom:2px;z-index:9;padding:2px 6px;font-size:10px;color:white;background:#122137c9;border-radius:5px}
+body.glass #exDo button.main{background:#ffcf32;color:#122137}
+body.glass #exDo,body.glass #exBar{background:var(--g-bg);border-radius:14px}
+body.glass #exBar button{border-radius:8px}
+body.glass #exBar #exClean{color:inherit}
+body.glass #networkPanel h2{font-weight:700;line-height:1.1}
+@media(max-width:700px){
+  body.glass.exploring:not(.clean) #coverage{display:none}
+  body.glass #controls #play{width:34px;height:34px}
+  body.glass #modes{bottom:94px}
+  body.glass #networkPanel{max-height:calc(100dvh - 200px)}
+  body.glass #head #tabs3{gap:0}
+}

@@ -177,6 +177,28 @@ function partBody(K, e, st = {}){
             return across[0]*down[0] + across[1]*down[1] > 0 ? [p[0], a[1 - i][1]] : p; })
         : [[d0, eave], [(d0 + d1)/2, h], [d1, eave]];
       profileBody(K, ring, across, prof, m, wall, sid, roof, kind);
+      if(st.glazing){
+        // Station vaults. Clip every glass band and seam to the measured
+        // footprint and follow the same barrel profile as the structure.
+        const axis=p=>p[0]*u[0]+p[1]*u[1],cross=p=>p[0]*across[0]+p[1]*across[1];
+        const start=Math.min(...ring.map(axis)),end=Math.max(...ring.map(axis));
+        const count=Math.ceil((end-start)/8);
+        for(let i=0;i<prof.length-1;i++){
+          const [a,z]=prof[i],[b,h]=prof[i+1],strip=clipRing(ring,cross,a,b);
+          if(!strip)continue;
+          const roofAt=(x,y)=>z+(h-z)*(cross([x,y])-a)/(b-a);
+          if(i>=3&&i<=6){
+            K.cap(strip,[],(x,y)=>roofAt(x,y)+.085,H(i===3||i===6?"#7496a5":"#8fb4c0"));
+            const edge=clipRing(strip,cross,a,a+.23);
+            if(edge)K.cap(edge,[],(x,y)=>roofAt(x,y)+.16,H("#455d6a"));
+          }
+          for(let j=0;j<=count;j++){
+            const along=start+(end-start)*j/count;
+            const rib=clipRing(strip,axis,along-.14,along+.14);
+            if(rib)K.cap(rib,[],(x,y)=>roofAt(x,y)+.22,H("#526975"));
+          }
+        }
+      }
     } else {
       K.walls(ring, m, h, wall, sid); K.cap(ring, holes, h, roof, 2);
       if (m > 1.5) K.cap(ring, holes, m, wall.map(v => v*0.7), 0, true);
@@ -202,7 +224,7 @@ const BUILD = {
     allParts(K, L, p => {
       const n = p.n || "";
       if (p.h < 5) return {wall:"#c9c2b2", roof:"#b9b4a8", sid:3};
-      if (p.m > 10 && (p.r === "gabled" && p.h > 18)) return {r:"round", rh:p.h - p.m - 0.6, wall:"#aeb9c0", roof:p.h > 25 ? "#a9b4ba" : "#b8c9d2", sid:3};
+      if (p.m > 10 && (p.r === "gabled" && p.h > 18)) return {r:"round", glazing:true, rh:p.h - p.m - 0.6, wall:"#aeb9c0", roof:p.h > 25 ? "#a9b4ba" : "#b8c9d2", sid:3};
       if (/Glasteil/.test(n)) return {wall:"#cfe0e8", roof:"#bcd3de", sid:4};
       if (/Dach/.test(n)) return {wall:"#cdbf9f", roof:"#6d7378", sid:3};
       return {wall:"#d9cba8", roof:p.r === "gabled" ? "#7a7f82" : "#a5a49c", sid:p.h > 14 && (p.m || 0) < 1 ? LSID.historic : 3};

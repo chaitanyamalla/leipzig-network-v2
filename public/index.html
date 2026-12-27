@@ -3,10 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Leipzig · Network replay</title>
+<title>Leipzig Netz 3D · V3</title>
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#122036">
 <link href="lib/maplibre-gl-4.7.1.css" rel="stylesheet">
 <script src="lib/maplibre-gl-4.7.1.js"></script>
 <script src="lib/three-r128.min.js"></script>
+<script src="bus-paths.js"></script>
 <style>
   *{box-sizing:border-box} html,body{margin:0;height:100%;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17202b}
   #map{position:absolute;inset:0}
@@ -436,6 +439,7 @@
   }
   @media(prefers-reduced-motion:reduce){ body.glass .panel{animation:none} body.glass *{transition:none!important} }
 </style>
+<link rel="stylesheet" href="network.css">
 </head>
 <body>
 <script>if (new URLSearchParams(location.search).get("ui") !== "classic") document.body.classList.add("glass");</script>
@@ -447,7 +451,7 @@
 <header class="panel" id="head">
   <div class="brand">
     <button class="logo" id="aboutBtn" title="About" aria-label="About"><svg viewBox="0 0 24 24"><path d="M9 2.5h6M12 2.5V5"/><rect x="5.5" y="5" width="13" height="13" rx="3"/><path d="M5.5 11.5h13M8.5 21l1.5-3M15.5 21 14 18"/><path d="M8.800 14.800h.1M15.100 14.800h.1"/></svg></button>
-    <div class="ttl"><h1>Leipzig</h1>
+    <div class="ttl"><h1>Leipzig <i>Netz</i><small>3D</small></h1>
       <div class="sub"><span id="dateBadge">Scheduled</span><span class="nogps" title="Positions are calculated from the timetable">Not GPS</span></div></div>
     <button class="langsw" id="langBtn" title="Language / Sprache" aria-label="Language: English / Deutsch"><span>EN</span><span>DE</span></button>
   </div>
@@ -472,7 +476,10 @@
     <button class="ctl icon" id="layersBtn" title="Layers" aria-label="Layers"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 3.5 8 12 12.5 20.5 8zM3.5 12 12 16.5 20.5 12M3.5 16 12 20.5 20.5 16"/></svg></button>
     <button class="ctl icon" id="rainBtn" title="Day / night and weather"></button>
   </div>
+  <nav id="tabs3"><button></button><button></button><button></button></nav>
 </header>
+<section class="panel" id="networkPanel" hidden></section>
+<div id="coverage"></div>
 
 <section class="panel" id="layers">
   <button class="close" id="layersClose" aria-label="Close">×</button>
@@ -651,12 +658,12 @@ function aboutHTML(o){
   const mail = `<a href="mailto:malla_007@outlook.de">malla_007@outlook.de</a>`;
   if (o.de) return `
   <h2>Leipzig Netz-Replay</h2>
-  <p class="lead">Eine bewegte Karte des Leipziger Nahverkehrs: Jede Straßenbahn, jeder Bus und jede S-Bahn
-    fährt auf ihrer echten Strecke, genau nach Fahrplan. So sieht man, wie sich die ganze Stadt bewegt.</p>
+  <p class="lead">Erkunde Leipzig mit Straßenbahn, Bus und S-Bahn. Die Simulation kombiniert Fahrplandaten und modellierte Strecken.</p>
   <p class="today">${o.sample ? "Beispieltag" : "Heute"}: <b>${o.n} Fahrten</b> am ${o.day}${o.sample
     ? " – der heutige Fahrplan ist noch nicht da." : "."}</p>
   <h3>Was du machen kannst</h3>
   <ul>
+    <li><b>Linien</b> zeigt die Haltestellen. Plane eine Fahrt und steige ein oder sammle unter „Entdecken“ Sehenswürdigkeiten.</li>
     <li><b>Fahrzeug antippen</b>: Linie, Ziel und nächster Halt. Mit „Fahrzeug folgen“ fährst du mit.</li>
     <li><b>Zeitleiste</b> unten: durch den Tag spulen, schneller abspielen oder mit „Jetzt“ zurück zur Uhrzeit.</li>
     <li><b>Orte</b> (Menü oben links): zum Hauptbahnhof, Augustusplatz, City-Tunnel und mehr springen.</li>
@@ -669,7 +676,7 @@ function aboutHTML(o){
   <h3>Gut zu wissen</h3>
   <p>Die Positionen werden aus dem Fahrplan berechnet, nicht per GPS – Verspätungen sind also noch nicht zu sehen.
     S-Bahnen im City-Tunnel erscheinen als grün gestrichelte Marke.${o.total ? ` ${o.routed} von ${o.total} Abschnitten zwischen
-    Haltestellen folgen den echten Gleisen und Straßen.` : ""} Der Fahrplan wird jede Nacht neu geladen.</p>
+    Haltestellen nutzen gespeicherte Streckenverläufe.` : ""} Der Fahrplan wird jede Nacht neu geladen.</p>
   <h3>Ein Hobbyprojekt</h3>
   <p>Leipzig Netz-Replay ist ein privates Hobbyprojekt. Ich bin kein Partner und kein
     Mitarbeiter der LVB, des MDV, der Deutschen Bahn oder der Stadt Leipzig, und dies ist kein offizielles Angebot.
@@ -687,12 +694,12 @@ function aboutHTML(o){
     Gebaut mit MapLibre GL und three.js. Betreibernamen dienen nur zur Kennzeichnung der Linien. Fahrzeugmodelle sind vereinfacht.</p>`;
   return `
   <h2>Leipzig Network Replay</h2>
-  <p class="lead">A moving map of Leipzig's public transport: every tram, bus and S-Bahn drives along its real
-    route, following the timetable. You can watch the whole city move.</p>
+  <p class="lead">Explore Leipzig by tram, bus and S-Bahn. The replay combines scheduled journeys with modelled routes.</p>
   <p class="today">${o.sample ? "Sample day" : "Today"}: <b>${o.n} trips</b> on ${o.day}${o.sample
     ? " – today's timetable isn't ready yet." : "."}</p>
   <h3>What you can do</h3>
   <ul>
+    <li><b>Lines</b> shows the stops on a service. Plan a trip and board a vehicle, or open Explore to collect landmarks.</li>
     <li><b>Tap a vehicle</b> to see its line, destination and next stop. “Follow vehicle” rides along with it.</li>
     <li><b>Time bar</b> at the bottom: scroll through the day, play faster, or tap “Now” to get back.</li>
     <li><b>Places</b> (menu top left): jump to the main station, Augustusplatz, the City Tunnel and more.</li>
@@ -704,8 +711,7 @@ function aboutHTML(o){
   </ul>
   <h3>Good to know</h3>
   <p>Positions are worked out from the timetable, not from GPS, so delays are not shown yet. S-Bahn trains in
-    the City Tunnel appear as a green dashed badge.${o.total ? ` ${o.routed} of ${o.total} sections between stops follow
-    the real tracks and roads.` : ""} The timetable is refreshed every night.</p>
+    the City Tunnel appear as a green dashed badge.${o.total ? ` ${o.routed} of ${o.total} sections between stops use stored route geometry.` : ""} The timetable is refreshed every night.</p>
   <h3>A hobby project</h3>
   <p>Leipzig Network Replay is a private hobby project. I'm not a partner or employee of the
     LVB, MDV, Deutsche Bahn or the City of Leipzig, and this is not an official service. Everything is built from
@@ -725,13 +731,16 @@ function aboutHTML(o){
 function renderDataTexts(){
   const data = state.data; if (!data) return;
   const day = dateLabel(data.meta), de = LANG === "de";
+  $("sched").textContent = state.sample ? t("Sample day")+" · "+data.meta.date.slice(5) : t("Timetable, not GPS");
   $("dateBadge").textContent = t(state.sample ? "Sample day" : "Scheduled") + " · " + day;
   $("date").textContent = day;
   const g = data.meta.geometry || {};
   const routed = Object.values(g).reduce((a,v)=>a+v.routed,0);
   const total  = Object.values(g).reduce((a,v)=>a+v.routed+v.fallback,0);
   const n = data.trips.length.toLocaleString(de ? "de-DE" : "en-GB"), note = t(data.meta.note);
-  $("aboutBody").innerHTML = aboutHTML({de, n, day, routed, total, sample:!data.meta.carryover}); if (typeof renderVisits === "function") renderVisits();
+  $("aboutBody").innerHTML = aboutHTML({de, n, day, routed, total, sample:state.sample});
+  $("aboutBody").insertAdjacentHTML("beforeend", '<p class="credits">3D-Stadtmodell LoD2 © <a href="https://opendata.leipzig.de/dataset/3d-stadtmodell">Stadt Leipzig</a> · <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a> (' + (de ? 'bearbeitet, ergänzt durch stilisierte Fassaden und OpenStreetMap. Fahrplan im Stadtgebiet, Karte auch im Umland.' : 'modified, with stylised facades and OpenStreetMap infill. Timetable coverage is limited to the city. Explore the surrounding region on the map.') + ')</p>');
+  if (typeof renderVisits === "function") renderVisits();
 }
 function setLang(l){
   LANG = l;
@@ -740,7 +749,7 @@ function setLang(l){
 }
 function applyLang(){
   document.documentElement.lang = LANG;
-  document.title = t("Leipzig · Network replay");
+  document.title = "Leipzig Netz 3D · V3";
   translateStatic();
   renderDataTexts();
   const lb = $("langBtn");
@@ -756,7 +765,7 @@ function applyLang(){
 }
 
 const CAMERAS = {
-  centre:   {center:[12.378,51.3405], zoom:14.6, pitch:55, bearing:-18},
+  centre:   {center:[12.38035,51.34365], zoom:16.85, pitch:63, bearing:8},
   hbf:      {center:[12.382,51.3455], zoom:15.4, pitch:58, bearing:12},
   augustus: {center:[12.380,51.3395], zoom:15.6, pitch:58, bearing:-30},
   goerdeler:{center:[12.369,51.3420], zoom:15.4, pitch:58, bearing:25},
@@ -853,7 +862,7 @@ const map = new maplibregl.Map({
   pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5), antialias:true,       // smooth edges: no flicker while zooming
   style:styleFor(startMap, false),
   transformRequest,
-  ...CAMERAS.centre,
+  maxPitch:75, ...CAMERAS.centre,
   attributionControl:{compact:true, customAttribution:(LANG === "de" ? "Hobbyprojekt von " : "Hobby project by ") + '<a href="mailto:malla_007@outlook.de">Malla</a>'}, fadeDuration:0,
 });
 // Compass like Google Maps: the needle turns with the map; tap to face north again
@@ -1186,9 +1195,12 @@ function buildBridgeMesh(L, list){
     if (it.b === 16){                                              // several decks side by side or meeting: one bridge with one outer edge
       const v = it.xy, S = 0.13, H = it.th || (it.k === "rail" ? 1.35 : 1.1), top = it.k === "rail" ? GROUND.rail : [0.80,0.79,0.76], z = i => it.p[i][2] - S;
       for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [it.t[i], it.t[i+1], it.t[i+2]]; tri([...v[a], z(a)], [...v[b], z(b)], [...v[c], z(c)], top); tri([...v[a], z(a) - H], [...v[c], z(c) - H], [...v[b], z(b) - H], BR_UNDER); }
-      const lip = BR_SIDE.map(v => Math.min(1, v*1.07));
+      const lip = [0.83,0.82,0.78];
       it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])), h = ring.map(p => p[2] - S), n = q.length; let turn = 0; for (let i = 0; i + 1 < n; i++) turn += q[i][0]*q[i+1][1] - q[i+1][0]*q[i][1]; const w = (turn > 0) === (k === 0) ? 1 : -1;
-        for (let i = 0; i + 1 < n; i++){ const a = q[i], b = q[i+1], T = it.f[k][i] ? 0.22 : 0; quad([...a, h[i] - H], [...b, h[i+1] - H], [...b, h[i+1] + T], [...a, h[i] + T], BR_SIDE); if (!T) continue;
+        for (let i = 0; i + 1 < n; i++){ const a = q[i], b = q[i+1], T = it.f[k][i] ? 0.22 : 0; // Keep the entire soffit clear. Recessed fascia shadow, edge beam and coping follow the deck slope.
+          for(const [low,high,col] of [[-H,-H*.76,BR_UNDER],[-H*.76,-.15,BR_SIDE],[-.15,T,lip]])
+            quad([...a,h[i]+low],[...b,h[i+1]+low],[...b,h[i+1]+high],[...a,h[i]+high],col);
+          if (!T) continue;
           const at = j => { const c = q[(j - 1 + n - 1) % (n - 1)], d = q[(j + 1) % (n - 1)], l = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1; return [-(d[1] - c[1])/l*0.4, (d[0] - c[0])/l*0.4]; }, m = at(i), o = at((i + 1) % (n - 1));          // the coping, 40 cm wide, runs round the bend
           const A = [a[0] + m[0]*w, a[1] + m[1]*w], B = [b[0] + o[0]*w, b[1] + o[1]*w]; quad([...a, h[i] + T], [...b, h[i+1] + T], [...B, h[i+1] + T], [...A, h[i] + T], lip); quad([...A, h[i]], [...B, h[i+1]], [...B, h[i+1] + T], [...A, h[i] + T], lip);
           fence([(a[0] + A[0])/2, (a[1] + A[1])/2, h[i] + T], [(b[0] + B[0])/2, (b[1] + B[1])/2, h[i+1] + T], it.k === "rail" ? 0.8 : 0.95); } });
@@ -1828,7 +1840,7 @@ function exCircles(lon, lat, heading){
 }
 function exBlocked(lon, lat, heading){
   for (const [lo, la, r] of exCircles(lon, lat, heading)){
-    if (!inCity(lo, la)) return true;
+
     if (hitBuilding((lo - COL.lon0)*COL.kx, (la - COL.lat0)*COL.ky, r)) return true;
     if (!(EX.z < -2.5) && hitVehicle(lo, la, r)) return true;
   }
@@ -2034,6 +2046,7 @@ function placeAvatar(models, o, m0){
 function startExplore(mode){
   if (map.getZoom() < EX_MIN_ZOOM) map.jumpTo({zoom:17.6, pitch:60});              // from the overview: go down to the street first
   $("exMenu").style.display = "none";
+  document.body.classList.add("exploring");
   const first = !EX.on;
   EX.mode = mode; EX.speed = 0; EX.esc = null;
   if (first){
@@ -2073,6 +2086,7 @@ function freeSpot(){                       // nearest free ground (start, or aft
 }
 function stopExplore(){
   if (!EX.on) return;
+  document.body.classList.remove("exploring");
   EX.on = false; cleanView(false); EX.speed = 0; for (const k in EX.keys) EX.keys[k] = 0;
   EX.ride = EX.wait = EX.sit = EX.sight = EX.esc = null; EX.selfie = EX.wave = false; document.body.classList.remove("riding"); povOff(); exPanel(true);
   EX.look.brg = EX.look.pitch = 0; EX.look.drag = null;
@@ -2133,7 +2147,7 @@ function placeExUI(){
     bar.style.top = "auto"; bar.style.bottom = Math.round(innerHeight - ctr.top + 10) + "px";
     gar.style.top = "auto"; gar.style.bottom = Math.round(innerHeight - ctr.top + 10 + bar.offsetHeight + 8) + "px";
   } else {                                 // phone: under the header
-    const head = $("head").getBoundingClientRect();
+    const head = {bottom:0};
     bar.style.bottom = "auto"; bar.style.top = Math.round(head.bottom + 8) + "px";
     gar.style.bottom = "auto"; gar.style.top = Math.round(head.bottom + 8 + bar.offsetHeight + 8) + "px";
   }
@@ -2360,7 +2374,7 @@ function camZoomMode(){                     // swap the map's zoom handlers for 
   }, true);
 }
 
-/* ---------- Leipzig city limits: everything outside the boundary polygon is cut away ---------- */
+/* ---------- Leipzig city limits: extent of the detailed data ---------- */
 const CITY = {grid:null};
 function cityBoundary(){ return state.data?.meta?.boundary || null; }
 function buildCityGrid(){
@@ -2388,115 +2402,9 @@ function inCity(lon, lat){
   return i >= 0 && j >= 0 && i < g.W && j < g.H && g.cells[j*g.W + i] === 1;
 }
 
-/* ---------- City wall along the Leipzig boundary, with gates where routes cross ----------
-   A stone wall (8.5 m, battlements on top, pillars at the corners) follows the city
-   boundary; wherever a tram, S-Bahn or bus route crosses it there is a gate: two towers
-   with red roofs and an arch the vehicles pass under. */
-let WALL = null;
-function cityWallGeoJSON(){
-  const ring = cityBoundary(); if (!ring || ring.length < 4) return null;
-  const kx = 111320*Math.cos(51.34*Math.PI/180), ky = 110540;
-  const P = ring.map(([x, y]) => [x*kx, y*ky]), nseg = P.length - 1;
-  const segs = [];
-  let arc = 0;
-  for (let i = 0; i < nseg; i++){
-    const [x0, y0] = P[i], [x1, y1] = P[i+1], L = Math.hypot(x1 - x0, y1 - y0);
-    if (L < 0.5){ segs.push(null); continue; }
-    segs.push({x0, y0, L, ux:(x1 - x0)/L, uy:(y1 - y0)/L, arc}); arc += L;
-  }
-  const perim = arc;
-  // ring segments in a 250 m grid, to find crossings quickly
-  const G = 250, grid = new Map();
-  segs.forEach((s, i) => { if (!s) return;
-    const xa = Math.min(s.x0, s.x0 + s.ux*s.L), xb = Math.max(s.x0, s.x0 + s.ux*s.L);
-    const ya = Math.min(s.y0, s.y0 + s.uy*s.L), yb = Math.max(s.y0, s.y0 + s.uy*s.L);
-    for (let gx = Math.floor(xa/G); gx <= Math.floor(xb/G); gx++) for (let gy = Math.floor(ya/G); gy <= Math.floor(yb/G); gy++){
-      const k = gx + "," + gy; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); } });
-  // where routes cross the boundary: arclength positions along the ring
-  const hits = [];
-  const cross = (ax, ay, bx, by) => {
-    const seen = new Set();
-    for (let gx = Math.floor(Math.min(ax, bx)/G); gx <= Math.floor(Math.max(ax, bx)/G); gx++)
-      for (let gy = Math.floor(Math.min(ay, by)/G); gy <= Math.floor(Math.max(ay, by)/G); gy++)
-        for (const i of grid.get(gx + "," + gy) || []){
-          if (seen.has(i)) continue; seen.add(i);
-          const s = segs[i], ex = s.ux*s.L, ey = s.uy*s.L, dx = bx - ax, dy = by - ay;
-          const den = dx*ey - dy*ex; if (Math.abs(den) < 1e-9) continue;
-          const t = ((s.x0 - ax)*ey - (s.y0 - ay)*ex)/den, u = ((s.x0 - ax)*dy - (s.y0 - ay)*dx)/den;
-          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) hits.push(s.arc + u*s.L);
-        }
-  };
-  const lines = [];
-  for (const pts of Object.values(state.data?.segments || {})) if (Array.isArray(pts)) lines.push(pts);
-  for (const f of TRACKS?.features || []) if (!f.properties?.tunnel) lines.push(f.geometry.coordinates);
-  for (const pts of lines)
-    for (let i = 1; i < pts.length; i++) cross(pts[i-1][0]*kx, pts[i-1][1]*ky, pts[i][0]*kx, pts[i][1]*ky);
-  hits.sort((a, b) => a - b);
-  const gates = [];                                    // [from, to] arclength, crossings within 30 m merged
-  for (const h of hits){
-    const g = gates.at(-1);
-    if (g && h - g[1] < 30) g[1] = h; else gates.push([h, h]);
-  }
-  const gaps = gates.map(([a, b]) => { const m = (a + b)/2, half = Math.max(9, (b - a)/2 + 7); return [m - half, m + half, m]; });
-  const inGap = a => gaps.some(([g0, g1]) => a > g0 && a < g1);
-  // geometry helpers (metres -> lon/lat)
-  const ll = (x, y) => [x/kx, y/ky];
-  const box = (cx, cy, ux, uy, hl, hw) => {             // rectangle centred at (cx, cy), along (ux, uy)
-    const nx = -uy, ny = ux;
-    return [[ll(cx - ux*hl - nx*hw, cy - uy*hl - ny*hw), ll(cx + ux*hl - nx*hw, cy + uy*hl - ny*hw),
-             ll(cx + ux*hl + nx*hw, cy + uy*hl + ny*hw), ll(cx - ux*hl + nx*hw, cy - uy*hl + ny*hw),
-             ll(cx - ux*hl - nx*hw, cy - uy*hl - ny*hw)]];
-  };
-  const feats = [], add = (coords, b, h, c) => feats.push({type:"Feature", properties:{b, h, c}, geometry:{type:"Polygon", coordinates:coords}});
-  const STONE = "#cbbb9d", TOP = "#c2b190", TOWER = "#bda98a", ROOF = "#8f3a2c", ARCH = "#b4a183";
-  const at = a => {                                    // point + direction at arclength a
-    a = ((a % perim) + perim) % perim;
-    for (const s of segs) if (s && a <= s.arc + s.L) { const u = a - s.arc; return [s.x0 + s.ux*u, s.y0 + s.uy*u, s.ux, s.uy]; }
-    const s = segs.findLast(Boolean); return [s.x0 + s.ux*s.L, s.y0 + s.uy*s.L, s.ux, s.uy];
-  };
-  // wall pieces between the gates, with battlements every 5 m
-  for (const s of segs){
-    if (!s) continue;
-    let a = 0;
-    while (a < s.L){
-      const start = s.arc + a;
-      if (inGap(start)){ a += 1; continue; }
-      let b = a; while (b < s.L && !inGap(s.arc + b)) b += 1;
-      b = Math.min(b, s.L);
-      if (b - a > 0.8){
-        const m = (a + b)/2;
-        add(box(s.x0 + s.ux*m, s.y0 + s.uy*m, s.ux, s.uy, (b - a)/2 + 0.6, 2), 0, 8.5, STONE);
-        for (let t = a + 1.5; t + 2.2 < b; t += 5)
-          add(box(s.x0 + s.ux*(t + 1.1), s.y0 + s.uy*(t + 1.1), s.ux, s.uy, 1.1, 2.15), 8.5, 10.2, TOP);
-      }
-      a = b + 1;
-    }
-  }
-  // pillars at the corners
-  segs.forEach(s => { if (s && !inGap(s.arc)) add(box(s.x0, s.y0, s.ux, s.uy, 2.6, 2.6), 0, 9.6, TOWER); });
-  // gates: two towers with roofs and an arch across the opening
-  for (const [g0, g1, m] of gaps){
-    const [cx, cy, ux, uy] = at(m), half = (g1 - g0)/2;
-    for (const sgn of [-1, 1]){
-      const tx = cx + ux*sgn*(half + 3.5), ty = cy + uy*sgn*(half + 3.5);
-      add(box(tx, ty, ux, uy, 3.5, 3.5), 0, 16, TOWER);
-      add(box(tx, ty, ux, uy, 2.6, 2.6), 16, 19.5, ROOF);
-    }
-    add(box(cx, cy, ux, uy, half + 0.5, 2.6), 7.5, 10.5, ARCH);
-    for (let t = -half + 1; t + 2.2 < half; t += 5)
-      add(box(cx + ux*(t + 1.1), cy + uy*(t + 1.1), ux, uy, 1.1, 2.6), 10.5, 11.8, TOP);
-  }
-  return {type:"FeatureCollection", features:feats, properties:{gates:gaps.length, perimeterKm:Math.round(perim/100)/10}};
-}
-function refreshCityWall(){
-  if (!state.data) return;
-  WALL = cityWallGeoJSON();
-  if (WALL) map.getSource("city-wall")?.setData(WALL);
-}
-
 /* ---------- sun, night, shadows and weather (driven by the replay clock) ---------- */
 const WEATHERS = ["sun", "rain", "snow"];
-state.weather = "sun"; state.light = "auto"; state.opts.shadows = true; state.opts.dark = false;
+state.weather = "sun"; state.light = "day"; state.opts.shadows = true; state.opts.dark = false;
 const atm = {alt:20, az:180, day:1, night:0, golden:0, wet:0, shadow:0, k:1, sx:0, sy:0, lightsOn:false, windows:0};
 let atmLast = {};
 const smoothstep = (a, b, x) => { const t = clamp((x - a)/(b - a), 0, 1); return t*t*(3 - 2*t); };
@@ -2558,7 +2466,7 @@ function updateAtmosphere(){
   setPaint("river-flow", "line-color", snow ? css(mixRGB(rgbOf("#f7fafc"), rgbOf("#c3d0de"), night*0.7)) : css(mixRGB(rgbOf("#3b8091"), rgbOf("#1d4a70"), night)));
   if (dark) w = rgbOf("#14304a");
   setPaint("water-colour", "fill-color", css(w));
-  setPaint("outside-city", "fill-color", css(mixRGB(mixRGB(mixRGB(rgbOf("#eceae4"), rgbOf("#c9ccd0"), wet*0.5), rgbOf("#f6f8fa"), snow*0.7), rgbOf("#121a2e"), night)));
+
   let lc = mixRGB([255,255,255], rgbOf("#ffd9b0"), golden*0.6);
   lc = mixRGB(lc, rgbOf("#9fb3e0"), night);
   const light = {anchor:"map", color:css(lc),
@@ -2620,7 +2528,7 @@ function maybeRebuildShadows(){
   d.at = now; d.stale = false; d.az = atm.az; d.k = atm.k;
   const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
   const feats = map.querySourceFeatures(vectorSrc, {sourceLayer:"building"});
-  const tris = [], seen = new Set(), R = 2600, Z = 0.04;
+  const tris = [], seen = new Set(), R = 2400, Z = 0.19;
   let n = 0;
   for (const f of feats){
     if (f.properties.hide_3d) continue;
@@ -3264,9 +3172,9 @@ fetch("tracks.json", {cache:"no-cache"}).then(r => r.ok ? r.json() : null).catch
   if (!j?.features?.length) return;
   TRACKS = j;
   buildSnap();
-  refreshCityWall();
   if (state.data){
     for (const t of state.data.trips) t._segs = null;
+    stopIndex.clear(); buildStopIndex();
     map.getSource("network")?.setData(networkGeoJSON());
   }
 });
@@ -3424,7 +3332,7 @@ function addMapLayers(){
   }
   // where the aerial photos show grass and plants (scripts/build_green.py): right on the bare ground, below the map's own parks
   if (hasVector && !rasterBase && !useStyle3D && !map.getSource("green")){
-    map.addSource("green", {type:"raster", tiles:[new URL("green/", location.href).href + "{z}/{x}/{y}.png"], tileSize:512, minzoom:14, maxzoom:15, bounds:[12.233, 51.235, 12.546, 51.452], attribution:"GeoSN, dl-de/by-2-0"});
+    map.addSource("green", {type:"raster", tiles:[new URL("green/", location.href).href + "{z}/{x}/{y}.png"], tileSize:512, minzoom:14, maxzoom:15, bounds:[12.233, 51.235, 12.546, 51.452], attribution:"GeoSN · Stadt Leipzig LoD2, dl-de/by-2-0"});
     map.addLayer({id:"green", type:"raster", source:"green", minzoom:13.5, paint:{"raster-fade-duration":200, "raster-opacity":["interpolate", ["linear"], ["zoom"], 13.5, 0, 14.5, 0.95]}},
                  base.find(l => l.type !== "background" && l.type !== "raster" && l["source-layer"])?.id);
   }
@@ -3470,9 +3378,9 @@ function addMapLayers(){
     map.addSource("city-boundary",{type:"geojson",data:{type:"Feature",
       geometry:{type:"LineString",coordinates:state.data.meta.boundary},properties:{}}});
     map.addLayer({id:"city-boundary",type:"line",source:"city-boundary",
-      // zoomed out: a thin stone line; closer in the 3D city wall takes over
-      paint:{"line-color":"#a08a68","line-width":["interpolate",["linear"],["zoom"],9,1.2,13,2.6],
-             "line-opacity":["interpolate",["linear"],["zoom"],12.5,0.9,14,0]},
+      // show the timetable coverage only at regional scale
+      paint:{"line-color":"#385477","line-dasharray":[3,4],"line-width":1.5,
+             "line-opacity":["interpolate",["linear"],["zoom"],11,0.6,13,0]},
       layout:{"line-cap":"round","line-join":"round"}});
   }
   if (!map.getSource("tunnel-line")){
@@ -3500,6 +3408,11 @@ function addMapLayers(){
              "circle-stroke-color":["get","color"],"circle-stroke-width":2.5}});
     if (state.selected) select(state.selected);
   }
+  if(vectorSrc){
+    for(const l of base)if(l.type==="symbol"&&["poi","housenumber"].includes(l["source-layer"]))map.setLayoutProperty(l.id,"visibility","none");
+    for(const l of base)if(l.type==="symbol"&&["transportation_name","water_name","waterway"].includes(l["source-layer"]))
+      map.setPaintProperty(l.id,"text-opacity",["interpolate",["linear"],["zoom"],15.5,1,16.7,0]);
+  }
   if (state.data && state.opts.stops && !map.getSource("network")){
     map.addSource("network",{type:"geojson",data:networkGeoJSON()});
     // thin, opaque lines (no casing): overlapping sections don't darken each other
@@ -3519,7 +3432,7 @@ function addMapLayers(){
       layout:{"line-cap":"round","line-join":"round"}}, labelLayer);
     if (map.getStyle().glyphs)
       map.addLayer({id:"stop-names",type:"symbol",source:"network",
-        filter:["all",["==",["get","kind"],"stop"],["!=",["get","mode"],"bus"]], minzoom:16.3,
+        filter:["all",["==",["get","kind"],"stop"],["!=",["get","mode"],"bus"]], minzoom:17.65,
         layout:{"text-field":["get","name"],"text-size":10,"text-font":["Noto Sans Regular"],
                 "text-offset":[0,0.9],"text-anchor":"top","text-optional":true},
         paint:{"text-color":"#5a2a32","text-halo-color":"#ffffff","text-halo-width":1.4}}, labelLayer);
@@ -3536,25 +3449,6 @@ function addMapLayers(){
   else map.moveLayer("vehicles-3d");     // keep vehicles above every line layer
   sinkUnderBuildings();
   if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
-  if (!map.getSource("city-wall")){
-    if (!WALL && state.data) WALL = cityWallGeoJSON();
-    map.addSource("city-wall", {type:"geojson", data: WALL || {type:"FeatureCollection", features:[]}});
-    map.addLayer({id:"city-wall", type:"fill-extrusion", source:"city-wall", minzoom:12.5,
-      paint:{"fill-extrusion-color":["get","c"], "fill-extrusion-base":["get","b"], "fill-extrusion-height":["get","h"],
-             "fill-extrusion-opacity":["interpolate",["linear"],["zoom"],12.5,0,13.5,1]}});
-  }
-  const ring = cityBoundary();
-  if (ring && !map.getSource("outside-city")){
-    map.addSource("outside-city",{type:"geojson",data:{type:"Feature",properties:{},
-      geometry:{type:"Polygon",coordinates:[[[-179,-84],[179,-84],[179,84],[-179,84],[-179,-84]], ring.slice().reverse()]}}});
-    map.addLayer({id:"outside-city", type:"fill", source:"outside-city",
-                  paint:{"fill-color":"#eceae4", "fill-opacity":1, "fill-antialias":false}});
-  }
-  if (map.getLayer("outside-city")){
-    map.moveLayer("outside-city", "vehicles-3d");      // covers base map, lines, stops and labels outside
-    if (map.getLayer("city-boundary")) map.moveLayer("city-boundary", "vehicles-3d");
-    if (map.getLayer("city-wall")) map.moveLayer("city-wall", "vehicles-3d");
-  }
   atmLast = {}; atmDirty = true;
   updateLandmarks();
 }
@@ -3568,7 +3462,7 @@ function sinkUnderBuildings(){
   if (typeof cityKeepStreetsUnderLines === "function") cityKeepStreetsUnderLines(GROUND_LAYERS);
 }
 let buildLayer = "3d-buildings", vectorSrc = null;
-const OUR_LAYERS = new Set(["city-wall","outside-city","water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
+const OUR_LAYERS = new Set(["water-colour","water-3d","river-flow","3d-buildings","tint-warm","tint-weather","tint-night",
   "city-boundary","tunnel-line","route-casing","route-line","route-stops","sbahn-lines","sbahn-tunnel-tracks","tram-lines",
   "stops-hit","stops","stop-names","vehicles-3d"]);
 function updateLandmarks(){
@@ -3576,7 +3470,7 @@ function updateLandmarks(){
   landmarkMarkers = [];
   if (!state.opts.landmarks) return;
   for (const [name, lon, lat] of LANDMARKS){
-    if (!inCity(lon, lat)) continue;
+
     const el = document.createElement("div");
     el.className = "landmark";
     el.innerHTML = `<span class="name">${name}</span><span class="pin"></span>`;
@@ -3602,7 +3496,8 @@ map.on("moveend", () => {                 // after every camera move (gesture or
   if (z < 13) autoTilted = false;
 });
 // ---------- one timetable file per day; the page follows the real clock ----------
-const DAYS_BASE = "https://raw.githubusercontent.com/chaitanyamalla/leipzig-network-opnv/daily-data/days/";
+const DAYS_BASE = "https://raw.githubusercontent.com/chaitanyamalla/leipzig-network-v2/daily-data/days/";
+const ARCHIVE_DAYS = DAYS_BASE.replace("network-v2","network-opnv");
 function berlinNow(){
   const f = new Intl.DateTimeFormat("en-CA", {timeZone:"Europe/Berlin", year:"numeric", month:"2-digit",
     day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
@@ -3616,14 +3511,13 @@ async function fetchWithTimeout(url, ms, opts = {}){
   try { return await fetch(url, {...opts, signal:ac.signal}); } finally { clearTimeout(t); }
 }
 async function fetchDay(date){
-  // a stuck download must not leave the page waiting forever: time limit, then try again
-  for (let attempt = 0; attempt < 3; attempt++){
-    try {
-      const r = await fetchWithTimeout(DAYS_BASE + date + ".json" + (attempt ? "?r=" + Date.now() : ""), 20000, {cache:"no-cache"});
-      if (r.ok) return await r.json();
-      if (r.status === 404) return null;
-    } catch (e) {}
-    await new Promise(res => setTimeout(res, 1000*(attempt + 1)));
+  for(const base of [DAYS_BASE,ARCHIVE_DAYS]){
+    try{
+      const response=await fetchWithTimeout(base+date+".json",5500,{cache:"no-cache"});
+      if(!response.ok)continue;
+      const day=await response.json();
+      if(day.meta.date===date&&day.trips.length&&day.stopIndex.length)return day;
+    }catch{}
   }
   return null;
 }
@@ -3659,7 +3553,7 @@ function installData(data, sample){
     delete data.stopIndex;
   }
   state.data = data; state.sample = sample;
-  tripById.clear(); stopIndex.clear(); segCache.clear(); state.vehicles = [];
+  tripById.clear(); stopIndex.clear(); segCache.clear(); railGaps.clear(); state.vehicles = [];
   renderDataTexts();
   for (const t of data.trips) tripById.set(t.id, t);
   buildStopIndex();          // departures boards use the published times...
@@ -3667,14 +3561,14 @@ function installData(data, sample){
   for (const t of data.trips) retimed += retimeTrip(t);   // ...motion uses smoothed ones
   console.log(`[replay] ${data.meta.date}: smoothed ${retimed} same-minute stop runs`);
   map.getSource("network")?.setData(networkGeoJSON());
-  CITY.grid = null;
-  WALL = null; refreshCityWall();
+  CITY.grid = null; window.onScheduleReady?.();
+
   const ring = cityBoundary();
   if (ring){                     // keep the view on Leipzig
     let w = 180, e = -180, s0 = 90, n = -90;
     for (const [x, y] of ring){ w = Math.min(w, x); e = Math.max(e, x); s0 = Math.min(s0, y); n = Math.max(n, y); }
-    map.setMaxBounds([[w - 0.07, s0 - 0.045], [e + 0.07, n + 0.045]]);
-    map.setMinZoom(10);
+    map.setMaxBounds([[w - 0.4, s0 - 0.22], [e + 0.4, n + 0.22]]);
+    map.setMinZoom(9);
   }
   addMapLayers();
   drawHistogram();
@@ -3774,9 +3668,14 @@ function segmentFor(cur, nxt){
   let seg = segCache.get(key);
   if (!seg){
     const revKey = `${nxt[2].toFixed(5)},${nxt[3].toFixed(5)}>${cur[2].toFixed(5)},${cur[3].toFixed(5)}`;
-    const fwd = state.data.segments?.[key];
+    const extra = typeof BUS_PATHS!=="undefined" && BUS_PATHS[key];
+    let fwd = state.data.segments?.[key];
+    // At Lausen the old inbound shape terminates on the tram loop.
+    if(extra && fwd && key==="12.26017,51.30389>12.25988,51.30630" &&
+       distM(fwd.at(-1),extra.at(-1))>40) fwd=extra;
     const rev = !fwd && state.data.segments?.[revKey];
-    let pts = fwd || (rev ? [...rev].reverse() : [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
+    // Do not reverse a replacement bus shape on a one-way street.
+    let pts = fwd || (rev ? [...rev].reverse() : extra || [[cur[2],cur[3]],[nxt[2],nxt[3]]]);
     // Older routes start/end with a leg out to the platform point beside the track;
     // vehicles stop on the track instead (no spike at every stop).
     const A = [cur[2],cur[3]], B = [nxt[2],nxt[3]];
@@ -4174,7 +4073,7 @@ function smoothRail(path){
 }
 function snapPath(pts, kind){
   if (!SNAP.ready || pts.length < 2) return pts;
-  const key = kind + "|v15|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
+  const key = kind + "|" + pts.join(";");
   const hit = SNAP.cache.get(key); if (hit) return hit;
   const P = pts.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), S = [P[0]];
   let raw = 0;
@@ -4365,9 +4264,178 @@ function snapPath(pts, kind){
   SNAP.cache.set(key, res);
   return res;
 }
-function tripSeg(trip, i){
-  const cache = trip._segs || (trip._segs = []);
+// A stop is a joint between two paths. Match across the platform, then split
+// that one path at the nearest point to the scheduled halt. Neither adjacent
+// section is allowed to independently choose another platform track.
+const railGaps=new Map();
+// A GTFS day can introduce a new stopping pattern. Recover missing
+// shapes on the connected rail graph, including separate Hbf levels.
+function missingRail(a,b){
+  const key=ovKey(2,a,b);
+  if(railGaps.has(key))return railGaps.get(key);
+  const candidates=p=>p.border?TRACKS.features.flatMap(f=>(f.properties.exits||[]).flatMap(q=>{
+    const distance=distM(p.slice(2),q);
+    return distance<1100?snapAll("rail",q[0]*SNAP_KX,q[1]*SNAP_KY,.25).map(c=>({...c,d:distance*.06})):[];
+  })):snapAll("rail",p[2]*SNAP_KX,p[3]*SNAP_KY,p[4]==="Leipzig Hbf"?155:55)
+    .filter(q=>SNAP.lines[q.id].tunnel===TUNNEL_STOPS.has(p[4]))
+    .sort((x,y)=>x.d-y.d).slice(0,15);
+  let best=null,score=Infinity;
+  const A=candidates(a),B=candidates(b),d=distM(a.slice(2),b.slice(2));
+  for(const x of A)for(const y of B){
+    const path=routeOnTracks("rail",x,y,true);
+    if(!path)continue;
+    const points=path.map(([u,v])=>[u/SNAP_KX,v/SNAP_KY]).filter((p,i,q)=>!i||distM(q[i-1],p)>.025);
+    if(points.length<2)continue;
+    const length=withCum(points).total;
+    const cost=length+8*(x.d+y.d);
+    if(cost<score&&length<1.78*d+210&&length>.6*d){best=points;score=cost}
+  }
+  if(!best&&!a.border&&!b.border){
+    // If a GTFS platform moved beyond the graph's snap radius, look for
+    // the same ordered station pair in this day's other service patterns.
+    let nearest=190;
+    for(const trip of state.data.trips){
+      if(routeOf(trip).type!==2)continue;
+      for(let i=1;i<trip.stops.length;i++){
+        const s=trip.stops[i-1],t=trip.stops[i];
+        if(s[4]!==a[4]||t[4]!==b[4])continue;
+        const delta=distM(s.slice(2),a.slice(2))+distM(t.slice(2),b.slice(2));
+        if(delta>=nearest||delta<.1)continue;
+        const seg=segmentFor(s,t);
+        if(seg.pts.length<5)continue;
+        const path=repairInterior(snapPath(seg.pts,"rail"),"rail");
+        if(path.length>3){nearest=delta;best=path}
+      }
+    }
+  }
+  railGaps.set(key,best);return best;
+}
+const joints=new WeakMap(), repaired=new WeakMap();
+function trackSpan(kind,A,B,length,via){
+  const near=p=>snapAll(kind,p[0]*SNAP_KX,p[1]*SNAP_KY,.65).sort((a,b)=>a.d-b.d).slice(0,3);
+  const left=near(A),right=near(B);
+  for(const a of left)for(const b of right){
+    const path=routeOnTracks(kind,a,b,true);
+    if(!path)continue;
+    const points=path.map(([x,y])=>[x/SNAP_KX,y/SNAP_KY]).filter((p,i,q)=>!i||distM(q[i-1],p)>.02);
+    if(points.length<2)continue;
+    const delta=withCum(points).total-length;
+    if(Math.abs(delta)>Math.max(7,.09*length)||distToPath(via,points)>(kind==="rail"?14:5))continue;
+    return points;
+  }
+}
+function repairInterior(raw,kind){
+  if(repaired.has(raw))return repaired.get(raw);
+  const seg=withCum(raw), far=[];
+  for(let i=1;i<raw.length;i++){
+    const a=raw[i-1],b=raw[i],n=Math.max(1,Math.ceil((seg.cum[i]-seg.cum[i-1])/5));
+    for(let k=0;k<n;k++){
+      const x=a[0]+(b[0]-a[0])*k/n,y=a[1]+(b[1]-a[1])*k/n;
+      if(!snapNearest(kind,x*SNAP_KX,y*SNAP_KY,1.05))far.push(seg.cum[i-1]+k/n*(seg.cum[i]-seg.cum[i-1]));
+    }
+  }
+  let pts=raw;
+  for(let j=far.length-1;j>=0;j--){
+    let end=far[j];
+    while(j>0&&far[j]-far[j-1]<38)j--;
+    const start=far[j];
+    for(const extension of [14,48,125,320]){
+      const a=Math.max(0,start-extension),b=Math.min(seg.total,end+extension);
+      const path=trackSpan(kind,rawPointAtDist(seg,a),rawPointAtDist(seg,b),b-a,rawPointAtDist(seg,(start+end)/2));
+      if(!path)continue;
+      path[0]=rawPointAtDist(seg,a);path[path.length-1]=rawPointAtDist(seg,b);
+      const before=raw.filter((_,k)=>seg.cum[k]<a-.05);
+      // Recompute the suffix from the current path so an earlier repair survives.
+      const current=withCum(pts);
+      let cut=current.cum.findIndex(d=>d>b+.05);
+      pts=before.concat(path,cut<0?[]:pts.slice(cut));
+      while(j>0&&far[j-1]>=a)j--;
+      break;
+    }
+  }
+  repaired.set(raw,pts);return pts;
+}
+function sharedHalt(a,b,kind){
+  const p=a.pts.at(-1),q=b.pts[0],gap=distM(p,q);
+  if(gap<.001)return null;
+  let memo=joints.get(a.pts);
+  if(!memo)joints.set(a.pts,memo=new WeakMap());
+  if(memo.has(b.pts))return memo.get(b.pts);
+  const middle=[(p[0]+q[0])/2,(p[1]+q[1])/2];
+  for(const radius of [18,55,140,350,700]){
+    const l=Math.min(radius,a.total*.44),r=Math.min(radius,b.total*.44);
+    const A=rawPointAtDist(a,a.total-l),B=rawPointAtDist(b,r);
+    const path=trackSpan(kind,A,B,l+r,middle);
+    if(!path)continue;
+    path[0]=A;path[path.length-1]=B;
+    const s=withCum(path);
+    let at=l,score=Infinity;
+    for(let i=1;i<path.length;i++){
+      const x=path[i-1],y=path[i],dx=(y[0]-x[0])*SNAP_KX,dy=(y[1]-x[1])*SNAP_KY;
+      const f=clamp(((middle[0]-x[0])*SNAP_KX*dx+(middle[1]-x[1])*SNAP_KY*dy)/(dx*dx+dy*dy||1),0,1);
+      const d=s.cum[i-1]+(s.cum[i]-s.cum[i-1])*f, cost=distM(middle,rawPointAtDist(s,d))+.06*Math.abs(l-d);
+      if(cost<score){at=d;score=cost}
+    }
+    if(at<1||s.total-at<1)continue;
+    const halt=rawPointAtDist(s,at);
+    const result={l,r,left:path.filter((_,i)=>s.cum[i]<at-.05).concat([halt]),right:[halt,...path.filter((_,i)=>s.cum[i]>at+.05)]};
+    memo.set(b.pts,result);return result;
+  }
+  // Missing switch or a terminating train reversing: preserve the approach
+  // and ease the small residual over distance, never teleport at departure.
+  const halt=gap<.5?middle:p;
+  const r=Math.min(b.total*.44,Math.max(5,gap*10));
+  const right=[halt];
+  for(let d=Math.min(2,r);d<r;d+=2){
+    const x=rawPointAtDist(b,d),t=d/r,f=1-t*t*(3-2*t);
+    right.push([x[0]+(halt[0]-q[0])*f,x[1]+(halt[1]-q[1])*f]);
+  }
+  right.push(rawPointAtDist(b,r));
+  const result={l:0,r,left:[halt],right,estimated:true};
+  memo.set(b.pts,result);return result;
+}
+function tripSeg(trip,i){
+  const cache=trip._segs||(trip._segs=[]);
+  if(cache[i])return cache[i];
+  const type=routeOf(trip).type,kind=type===0?"tram":"rail";
+  const raw=rawSection(trip,i);
+  if(!SNAP.ready||type===3)return cache[i]=raw;
+  const start=i>0&&sharedHalt(rawSection(trip,i-1),raw,kind);
+  const end=i+2<trip.stops.length&&sharedHalt(raw,rawSection(trip,i+1),kind);
+  if(!start&&!end)return cache[i]=raw;
+  const core=raw.pts.filter((_,j)=>(!start||raw.cum[j]>start.r+.03)&&(!end||raw.cum[j]<raw.total-end.l-.03));
+  return cache[i]=withCum([...(start?start.right:[]),...core,...(end?end.left:[])]);
+}
+// A changed platform ID can leave just half of an approach in the shape
+// store. Borrow both legs from the same service through the same stations.
+// Only the drawing uses this point. Timetable and departure keys stay intact.
+function railGeometry(trip){
+  const stops=trip.stops.slice(), names=routeOf(trip).name;
+  const valid=(a,b)=>state.data.segments?.[ovStopKey(a)+">"+ovStopKey(b)]?.length>3;
+  for(let i=1;i<stops.length-1;i++){
+    const a=stops[i-1],s=stops[i],b=stops[i+1];
+    if(a.border||b.border||s.border||TUNNEL_STOPS.has(s[4])||
+      (valid(a,s)&&valid(s,b))||sectionOverride(trip,i-1)||sectionOverride(trip,i))continue;
+    let limit=125;
+    for(const other of state.data.trips){
+      if(routeOf(other).type!==2||routeOf(other).name!==names)continue;
+      for(let j=1;j<other.stops.length-1;j++){
+        const q=other.stops[j];
+        if(q[4]!==s[4]||q.border)continue;
+        const shift=distM(s.slice(2),q.slice(2));
+        if(shift<1||shift>limit||ovStopKey(other.stops[j-1])!==ovStopKey(a)||
+          ovStopKey(other.stops[j+1])!==ovStopKey(b)||!valid(a,q)||!valid(q,b))continue;
+        limit=shift;
+        stops[i]=q;
+      }
+    }
+  }
+  return {route:trip.route,stops};
+}
+function rawSection(trip, i){
+  const cache = trip._segs.raw || (trip._segs.raw = []);
   if (cache[i]) return cache[i];
+  if(routeOf(trip).type===2) trip=cache.geometry||(cache.geometry=railGeometry(trip));
   const st = trip.stops, ov = sectionOverride(trip, i);
   if (ov){                                                  // hand-drawn: as drawn, joined to the halts
     let pts = ov.pts.map(p => [p[0], p[1]]);
@@ -4384,12 +4452,30 @@ function tripSeg(trip, i){
   if (changed) pts = roundCorners(pts, 18);
   // trams and S-Bahn run exactly on the drawn OSM track lines; in the City Tunnel on its tubes
   const type = routeOf(trip).type, inTunnel = type === 2 && TUNNEL_STOPS.has(st[i][4]) && TUNNEL_STOPS.has(st[i+1][4]);
+  if(type===2 && SNAP.ready && base.pts.length<=3 && base.total>120){
+    const railPath=missingRail(st[i],st[i+1]);
+    if(railPath)return cache[i]=withCum(railPath);
+  }
   if (inTunnel){
     const r = tunnelRoute(J0, J1);
     if (r){ pts = r; changed = true; }
   } else if (SNAP.ready && (type === 0 || type === 2)){
-    const sn = snapPath(pts, type === 0 ? "tram" : "rail");
+    const kind = type === 0 ? "tram" : "rail", sn = repairInterior(snapPath(pts, kind),kind);
     if (sn !== pts){ pts = sn; changed = true; }
+    if(type===2&&pts.length>3){
+      // A stale or incomplete shape can cross a block with no railway.
+      // Require a long mismatch before replacing a whole section.
+      const probe=withCum(pts);
+      let missed=0;
+      for(let d=20;d<probe.total;d+=40){
+        const [x,y]=rawPointAtDist(probe,d);
+        if(!snapNearest(kind,x*SNAP_KX,y*SNAP_KY,3)&&++missed>=3){
+          const alt=missingRail(st[i],st[i+1]);
+          if(alt&&Math.abs(withCum(alt).total-probe.total)<probe.total*.38)return cache[i]=withCum(alt);
+          break;
+        }
+      }
+    }
   }
   return (cache[i] = changed ? withCum(pts) : base);
 }
@@ -4719,10 +4805,10 @@ function buildStopIndex(){
       e.lines.set(r.type + ":" + r.name, {type:r.type, name:r.name, color:colorOf(trip)});
       if (s === trip.stops[trip.stops.length-1]) continue;   // terminus: arrivals only
       e.towards.set(trip.headsign, (e.towards.get(trip.headsign) || 0) + 1);
-      const dep = {t:s[1], line:r.name, type:r.type, headsign:trip.headsign,
+      const dep = {t:s[6]??s[1], line:r.name, type:r.type, headsign:trip.headsign,
                    color:colorOf(trip), trip};
       e.deps.push(dep);
-      if (s[1] >= 86400 && !state.data.meta.carryover) e.deps.push({...dep, t:s[1] - 86400});   // after the 24:00 wrap
+      if (dep.t >= 86400 && !state.data.meta.carryover) e.deps.push({...dep, t:dep.t - 86400});   // after the 24:00 wrap
     }
   }
   for (const e of stopIndex.values()) e.deps.sort((a,b)=>a.t-b.t);
@@ -4737,6 +4823,10 @@ function buildStopIndex(){
       e.snapped = true;
       const h = haltPoint(trip, i), d = distM(h, [s[2], s[3]]);
       if (d > 8 && d < 250){ e.lon = h[0]; e.lat = h[1]; }
+      if(SNAP.ready){
+        const q=i?tripSeg(trip,i-1).pts.at(-1):tripSeg(trip,0).pts[0];
+        if(distM(q,[s[2],s[3]])<100){e.lon=q[0];e.lat=q[1]}
+      }
     });
   }
 }
@@ -4890,7 +4980,7 @@ function renderVehicles(ts, dt){
     if (r.type===2 && !state.showTrain) continue;
     const pos = positionNow(trip);
     if (!pos) continue;
-    if (!inCity(pos.lon, pos.lat)) continue;                 // only inside the Leipzig city limits
+
     if (r.type===0) nTram++; else if (r.type===2) nTrain++; else nBus++;
     const inView = pos.lon>view.w && pos.lon<view.e && pos.lat>view.s && pos.lat<view.n;
     if (!inView) continue;
@@ -4927,8 +5017,11 @@ function showRoute(trip){
   }
   const color = colorOf(trip);
   const feats = [{type:"Feature",geometry:{type:"LineString",coordinates:coords},properties:{color}}];
-  for (const s of trip.stops)
-    feats.push({type:"Feature",geometry:{type:"Point",coordinates:[s[2],s[3]]},properties:{color}});
+  trip.stops.forEach((s,i)=>{
+    if(s.border)return;
+    const coordinates=i?tripSeg(trip,i-1).pts.at(-1):tripSeg(trip,0).pts[0];
+    feats.push({type:"Feature",geometry:{type:"Point",coordinates},properties:{color}});
+  });
   const src = map.getSource("route-line");
   if (src) src.setData({type:"FeatureCollection",features:feats});
   LINES3D.sel = {id:trip.id, coords, color, type:routeOf(trip).type};     // also drawn on top of bridges
@@ -4964,7 +5057,7 @@ function drawHistogram(){
   ctx.clearRect(0,0,c.width,c.height);
   bins.forEach((v,i)=>{
     const h = v/max*(c.height-3);
-    ctx.fillStyle = (i*900 <= state.t) ? "#f5b800" : document.body.classList.contains("night") ? "rgba(255,255,255,.18)" : "rgba(20,33,58,.14)";
+    ctx.fillStyle = (i*900 <= state.t) ? "#ffcf32" : "rgba(197,218,241,.28)";
     ctx.fillRect(i*w+1, c.height-h, w-2, h);
   });
 }
@@ -5103,6 +5196,7 @@ setInterval(drawHistogram, 4000);
 $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 </script>
 <script src="search.js"></script>
+<script src="survey.js"></script>
 <script src="city3d.js"></script>
 <script src="scene3d.js"></script>
 <script src="landmarks3d.js"></script>
@@ -5110,5 +5204,7 @@ $("langBtn").onclick = () => setLang(LANG === "de" ? "en" : "de");
 <script src="explore3d.js"></script>
 <script src="extras.js"></script>
 <script src="stations3d.js"></script>
+<script src="journeys.js"></script>
+<script src="network.js"></script>
 </body>
 </html>

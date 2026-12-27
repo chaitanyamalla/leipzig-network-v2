@@ -428,7 +428,7 @@ function cityBuildingFeatures(){
   }
   R.done();
 }
-function buildChunkBuildings(list, G, near){
+function buildChunkBuildings(list, G, near, key){
   const P = [], C = [], W = [], S = [];
   let seed = 0;
   const tri = (a, b, c, col, w0, w1, w2) => {
@@ -470,7 +470,9 @@ function buildChunkBuildings(list, G, near){
       u += L;
     }
   };
+  SURVEY.emit(key,toLocal,(value,...args)=>{seed=value;tri(...args)});
   for (const b of list){
+    if (!b.thin && SURVEY.covers(b.poly)) continue;
     const rings = b.poly.map(r => { const o = r.map(toLocal); if (o.length > 1){ const a = o[0], z = o[o.length-1]; if (a[0] === z[0] && a[1] === z[1]) o.pop(); } return o; });
     if (rings[0].length < 3) continue;
     // outer counter-clockwise, holes clockwise
@@ -771,7 +773,12 @@ float px = max(length(fwidth(vW2))*0.75, 0.002), near = 1.0 - smoothstep(0.12, 0
 float snowy = 0.0;
 if (vS.w > 19.5){                                       // markings and kerbs: soft edges, thinner than a pixel they fade away. vL.x: 0 line, 1 dashes, 2 stop line, 3 edge of a crossing, 4 zebra, 5 parking space, 6 kerb
   float a = lb(-vS.z, vS.z, vS.y, wy)*min(1.0, 2.0*vS.z/wy), ty = vL.x;
-  if (ty > 5.5){ diffuseColor = vec4(vec3(0.83, 0.82, 0.79), a*0.9); snowy = 0.8; }
+  if (ty > 5.5){
+    float bevel=lb(-.102,.102,vS.y,wy);
+    float joint=lb(.025,.975,fract(vS.x),wx);
+    vec3 stone=mix(vec3(.38,.39,.39),vec3(.87,.86,.81),bevel*(.73+.27*joint));
+    diffuseColor=vec4(stone,a*.96);snowy=.8;
+  }
   else {
     if (ty > 0.5 && ty < 1.5) a *= lb(0.0, 3.0, mod(vS.x, 9.0), wx); else if (ty > 2.5 && ty < 3.5) a *= lb(0.0, 0.5, mod(vS.x, 0.8), wx); else if (ty > 3.5 && ty < 4.5) a *= lb(0.0, 0.5, mod(vS.x, 1.0), wx);
     diffuseColor = vec4(vec3(0.95, 0.95, 0.92), a*(ty > 4.5 ? 0.55 : 0.80 + 0.12*sn(vW2*3.0))*(1.0 - 0.3*uNight));
@@ -866,7 +873,7 @@ function streetHeights(ln, kind){
     let ex = dx, ey = dy;                                          // a tiny piece (tile edges) has no direction of its own: look further along the line
     for (let r = 1; Math.hypot(ex, ey) < 2 && r < ln.length; r++){ const p = ln[Math.max(0, i - r)], q = ln[Math.min(ln.length - 1, i + 1 + r)]; ex = (q[0] - p[0])*C_KX; ey = (q[1] - p[1])*C_KY; }
     const brg = Math.atan2(ex, ey)*180/Math.PI;
-    const n = hill && d > 8 || near(a[0], a[1]) || near(b[0], b[1]) ? Math.max(1, Math.ceil(d/5)) : 1;
+    const n = hill && d > 8 || near(a[0], a[1]) || near(b[0], b[1]) ? Math.max(1, Math.ceil(d/(kind==="rail"||kind==="tram"?2:3))) : 1;
     for (let k = 0; k < n; k++){
       const lon = a[0] + (b[0] - a[0])*k/n, lat = a[1] + (b[1] - a[1])*k/n;
       out.push([lon, lat, n > 1 || near(lon, lat) ? bridgeZ(lon, lat, brg, kind) || (hill ? hillZ(lon, lat) : 0) : 0, k === 0 ? 1 : 0]);   // 4th: a real corner
@@ -889,9 +896,9 @@ function streetHeights(ln, kind){
   }
   return O.length ? res : O;
 }
-const ST_COL = {asphalt:[0.47,0.49,0.52], walk:[0.80,0.785,0.75], path:[0.90,0.84,0.72],
+const ST_COL = {asphalt:[0.39,0.415,0.45], walk:[0.80,0.785,0.75], path:[0.90,0.84,0.72],
                 tram:[0.60,0.59,0.57], rail:[0.55,0.51,0.47]};
-const ST_FLAT = {a:[10, 0.47,0.49,0.52], s:[11, 0.62,0.60,0.575], p:[12, 0.70,0.67,0.63], g:[13, 0.82,0.75,0.62], c:[14, 0.63,0.63,0.61], w:[15, 0.80,0.785,0.75], t:[16, 0.55,0.68,0.39], b:[17, 0.55,0.51,0.47]};
+const ST_FLAT = {a:[10, 0.39,0.415,0.45], s:[11, 0.62,0.60,0.575], p:[12, 0.70,0.67,0.63], g:[13, 0.82,0.75,0.62], c:[14, 0.63,0.63,0.61], w:[15, 0.80,0.785,0.75], t:[16, 0.55,0.68,0.39], b:[17, 0.55,0.51,0.47]};
 const ST_LIGHT = [10, 0.57,0.585,0.60], MARK_W = [0.06, 0.06, 0.25, 0.06, 2.0, 0.05, 0.13];              // asphalt of paths and car parks; half widths of the markings
 // cut a piece of track into parts with grass and parts with paving: [points, own bed?, metres from the start]
 function trackBeds(pts, len, G){
@@ -931,7 +938,7 @@ function overhead(pts, len, r, wire, masts){
   const step = r.kind === "rail" ? 58 : 36, u0 = r.u0 || 0;
   for (let s = step - (u0 % step); s < len; s += step){
     const ln = {pts, len}, [x, y, a, z] = lanePoint(ln, s, 0), side = 2.35, mx = x + Math.sin(a)*side, my = y - Math.cos(a)*side;
-    if (Math.abs(z) < 0.05) masts.push([mx, my, a + Math.PI/2, z, r.kind === "rail" ? 1.12 : 1]);
+    if (Math.abs(z) < 0.05 && !segAt(...localKX(CITYLOOK.s.G,mx,my),0.38,r=>isTrack(r)||isRoad(r))) masts.push([mx, my, a + Math.PI/2, z, r.kind === "rail" ? 1.12 : 1]);
   }
 }
 const overCut = (p, G) => { const [X, Y] = localKX(G, p[0], p[1]); return inOpening(X/C_KX, Y/C_KY); };
@@ -954,7 +961,11 @@ function buildChunkStreets(list, G, near, key){
       const a = pts[i], b = pts[i+1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (L < 0.05) continue;
       const nx = -(b[1] - a[1])/L, ny = (b[0] - a[0])/L;
-      const m = L > 1.5*Math.max(Math.abs(off0), Math.abs(off1)) || Math.abs(a[2]) + Math.abs(b[2]) > 0.3, na = m && N[i] || [nx, ny], nb = m && N[i+1] || [nx, ny], q = (p, n, o) => [p[0] + n[0]*o, p[1] + n[1]*o, p[2] + z];
+      // A joint must use the same cross-section on both adjacent spans,
+      // including a tiny span inserted by height sampling on a bridge.
+      const na = N[i] || [nx,ny], nb = N[i+1] || [nx,ny];
+      const q = (p,n,o) => [p[0]+n[0]*o,p[1]+n[1]*o,p[2]+z+
+        (kindW===20 && total===6 && Math.abs(o)<.10 ? .075:0)];
       const v = [q(a, na, off0), q(b, nb, off0), q(b, nb, off1), q(a, na, off1)];
       const s = [[u, off0 - centreOff, halfW, kindW], [u + L, off0 - centreOff, halfW, kindW],
                  [u + L, off1 - centreOff, halfW, kindW], [u, off1 - centreOff, halfW, kindW]];
@@ -994,13 +1005,43 @@ function buildChunkStreets(list, G, near, key){
     for (const q of F.s || []) ribbon(deltas(q, X0, Y0).map(at2), -1.5, 1.5, 0.1, ST_COL.rail, 7, 1.5, 0);
     for (const t of F.r || []) area(t, false);
     bin = "mark"; const line = (q, ty) => { const w = MARK_W[ty], o = w + 0.12; total = ty; ribbon(deltas(q, X0, Y0).map(at2), -o, o, 0.13, [1, 1, 1], 20, w, 0); };
-    for (const q of F.k || []) line(q, 6); for (const [ty, q] of F.m || []) line(q, ty);
+    // Taper both sides of the stone down to grade. The source edge
+    // has no reliable left/right orientation, especially on islands.
+    for(const q of F.k||[]){
+      const points=deltas(q,X0,Y0).map(at2);
+      total=6;
+      for(const [a,b] of [[-.145,-.092],[-.092,.092],[.092,.145]])
+        ribbon(points,a,b,.13,[1,1,1],20,MARK_W[6],0);
+    }
+    for (const [ty, q] of F.m || []) line(q, ty);
     bin = null; total = 0;
     // on bridges, on ramps and in cuttings: the same kind of plan, every corner with its own height [x, y, z, metres along, metres to the left]
     for (const [sf, mk, hw, len, rings] of F.h || []){
       const R = rings.map(q => { const o = []; let x = 0, y = 0, z = 0, u = 0, v = 0; for (let i = 0; i < q.length; i += 5){ x += q[i]; y += q[i+1]; z += q[i+2]; u += q[i+3]; v += q[i+4]; const l = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]), w = new THREE.Vector2(l[0], l[1]); w.h = z/50; w.u = u/10; w.v = v/20; o.push(w); } return o; }), all = R.flat();
       const walk = mk === 3, path = mk === 4, lit = path && sf === "a", [k0, ...col] = lit ? ST_LIGHT : ST_FLAT[sf], kind = sf === "a" && (mk === 1 || mk === 2) ? mk : k0, dz = walk || path ? 0.1 : 0.13, {P, C, S, E} = B[walk ? "walkR" : path ? "pathR" : "roadR"];
       for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; if (i === f[0] && !path) onRoad.push([all[f[0]], all[f[1]], all[f[2]]]); P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 9); }
+    }
+  }
+  // The centre of a bridge polygon and the track can belong to
+  // different chunks. Consult border neighbours for height, draw only once.
+  if(list.some(r=>r.kind==="tram")){
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+      if(!i&&!j)continue;
+      const x=X0+i*C_CHUNK,y=Y0+j*C_CHUNK;
+      const near=STREETS.polys.get(x/C_CHUNK+","+y/C_CHUNK);
+      for(const [,mk,,,rings] of near?.h||[]){
+        if(mk===4)continue;
+        const R=rings.map(q=>{
+          const a=[];let u=0,v=0,z=0;
+          for(let l=0;l<q.length;l+=5){
+            u+=q[l];v+=q[l+1];z+=q[l+2];
+            const pt=at2([(x+u/20)/C_KX,(y+v/20)/C_KY]);
+            a.push(Object.assign(new THREE.Vector2(pt[0],pt[1]),{h:z/50}));
+          }
+          return a;
+        }), all=R.flat();
+        for(const t of THREE.ShapeUtils.triangulateShape(R[0],R.slice(1))) onRoad.push(t.map(k=>all[k]));
+      }
     }
   }
   for (const r of list){
@@ -1166,7 +1207,8 @@ const cityBuildingsLayer = {
     const tr = map.transform, cz = map.getCenter();
     u.uPxPerM.value = (tr.cameraToCenterDistance || 1000)*512*Math.pow(2, map.getZoom())/(40075016*Math.cos(cz.lat*Math.PI/180));
     const phone = phoneish();
-    cityChunks(CITYLOOK.b, {minZ:14, radius: phone ? 1600 : 2600, nearD: phone ? 700 : 1300, budget: phone ? 5 : 8,
+    SURVEY.update();
+    cityChunks(CITYLOOK.b, {minZ:14,verOf:k=>CITYLOOK.b.ver+":"+(CITYLOOK.b.cver?.get(k)||0)+":"+SURVEY.version(k), radius: phone ? 1600 : 2600, nearD: phone ? 700 : 1300, budget: phone ? 5 : 8,
                         featFn:cityBuildingFeatures, buildFn:buildChunkBuildings, layer:this, material:this.mat});
     const o = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0), m0 = o.meterInMercatorCoordinateUnits();
     placeChunks(CITYLOOK.b, o, m0);

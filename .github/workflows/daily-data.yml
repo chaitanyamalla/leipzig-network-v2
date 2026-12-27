@@ -1,0 +1,60 @@
+name: Daily timetable
+# Builds today's and tomorrow's replay files from the latest DELFI GTFS and
+# publishes them to the 'daily-data' branch (one commit, force-pushed: no history
+# growth). The page loads them from raw.githubusercontent.com.
+on:
+  schedule:
+    - cron: "17 2 * * *"        # 03:17 Berlin in winter, 04:17 in summer
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/build_days.py, .github/workflows/daily-data.yml, public/data.json]
+permissions:
+  contents: write
+concurrency: daily-data
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Previous daily data (shared segment store)
+        run: |
+          git clone -q --depth 1 --branch daily-data "https://github.com/${GITHUB_REPOSITORY}.git" site || mkdir -p site
+          rm -rf site/.git
+          # route shapes curated on main (public/data.json) always win over the stored ones
+          python3 - <<'PY'
+          import json, os
+          store = json.load(open('site/segments.json')) if os.path.exists('site/segments.json') else {}
+          main = json.load(open('public/data.json'))['segments']
+          store.update(main)
+          json.dump(store, open('site/segments.json', 'w'), separators=(',', ':'))
+          print('segment store', len(store), 'of which from main', len(main))
+          PY
+      - name: DELFI GTFS feeds (gtfs.de)
+        run: |
+          curl -sSfL --retry 3 --max-time 1200 -o nv.zip https://download.gtfs.de/germany/nv_free/latest.zip
+          curl -sSfL --retry 3 --max-time 600 -o rv.zip https://download.gtfs.de/germany/rv_free/latest.zip
+          ls -la nv.zip rv.zip
+      - name: OSM tracks (to route any new tram/S-Bahn stop pairs)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          pip install -q osmium
+          curl -sSfL --max-time 300 -o city.osm.pbf https://download.bbbike.org/osm/bbbike/Leipzig/Leipzig.osm.pbf
+          mkdir -p data
+          python3 scripts/osm_from_pbf.py city.osm.pbf data/osm_tram_city.json
+          python3 scripts/osm_from_pbf.py city.osm.pbf data/osm_rail_city.json --rail
+      - name: Build day files
+        run: python3 scripts/build_days.py --nv nv.zip --rv rv.zip --out site/days --segments site/segments.json
+      - name: Publish to daily-data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd site
+          git init -q -b daily-data
+          git -c user.name=github-actions -c user.email=actions@github.com add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Timetable days $(ls days | tr '\n' ' ')"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" daily-data

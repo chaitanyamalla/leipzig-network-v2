@@ -427,7 +427,16 @@ function mappedMesh(pl){
   P.forEach((p, i) => { const q = P[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.05) return; quad(up(p, -0.3), up(q, -0.3), up(q, H), up(p, H), [0.52, 0.52, 0.51]);
     const nx = -(q[1] - p[1])/L*ccw, ny = (q[0] - p[0])/L*ccw, mx = (p[0] + q[0])/2 + pl.ox, my = (p[1] + q[1])/2 + pl.oy, O = BRIDGES.O;      // the white line along every edge with a track beside it
     const lon = (O.x + mx*O.m)*360 - 180, lat = Math.atan(Math.sinh(Math.PI*(1 - 2*(O.y - my*O.m))))*180/Math.PI;
-    if (L > 3 && snapAll("rail", lon*SNAP_KX, lat*SNAP_KY, 2.6).length) quad([p[0] + nx*0.7, p[1] + ny*0.7, p[2] + H + 0.012], [q[0] + nx*0.7, q[1] + ny*0.7, q[2] + H + 0.012], [q[0] + nx*0.86, q[1] + ny*0.86, q[2] + H + 0.012], [p[0] + nx*0.86, p[1] + ny*0.86, p[2] + H + 0.012], [0.97, 0.97, 0.95]); });
+    if(L<.4||!snapAll("rail",lon*SNAP_KX,lat*SNAP_KY,2.85).length)return;
+    const edge=(t,d,h)=>[p[0]+(q[0]-p[0])*t+nx*d,p[1]+(q[1]-p[1])*t+ny*d,p[2]+(q[2]-p[2])*t+H+h];
+    const band=(d0,d1,h,k)=>quad(edge(0,d0,h),edge(1,d0,h),edge(1,d1,h),edge(0,d1,h),k);
+    // Precast coping, dark joint and inset tactile ribs facing the rails.
+    quad(edge(0,0,-.17),edge(1,0,-.17),edge(1,0,-.02),edge(0,0,-.02),[.34,.35,.37]);
+    band(.01,.29,.012,[.86,.85,.82]);
+    band(.29,.32,.012,[.43,.44,.44]);
+    band(.66,.95,.014,[.96,.955,.92]);
+    for(let d=.7;d<.95;d+=.05)band(d,d+.013,.018,[.72,.72,.69]);
+  });
   // the middle line and the width, measured across at any place
   const U = Q.map(q => q[0]), u0 = Math.min(...U), u1 = Math.max(...U), len = u1 - u0;
   const at = u => { const V = []; let z = 0; Q.forEach((p, i) => { const q = Q[(i + 1) % n]; if ((p[0] > u) !== (q[0] > u)){ const t = (u - p[0])/(q[0] - p[0]); V.push(p[1] + (q[1] - p[1])*t); z = p[2] + (q[2] - p[2])*t; } }); V.sort((a, b) => a - b); return V.length < 2 ? null : {v:(V[0] + V[1])/2, w:V[1] - V[0], z}; };
@@ -439,10 +448,44 @@ function mappedMesh(pl){
   const clear = (u, half) => { for (const d of [0, 4, -4, 7, -7, 10, -10]){ const m = u + d > u0 + 2 && u + d < u1 - 2 && at(u + d); if (m && m.w > 1.2 && ![-half, 0, half].some(e => inWay(u + d + e, m.v))) return [u + d, m]; } return null; };
   const mid = (u0 + u1)/2, sg = [], roofs = [];          // roofs only where the surface scan shows one (stops.json)
   for (const r of PLACES.roofs){ const q = [1, 3, 5, 7].map(i => { const [x, y] = brXY(r[i]/1e6, r[i+1]/1e6), X = x - pl.ox, Y = y - pl.oy; return [X*c + Y*s, Y*c - X*s]; }), U0 = Math.min(...q.map(p => p[0])), U1 = Math.max(...q.map(p => p[0])), V0 = Math.min(...q.map(p => p[1])), V1 = Math.max(...q.map(p => p[1])), m = at((U0 + U1)/2); if (m && Math.abs((V0 + V1)/2 - m.v) < m.w/2) roofs.push([U0, U1, V0, V1, r[0]/100, m]); }
-  for (const [a, b, v0, v1, h, m0] of roofs){ const N = Math.max(1, Math.round((b - a)/8)), w = (b - a)/N, v = (v0 + v1)/2;
-    for (let k = 0; k < N; k++){ const u = a + k*w, m = at(u + w/2) || m0, z = m.z + H; box(u, u + w, v0, v1, z + h - 0.15, z + h, [0.34, 0.38, 0.42]); for (const x of [u + 0.6, u + w - 0.6]) box(x - 0.08, x + 0.08, v - 0.08, v + 0.08, z, z + h - 0.15, [0.45, 0.48, 0.51]); if (w > 4) box(u + w/2 - 1, u + w/2 + 1, v - 0.22, v + 0.22, z + 0.42, z + 0.5, [0.60, 0.42, 0.26]); } }
+  // Follow the measured platform instead of extending a rectangular shelter
+  // past the end or over adjacent rails. Each bay has its own bearing heights.
+  const steel=[.28,.34,.39], edgeColour=[.76,.78,.79], timber=[.63,.43,.27];
+  for(const [a,b,v0,v1,h] of roofs){
+    const from=Math.max(u0+.3,a),to=Math.min(b,u1-.3);
+    if(to-from<1.6)continue;
+    const N=Math.ceil((to-from)/7),w=(to-from)/N;
+    for(let k=0;k<N;k++){
+      const u=from+k*w,end=u+w,sections=[at(u),at(u+w/2),at(end)];
+      if(sections.some(m=>!m))continue;
+      const lo=Math.max(v0,...sections.map(m=>m.v-m.w/2+.24));
+      const hi=Math.min(v1,...sections.map(m=>m.v+m.w/2-.24));
+      if(hi-lo<1.15)continue;
+      const v=(lo+hi)/2,z=sections[1].z+H,top=z+h;
+      box(u,end,lo,hi,top-.17,top,steel);
+      for(const y of [lo,hi-.07])box(u,end,y,y+.07,top-.24,top+.035,edgeColour);
+      for(const x of [u+.35,end-.35]){
+        const ground=at(x);
+        if(!ground||inWay(x,v)||Math.abs(v-ground.v)>ground.w/2-.65)continue;
+        box(x-.095,x+.095,v-.095,v+.095,ground.z+H,top-.21,steel);
+        box(x-.09,x+.09,lo+.18,hi-.18,top-.34,top-.165,steel);
+        box(x-.16,x+.16,v-.16,v+.16,ground.z+H,ground.z+H+.22,edgeColour);
+      }
+      const m=(u+end)/2;
+      if(w>4&&hi-lo>2.3&&![-1,0,1].some(e=>inWay(m+e,v))){
+        for(const x of [m-.72,m+.72])box(x-.045,x+.045,v-.2,v+.2,z,z+.43,steel);
+        for(let i=0;i<4;i++)box(m-1,m+1,v-.24+i*.12,v-.135+i*.12,z+.42,z+.49,timber);
+      }
+    }
+  }
   for (let q = u0 + 6; q < u1 - 4; q += 24){ const f = clear(q, 0); if (!f) continue; const [u, m] = f; if (roofs.some(r => u > r[0] - 1 && u < r[1] + 1)) continue; const b = m.z + H; box(u - 0.06, u + 0.06, m.v - 0.06, m.v + 0.06, b, b + 4.4, [0.40, 0.43, 0.46]); box(u - 0.1, u + 0.1, m.v - 0.6, m.v + 0.6, b + 4.35, b + 4.45, [0.80, 0.81, 0.80]); }
-  for (const f of [0.14, 0.5, 0.86]){ const k = clear(u0 + len*f + (f === 0.5 ? 3.6 : 0), 1.7); if (k) sg.push(k); }
+  for (const f of [0.14, 0.5, 0.86]){ const k = clear(u0 + len*f + (f === 0.5 ? 3.6 : 0), 1.7); if(k){
+    const [u,m]=k;
+    if(!pl.name||m.w<2.1||[-1.85,1.85].some(e=>{const x=at(u+e);return !x||Math.abs(x.v-m.v)>x.w/2-.45}))continue;
+    sg.push(k);
+    for(const x of [u-1.6,u+1.6])box(x-.045,x+.045,m.v-.045,m.v+.045,at(x).z+H,m.z+H+2.25,steel);
+    box(u-1.92,u+1.92,m.v-.05,m.v+.05,m.z+H+2.18,m.z+H+2.82,[.07,.15,.35]);
+  } }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
   const G = new THREE.Group(), body = new THREE.Mesh(g, PLAT.mat || (PLAT.mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}))); body.frustumCulled = false; G.add(body);
   if (pl.name && sg.length){
@@ -455,7 +498,7 @@ function nameBoard(name){
   return new THREE.CanvasTexture(cv);
 }
 function placePlatforms(L, o, m0){
-  const on = map.getZoom() >= 15 && state.opts.stops && state.data && SNAP.ready && BRIDGES.O && stopIndex.size;
+  const on = map.getZoom() >= 15 && state.data && SNAP.ready && BRIDGES.O && stopIndex.size;
   if (on && PLAT.from !== state.data){ for (const p of PLAT.list || []) if (p.mesh) L.scene.remove(p.mesh); PLAT.from = state.data; const M = mappedPlatforms(); PLAT.list = [...M, ...sbahnPlatforms().filter(p => !M.some(q => Math.hypot(q.cx - p.cx, q.cy - p.cy) < 260))]; }
   for (const p of PLAT.list || []){
     const G = p.G || (p.G = mercOrigin(p.cx/SNAP_KX, p.cy/SNAP_KY)), x = (G.x - o.x)/m0, y = -(G.y - o.y)/m0, near = on && x*x + y*y < 1800*1800;
@@ -498,7 +541,7 @@ function placeStops3D(L, o, m0){
     }
     L.stopTmp = {m:new THREE.Matrix4(), q:new THREE.Quaternion(), v:new THREE.Vector3(), s:new THREE.Vector3(), z:new THREE.Vector3(0, 0, 1)};
   }
-  const n = {shelter:0, pole:0}, on = map.getZoom() >= 15.4 && state.opts.stops && state.data && stopIndex.size;
+  const n = {shelter:0, pole:0}, on = map.getZoom() >= 15.4 && state.data && stopIndex.size;
   if (on){
     if (STOPS3D.from !== state.data && PLACES.ready){ STOPS3D.from = state.data; STOPS3D.list = stopList(); if (L.slabs){ L.scene.remove(L.slabs); L.slabs.geometry.dispose(); } L.scene.add(L.slabs = stopSlabs(STOPS3D.list)); }
     const T = L.stopTmp, R = phoneish() ? 900 : 1500;

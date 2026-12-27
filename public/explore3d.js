@@ -521,9 +521,9 @@ async function takePhoto(){
   x.fillStyle = "#fdfcf8"; x.fillRect(0, 0, c.width, c.height); x.drawImage(shot, m, m);
   const f = foot/100, d = state.data?.meta?.date || "", when = [d && d.split("-").reverse().join("."), $("clock").textContent.slice(0, 5)].filter(Boolean).join(" · ");
   let px = 34*f; x.textBaseline = "alphabetic"; x.fillStyle = "#14213a"; do x.font = `750 ${px}px Inter, Arial, sans-serif`; while (x.measureText(place).width > c.width*0.92 - 2*m && (px -= 2) > 12); x.fillText(place, m, H0 + m + 44*f);
-  x.fillStyle = "#5b6b7f"; x.font = `500 ${19*f}px Inter, Arial, sans-serif`; x.fillText(`Leipzig · ${when}`, m, H0 + m + 69*f); x.font = `500 ${11.5*f}px Inter, Arial, sans-serif`; x.fillStyle = "#8a96a5"; x.fillText(`${location.host} · © OpenStreetMap contributors · OpenFreeMap © OpenMapTiles`, m, H0 + m + 88*f);
+  x.fillStyle = "#5b6b7f"; x.font = `500 ${19*f}px Inter, Arial, sans-serif`; x.fillText(`Leipzig · ${when}`, m, H0 + m + 69*f); x.font = `500 ${11.5*f}px Inter, Arial, sans-serif`; x.fillStyle = "#8a96a5"; x.fillText(`${location.host} · © OSM · OpenFreeMap · OpenMapTiles · GeoSN · Stadt Leipzig LoD2 (dl-de/by-2-0)`, m, H0 + m + 88*f, c.width-2*m);
   x.fillStyle = "#f5b800"; x.fillRect(c.width - m - 58*f, H0 + m + 22*f, 58*f, 8*f);
-  c.toBlob(b => { PHOTO.busy = false; if (!b) return; if (PHOTO.url) URL.revokeObjectURL(PHOTO.url); PHOTO.blob = b; PHOTO.url = URL.createObjectURL(b); PHOTO.place = place; PHOTO.name = "leipzig-" + (place.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "foto") + ".jpg"; showPhoto(); }, "image/jpeg", 0.92);
+  c.toBlob(b => { PHOTO.busy = false; if (!b) return; if (PHOTO.url) URL.revokeObjectURL(PHOTO.url); PHOTO.blob = b; PHOTO.url = URL.createObjectURL(b); PHOTO.place = place; PHOTO.name = "leipzig-" + (place.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "foto") + ".jpg"; showPhoto(); window.collectPostcard?.(); }, "image/jpeg", 0.92);
 }
 const photoFile = () => new File([PHOTO.blob], PHOTO.name, {type:"image/jpeg"});
 const canShareFiles = () => { try { return !!navigator.canShare && navigator.canShare({files:[photoFile()]}); } catch (e){ return false; } };

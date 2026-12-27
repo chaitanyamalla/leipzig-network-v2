@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT/"scripts"))
 BBOX = (12.2366, 51.2381, 12.5425, 51.4482)
 BOUNDARY = json.loads((ROOT/"scripts/leipzig_boundary.json").read_text())
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-OSRM_BUDGET = 400
+OSRM_BUDGET = 900            # first run also routes the bus legs out to the city border
 
 
 def rows(z, name):
@@ -83,20 +83,21 @@ def read_feed(path, days, pick_route, prefix):
         if info:
             routes[r["route_id"]] = info
     print(path, "routes:", len(routes), flush=True)
-    stops = {}
+    stops, allst = {}, {}
     for r in rows(z, "stops.txt"):
         try:
             lat, lon = float(r["stop_lat"]), float(r["stop_lon"])
         except (TypeError, ValueError):
             continue
+        allst[r["stop_id"]] = (round(lon, 5), round(lat, 5), r["stop_name"])
         if BBOX[0] <= lon <= BBOX[2] and BBOX[1] <= lat <= BBOX[3] and inside(lon, lat):
-            stops[r["stop_id"]] = (round(lon, 5), round(lat, 5), r["stop_name"])
+            stops[r["stop_id"]] = allst[r["stop_id"]]
     all_active = set().union(*act.values())
     trips = {}
     for r in rows(z, "trips.txt"):
         if r["route_id"] in routes and r["service_id"] in all_active:
             trips[r["trip_id"]] = {"route": r["route_id"], "service": r["service_id"],
-                                   "headsign": (r.get("trip_headsign") or "").strip(), "seq": [], "last": None}
+                                   "headsign": (r.get("trip_headsign") or "").strip(), "seq": [], "last": None, "all": []}
     print(path, "candidate trips:", len(trips), flush=True)
     # one streaming pass over stop_times (the local feed's is ~1.5 GB)
     f = io.TextIOWrapper(z.open("stop_times.txt"), encoding="utf-8-sig", newline="")
@@ -113,6 +114,8 @@ def read_feed(path, days, pick_route, prefix):
             tr["last"] = (q, row[iS])
         if row[iS] in stops:
             tr["seq"].append((q, ptime(row[iA]), ptime(row[iD]), row[iS]))
+        elif row[iS] in allst:
+            tr["all"].append((q, ptime(row[iA]), ptime(row[iD]), row[iS]))      # outside the city
         if n % 10_000_000 == 0:
             print(f"  {n/1e6:.0f}M stop_times", flush=True)
     need = {t["last"][1] for t in trips.values() if t["last"] and t["last"][1] not in stops}
@@ -137,8 +140,18 @@ def read_feed(path, days, pick_route, prefix):
             continue
         lid = t["last"][1] if t["last"] else None
         head_name = t["headsign"] or names.get(lid) or (stops[lid][2] if lid in stops else pts[-1][4])
+        # the stops just outside the city, before the first and after the last stop inside:
+        # the trip is continued to the city border towards them
+        q0, q1 = t["seq"][0][0], t["seq"][-1][0]
+        before = [x for x in t["all"] if x[0] < q0]; after = [x for x in t["all"] if x[0] > q1]
+        def outside(x):
+            q, arr, dep, sid = x; tt = dep if dep is not None else arr
+            tt = tt if tt is not None else (arr if arr is not None else dep)
+            return None if tt is None else (arr if arr is not None else tt, dep if dep is not None else tt, *allst[sid])
+        enter = outside(max(before)) if before else None
+        exit_ = outside(min(after)) if after else None
         out[prefix + tid] = {"route": prefix + t["route"], "service": prefix + t["service"],
-                             "headsign": head_name, "stops": pts}
+                             "headsign": head_name, "stops": pts, "enter": enter, "exit": exit_}
     act = {d: {prefix + s for s in v} for d, v in act.items()}    # service ids are per feed
     return {prefix + k: v for k, v in routes.items()}, out, act
 
@@ -219,6 +232,60 @@ def main():
         if pts:
             segs[k] = [[round(x, 5), round(y, 5)] for x, y in rr.simplify(pts)]
 
+    # Continue every trip that comes from / goes beyond the city to the border: along its route
+    # (tracks, or roads for buses) from the last stop inside towards the next stop outside, up
+    # to where the route crosses the boundary. Time there by distance between the two stops.
+    def cross(poly):
+        """poly runs from inside the city outwards -> (border point, poly cut there, share of length)."""
+        if len(poly) < 2 or not inside(*poly[0]):
+            return None
+        for j in range(1, len(poly)):
+            if not inside(*poly[j]):
+                a_, b_ = poly[j - 1], poly[j]
+                for _ in range(30):                      # bisection to ~mm
+                    m = ((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2)
+                    if inside(*m): a_ = m
+                    else: b_ = m
+                pt = (round(a_[0], 5), round(a_[1], 5))
+                cut = [tuple(p) for p in poly[:j]] + [pt]
+                total = sum(rr.hav(p, q) for p, q in zip(poly, poly[1:])) if rr else 0
+                part = sum(rr.hav(p, q) for p, q in zip(cut, cut[1:])) if rr else 0
+                return pt, cut, (part / total if total else 0.5)
+        return None
+    def border_poly(typ, a_, b_):
+        geometry(typ, a_, b_)                            # routed (and stored) like any stop pair
+        k, rk = key(a_, b_), key(b_, a_)
+        if k in segs: return [tuple(p) for p in segs[k]]
+        if rk in segs: return [tuple(p) for p in reversed(segs[rk])]
+        return [a_, b_]
+    nb, memo = defaultdict(int), {}
+    def border(typ, a_, b_):                             # same stop pair -> same border point
+        if (typ, a_, b_) not in memo:
+            memo[(typ, a_, b_)] = cross(border_poly(typ, a_, b_))
+        return memo[(typ, a_, b_)]
+    for t in trips.values():
+        typ = routes[t["route"]]["type"]
+        st = t["stops"]
+        ex = t.pop("exit", None); en = t.pop("enter", None)
+        if ex:
+            a_ = tuple(st[-1][2:4]); c = border(typ, a_, tuple(ex[2:4]))
+            if c:
+                pt, cut, f = c
+                tt = round(st[-1][1] + f * max(0, ex[0] - st[-1][1]))
+                if tt > st[-1][1] and pt != a_:
+                    segs[key(a_, pt)] = [[round(x, 5), round(y, 5)] for x, y in cut]
+                    st.append([tt, tt, pt[0], pt[1], ex[4], True]); nb["exit"] += 1
+        if en:
+            a_ = tuple(st[0][2:4]); c = border(typ, a_, tuple(en[2:4]))
+            if c:
+                pt, cut, f = c
+                tt = round(st[0][0] - f * max(0, st[0][0] - en[1]))
+                if tt < st[0][0] and pt != a_:
+                    segs[key(pt, a_)] = [[round(x, 5), round(y, 5)] for x, y in reversed(cut)]
+                    st.insert(0, [tt, tt, pt[0], pt[1], en[4], True]); nb["enter"] += 1
+    print("continued to the city border:", dict(nb), "border legs:", len(memo),
+          "found:", sum(1 for v in memo.values() if v), flush=True)
+
     out_dir = Path(a.out); out_dir.mkdir(parents=True, exist_ok=True)
     for d in days:
         prev = d - timedelta(days=1)
@@ -231,10 +298,10 @@ def main():
         index, lookup, used_routes, out_trips = [], {}, set(), []
         for tid, t, shift in day_trips:
             stops = []
-            for arr, dep, lon, lat, name in t["stops"]:
-                k = (lon, lat, name)
-                if k not in lookup:
-                    lookup[k] = len(index); index.append([lon, lat, name])
+            for arr, dep, lon, lat, name, *border in t["stops"]:
+                k = (lon, lat, name, bool(border))
+                if k not in lookup:                      # [lon, lat, name, 1]: a point on the city border
+                    lookup[k] = len(index); index.append([lon, lat, name] + ([1] if border else []))
                 stops.append([arr + shift, dep + shift, lookup[k]])
             out_trips.append({"id": tid, "route": t["route"], "headsign": t["headsign"], "stops": stops})
             used_routes.add(t["route"])

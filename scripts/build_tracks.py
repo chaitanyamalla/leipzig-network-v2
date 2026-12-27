@@ -18,8 +18,8 @@ from collections import defaultdict
 
 SKIP_SERVICE = {"yard"}
 SKIP_USAGE = {"test"}
-TOL_M = 0.15
-MARGIN_DEG = 0.01            # keep tracks a little past the city boundary (map mask hides them)
+TOL_M = 0.055
+MARGIN_DEG = 0.055           # open regional view
 
 
 def travel_dirs(path):
@@ -217,7 +217,7 @@ def main():
         rel = any(mem)
         keep = (lambda wy, m: m or used_by([c for _, c in wy], sb)) if rel else \
                (lambda wy, m: used_by([c for _, c in wy], sb, near_m=13.0))      # no relations: wider net
-        kept = [(wy, dr) for (wy, dr), m in zip(rail_all, mem) if keep(wy, m)]
+        kept = [(wy, dr) for (wy, dr), m in zip(rail_all, mem) if keep(wy, m) or any(12.354 < x < 12.414 and 51.343 < y < 51.372 for _, (x,y) in wy)]
         rf, rp = features([wy for wy, _ in kept], "rail", bbox, wdir=[dr for _, dr in kept])
         # tunnel tracks (City Tunnel and its ramps): not drawn, but the trains follow them
         tmem = []
