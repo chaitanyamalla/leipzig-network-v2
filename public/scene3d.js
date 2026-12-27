@@ -303,16 +303,8 @@ function signParts(x, y, z){                                // the round "H": gr
   return out;
 }
 const STOP_MODELS = {
-  tram: () => partsGeometry([[bx(30, 2.3, 0.24, 0, -1.15, 0), "#cfcbc2"], [bx(30, 0.28, 0.02, 0, -0.42, 0.24), "#f6f4ee"], [bx(30, 0.14, 0.02, 0, -0.07, 0.24), "#8d8f90"],
-                             ...shelterParts(-3, -1.35, 0.24), ...shelterParts(6, -1.35, 0.24), ...signParts(13.6, -1.2, 0.24)]),
-  bus:  () => partsGeometry([[bx(13, 2.2, 0.17, 0, -1.1, 0), "#d3cec4"], [bx(13, 0.25, 0.02, 0, -0.35, 0.17), "#f6f4ee"],
-                             ...shelterParts(-1.5, -1.3, 0.17), ...signParts(5.4, -0.9, 0.17)]),
-  pole: () => partsGeometry(signParts(0, -0.6, 0.1)),
-  // a mapped platform: the slab in its real length and width (stretched), and what stands on it
-  slab: () => partsGeometry([[bx(1, 1, 0.2, 0, -0.5, 0), "#cfcbc2"]]),
-  edge: () => partsGeometry([[bx(1, 0.26, 0.02, 0, -0.36, 0.2), "#f6f4ee"], [bx(1, 0.12, 0.02, 0, -0.07, 0.2), "#8d8f90"]]),
-  kit1: () => partsGeometry([...shelterParts(-1.5, -1.35, 0.2), ...signParts(4.6, -1.2, 0.2)]),
-  kit2: () => partsGeometry([...shelterParts(-5, -1.35, 0.2), ...shelterParts(4, -1.35, 0.2), ...signParts(10.5, -1.2, 0.2)]),
+  shelter: () => partsGeometry(shelterParts(0, 0, 0)),
+  pole: () => partsGeometry(signParts(0, 0, 0)),
 };
 function stopList(){
   // direction of travel at each stop: the first metres of the way to the next one
@@ -329,60 +321,45 @@ function stopList(){
       dir.set(key, {a:Math.atan2((q[1] - p[0][1])*C_KY, (q[0] - p[0][0])*C_KX), x:p[0][0], y:p[0][1], s});
     }
   }
-  const out = [];
+  const out = [], used = new Set();
   for (const [key, D] of dir){
     const e = stopIndex.get(key); if (!e || e.type === 2 || !inCity(e.lon, e.lat)) continue;
-    const tram = e.type === 0, rx = Math.sin(D.a), ry = -Math.cos(D.a);           // to the right of the vehicle
-    // beside the track or lane: at the mapped platform when it lies there, otherwise right next to the vehicle
-    const off = (D.s[2] - D.x)*C_KX*rx + (D.s[3] - D.y)*C_KY*ry, side = tram ? clamp(off, 1.6, 3.2) : clamp(off, 3.2, 7);
-    // the platform mapped there (places.json): along the vehicle's way, on its right
-    const X0 = D.x*C_KX, Y0 = D.y*C_KY; let pl = null, bd = 1e9;
-    for (const p of PLACES.stops){
-      const dx = p[0]*C_KX - X0, dy = p[1]*C_KY - Y0; if (Math.abs(dx) > 45 || Math.abs(dy) > 45) continue;
-      const u = dx*-ry + dy*rx, v = dx*rx + dy*ry; if (v < 1.2 || v > (tram ? 8 : 13) || Math.abs(u) > p[3]/2 + 12 || Math.abs(Math.sin(p[2]*Math.PI/180 - D.a)) > 0.3) continue;
-      const c = v + Math.max(0, Math.abs(u) - p[3]/2)*0.7 + (tram && !p[5] ? 3 : 0); if (c < bd){ bd = c; pl = p; }
-    }
-    out.push({kind:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", a:D.a, pl,
-              kind0:tram ? "tram" : e.deps.length > 70 ? "bus" : "pole", X:D.x*C_KX, Y:D.y*C_KY, rx, ry, side,
-              ...mercOrigin(D.x + rx*side/C_KX, D.y + ry*side/C_KY)});
+    // its fixed place (stops.json): platform, shelters and sign were laid out beside the real street and track
+    let f = null, bd = 30; for (const s of PLACES.fit.get(e.name) || []){ const d = Math.hypot((s[1] - D.x)*C_KX, (s[2] - D.y)*C_KY); if (d < bd && Math.cos(s[3]*Math.PI/180 - D.a) > 0.5){ bd = d; f = s; } }
+    if (f){ if (used.has(f)) continue; used.add(f); out.push(fixedStop(f)); continue; }
+    if (PLACES.fit.has(e.name)) continue;
+    const tram = e.type === 0, rx = Math.sin(D.a), ry = -Math.cos(D.a);           // a new stop: only the sign, to the right of the vehicle
+    out.push({kind:"pole", a:D.a, X:D.x*C_KX, Y:D.y*C_KY, rx, ry, side:tram ? 1.6 : 3.2, ...mercOrigin(D.x, D.y)});
   }
-  // one platform per place (several entries can describe the same one)
-  const kept = [];
-  for (const s of out.sort((a, b) => (a.kind === "tram" ? 0 : 1) - (b.kind === "tram" ? 0 : 1)))
-    if (!kept.some(k => (s.pl && k.pl === s.pl) || Math.abs(k.x - s.x) < 2*18*s.m && Math.hypot(k.x - s.x, k.y - s.y) < (k.kind === "tram" && s.kind === "tram" ? 14 : 18)*s.m
-                        && Math.cos(k.a - s.a) > 0.3)) kept.push(s);
-  return kept;
+  return out;
 }
-// Move a stop off the road: the platform stays beside the track if there is room; otherwise a shelter or just the
-// sign goes to the pavement. Done once the streets around it are loaded (they are drawn wider than a line).
-const STOP_FORM = {tram:[[-14, -9, -4, 0, 4, 9, 14], [0.25, 1.2, 2.2]], bus:[[-6, -3, 0, 3, 6], [0.3, 1.2, 2.1]], pole:[[0], [0.5]]};
+function fixedStop([, lon, lat, deg, z, h, rings, shelters, sign, wait]){
+  const G = mercOrigin(lon, lat), A = d => d*Math.PI/180, H = z/100 + h/100, at = (x, y) => ({x:G.x + x/100*G.m, y:G.y - y/100*G.m});
+  return {kind:"fixed", ...G, a:A(deg), z:z/100, h:h/100, H, m:G.m, sign:at(...sign), shelters:shelters.map(([x, y, d]) => ({...at(x, y), a:A(d)})),
+          rings:rings.map(r => { const o = []; let x = 0, y = 0; for (let i = 0; i < r.length; i += 2){ x += r[i]; y += r[i+1]; o.push([x/100, y/100]); } return o; }),
+          wait:wait.reduce((o, v, i) => { if (i % 2) o[o.length - 1].push(v/100); else o.push([v/100]); return o; }, [])};
+}
+// a new stop without a fixed place: the sign on the nearest free spot beside the street, once the streets around it are loaded
 function settleStop(s){
-  if (!CITYLOOK.s.reg) return; const v = streetVer(s.X, s.Y, 60); if (s.sv === v) return; s.sv = v;
-  const was0 = s.kind + s.x + s.hide;
-  if (s.pl && fitPlatform(s)){ if (was0 !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true; return; }
-  const free = (kind, side) => { const [U, V] = STOP_FORM[kind], fx = -s.ry, fy = s.rx; let bad = 0;
-    for (const u of U) for (const w of V){ const x = s.X + s.rx*(side + w) + fx*u, y = s.Y + s.ry*(side + w) + fy*u; if (segAt(x, y, 0.15, isRoad) || segAt(x, y, -0.1, isTrack)) bad++; }
-    return bad <= (kind === "tram" ? 1 : 0); };
-  let got = null;
-  const tries = s.kind0 === "tram" ? [["tram", s.side, s.side + 1.6], ["bus", 1.6, 13], ["pole", 1.6, 15]] : s.kind0 === "bus" ? [["bus", s.side, 11], ["pole", 2, 13]] : [["pole", s.side, 13]];
-  for (const [kind, a, b] of tries){ for (let d = a; d <= b + 0.01 && !got; d += 0.4) if (free(kind, d)) got = [kind, d]; if (got) break; }
-  const was = s.kind + s.x + s.hide; s.hide = !got;
-  if (got){ s.kind = got[0]; Object.assign(s, mercOrigin((s.X + s.rx*got[1])/C_KX, (s.Y + s.ry*got[1])/C_KY)); }
-  if (was !== s.kind + s.x + s.hide) CITYLOOK.s.changed = true;                      // people and parked cars follow
+  if (s.kind === "fixed" || !CITYLOOK.s.reg) return; const v = streetVer(s.X, s.Y, 60); if (s.sv === v) return; s.sv = v;
+  const was = s.x + "" + s.hide; s.hide = true;
+  for (let d = s.side; d <= 14; d += 0.4){ const x = s.X + s.rx*d, y = s.Y + s.ry*d; if (segAt(x, y, 0.5, r => isRoad(r) || isTrack(r))) continue; s.hide = false; Object.assign(s, mercOrigin(x/C_KX, y/C_KY)); break; }
+  if (was !== s.x + "" + s.hide) CITYLOOK.s.changed = true;                          // people and parked cars follow
 }
-// the mapped platform, as wide as the space beside the drawn streets and tracks allows
-function fitPlatform(s){
-  const [lon, lat, , len0, w0] = s.pl, A0 = s.pl[2]*Math.PI/180, a = Math.cos(A0 - s.a) < 0 ? A0 + Math.PI : A0, fx = Math.cos(a), fy = Math.sin(a), rx = fy, ry = -fx, len = Math.min(len0, 60); let cx = lon*C_KX, cy = lat*C_KY;
-  const ok = (v, L) => { let bad = 0; for (let k = -4; k <= 4; k++){ const u = k/8*L*0.96, x = cx + fx*u + rx*v, y = cy + fy*u + ry*v; if (segAt(x, y, 0.12, isRoad) || segAt(x, y, 0.05, isTrack)) bad++; } return bad === 0; };
-  for (const [q, sh] of [[1, 0], [0.75, 0], [0.75, 0.125], [0.75, -0.125], [0.5, 0], [0.5, 0.25], [0.5, -0.25]]){ const L = len*q; if (L < 5) break;      // the whole platform, or the part of it that has room
-    cx = lon*C_KX + fx*len*sh; cy = lat*C_KY + fy*len*sh;
-    const lim = Math.max(w0, 2.4)/2 + 0.9, runs = []; let cur = null;
-    for (let v = -lim; v <= lim + 1e-6; v += 0.2){ if (ok(v, L)){ if (cur) cur[1] = v; else runs.push(cur = [v, v]); } else cur = null; }
-    const r = runs.filter(r => r[1] - r[0] >= 1.35).sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0]; if (!r) continue;
-    let [v0, v1] = r; const W = Math.min(v1 - v0, Math.max(w0, 2.2)), m = clamp(0, v0 + W/2, v1 - W/2);
-    v0 = m - W/2; s.kind = "real"; s.hide = false; s.a = a; s.len = L; s.w = W; Object.assign(s, mercOrigin((cx + rx*v0)/C_KX, (cy + ry*v0)/C_KY)); return true;
+// all platforms at the stops of trams and buses, one mesh
+function stopSlabs(list){
+  const O = mercOrigin(12.37, 51.34), pos = [], col = [], TOP = [0.81, 0.795, 0.76], SIDE = [0.60, 0.59, 0.57], LINE = [0.965, 0.955, 0.93];
+  const tri = (a, b, c, k) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) col.push(...k); };
+  for (const s of list){ if (!s.rings?.length) continue; const k = s.m/O.m, X = (s.x - O.x)/O.m, Y = -(s.y - O.y)/O.m, V = s.rings.map(r => r.map(p => new THREE.Vector2(X + p[0]*k, Y + p[1]*k)));
+    if (THREE.ShapeUtils.isClockWise(V[0])) V[0].reverse(); for (const h of V.slice(1)) if (!THREE.ShapeUtils.isClockWise(h)) h.reverse();
+    const all = V.flat(), z = s.H + 0.03; for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(V[0], V.slice(1))) tri([all[a].x, all[a].y, z], [all[b].x, all[b].y, z], [all[c].x, all[c].y, z], TOP);
+    const f = [Math.cos(s.a), Math.sin(s.a)];
+    V.forEach((r, n) => r.forEach((p, i) => { const q = r[(i + 1) % r.length], L = Math.hypot(q.x - p.x, q.y - p.y); if (L < 0.02) return; tri([p.x, p.y, s.z - 0.1], [q.x, q.y, s.z - 0.1], [q.x, q.y, z], SIDE); tri([p.x, p.y, s.z - 0.1], [q.x, q.y, z], [p.x, p.y, z], SIDE);
+      const d = [(q.x - p.x)/L, (q.y - p.y)/L]; if (n || L < 3 || d[0]*f[0] + d[1]*f[1] > -0.9) return;                       // the white line along the edge where one gets in
+      const a = t => [p.x + d[0]*t - d[1]*0.42, p.y + d[1]*t + d[0]*0.42, z + 0.012], b = t => [p.x + d[0]*t - d[1]*0.62, p.y + d[1]*t + d[0]*0.62, z + 0.012]; tri(a(0.6), a(L - 0.6), b(L - 0.6), LINE); tri(a(0.6), b(L - 0.6), b(0.6), LINE); }));
   }
-  return false;
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide})); m.frustumCulled = false; m.O = O; return m;
 }
 /* ---------------- S-Bahn platforms above ground: along the real track, beside it where there is room ---------------- */
 const PLAT = {list:null, from:null};
@@ -448,10 +425,15 @@ function mappedMesh(pl){
   const W = (u, v, h) => [u*c - v*s, u*s + v*c, h];
   const box = (a0, a1, b0, b1, z0, z1, k) => { const dk = k.map(v => v*0.8); quad(W(a0, b0, z1), W(a1, b0, z1), W(a1, b1, z1), W(a0, b1, z1), k); quad(W(a0, b0, z0), W(a1, b0, z0), W(a1, b1, z0), W(a0, b1, z0), dk);
     for (const [x0, y0, x1, y1] of [[a0, b0, a1, b0], [a1, b0, a1, b1], [a1, b1, a0, b1], [a0, b1, a0, b0]]) quad(W(x0, y0, z0), W(x1, y1, z0), W(x1, y1, z1), W(x0, y0, z1), dk); };
-  const mid = (u0 + u1)/2, roof = Math.min(40, len*0.3), sg = [];
-  for (let u = mid - roof/2; u < mid + roof/2 - 1; u += 8){ const e = Math.min(u + 8, mid + roof/2), m = at((u + e)/2); if (!m || m.w < 2) continue; const b = m.z + H, h = Math.min(1.9, m.w*0.42); box(u, e, m.v - h, m.v + h, b + 3.1, b + 3.25, [0.34, 0.38, 0.42]); for (const x of [u + 1, e - 1]) box(x - 0.08, x + 0.08, m.v - 0.08, m.v + 0.08, b, b + 3.1, [0.45, 0.48, 0.51]); box((u + e)/2 - 1, (u + e)/2 + 1, m.v - 0.22, m.v + 0.22, b + 0.42, b + 0.5, [0.60, 0.42, 0.26]); }
-  for (let u = u0 + 6; u < u1 - 4; u += 24){ if (Math.abs(u - mid) < roof/2 + 1) continue; const m = at(u); if (!m || m.w < 1.2) continue; const b = m.z + H; box(u - 0.06, u + 0.06, m.v - 0.06, m.v + 0.06, b, b + 4.4, [0.40, 0.43, 0.46]); box(u - 0.1, u + 0.1, m.v - 0.6, m.v + 0.6, b + 4.35, b + 4.45, [0.80, 0.81, 0.80]); }
-  for (const f of [0.14, 0.5, 0.86]){ const m = at(u0 + len*f + (f === 0.5 ? 3.6 : 0)); if (m && m.w > 1.2) sg.push([u0 + len*f + (f === 0.5 ? 3.6 : 0), m]); }
+  // lamps and name boards stand beside stairs and footbridges, not in them
+  const inWay = (u, v) => { const x = u*c - v*s + pl.ox, y = u*s + v*c + pl.oy; return (BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(e => { if (e.k !== "path" || !e.prof) return false; const t = Math.max(0, Math.min(e.len, (x - e.ax)*e.dx + (y - e.ay)*e.dy)); return Math.hypot(e.ax + e.dx*t - x, e.ay + e.dy*t - y) < 1.9; }); };
+  const clear = (u, half) => { for (const d of [0, 4, -4, 7, -7, 10, -10]){ const m = u + d > u0 + 2 && u + d < u1 - 2 && at(u + d); if (m && m.w > 1.2 && ![-half, 0, half].some(e => inWay(u + d + e, m.v))) return [u + d, m]; } return null; };
+  const mid = (u0 + u1)/2, sg = [], roofs = [];          // roofs only where the surface scan shows one (stops.json)
+  for (const r of PLACES.roofs){ const q = [1, 3, 5, 7].map(i => { const [x, y] = brXY(r[i]/1e6, r[i+1]/1e6), X = x - pl.ox, Y = y - pl.oy; return [X*c + Y*s, Y*c - X*s]; }), U0 = Math.min(...q.map(p => p[0])), U1 = Math.max(...q.map(p => p[0])), V0 = Math.min(...q.map(p => p[1])), V1 = Math.max(...q.map(p => p[1])), m = at((U0 + U1)/2); if (m && Math.abs((V0 + V1)/2 - m.v) < m.w/2) roofs.push([U0, U1, V0, V1, r[0]/100, m]); }
+  for (const [a, b, v0, v1, h, m0] of roofs){ const N = Math.max(1, Math.round((b - a)/8)), w = (b - a)/N, v = (v0 + v1)/2;
+    for (let k = 0; k < N; k++){ const u = a + k*w, m = at(u + w/2) || m0, z = m.z + H; box(u, u + w, v0, v1, z + h - 0.15, z + h, [0.34, 0.38, 0.42]); for (const x of [u + 0.6, u + w - 0.6]) box(x - 0.08, x + 0.08, v - 0.08, v + 0.08, z, z + h - 0.15, [0.45, 0.48, 0.51]); if (w > 4) box(u + w/2 - 1, u + w/2 + 1, v - 0.22, v + 0.22, z + 0.42, z + 0.5, [0.60, 0.42, 0.26]); } }
+  for (let q = u0 + 6; q < u1 - 4; q += 24){ const f = clear(q, 0); if (!f) continue; const [u, m] = f; if (roofs.some(r => u > r[0] - 1 && u < r[1] + 1)) continue; const b = m.z + H; box(u - 0.06, u + 0.06, m.v - 0.06, m.v + 0.06, b, b + 4.4, [0.40, 0.43, 0.46]); box(u - 0.1, u + 0.1, m.v - 0.6, m.v + 0.6, b + 4.35, b + 4.45, [0.80, 0.81, 0.80]); }
+  for (const f of [0.14, 0.5, 0.86]){ const k = clear(u0 + len*f + (f === 0.5 ? 3.6 : 0), 1.7); if (k) sg.push(k); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
   const G = new THREE.Group(), body = new THREE.Mesh(g, PLAT.mat || (PLAT.mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide}))); body.frustumCulled = false; G.add(body);
   if (pl.name && sg.length){
@@ -507,21 +489,18 @@ function placeStops3D(L, o, m0){
     }
     L.stopTmp = {m:new THREE.Matrix4(), q:new THREE.Quaternion(), v:new THREE.Vector3(), s:new THREE.Vector3(), z:new THREE.Vector3(0, 0, 1)};
   }
-  const n = {tram:0, bus:0, pole:0, slab:0, edge:0, kit1:0, kit2:0}, on = map.getZoom() >= 15.4 && state.opts.stops && state.data && stopIndex.size;
+  const n = {shelter:0, pole:0}, on = map.getZoom() >= 15.4 && state.opts.stops && state.data && stopIndex.size;
   if (on){
-    if (STOPS3D.from !== state.data && PLACES.ready){ STOPS3D.from = state.data; STOPS3D.list = stopList(); }
+    if (STOPS3D.from !== state.data && PLACES.ready){ STOPS3D.from = state.data; STOPS3D.list = stopList(); if (L.slabs){ L.scene.remove(L.slabs); L.slabs.geometry.dispose(); } L.scene.add(L.slabs = stopSlabs(STOPS3D.list)); }
     const T = L.stopTmp, R = phoneish() ? 900 : 1500;
+    const put = (kind, p, a, z, k) => { if (n[kind] >= 160) return; T.q.setFromAxisAngle(T.z, a); T.v.set((p.x - o.x)/m0, -(p.y - o.y)/m0, z); T.s.set(k, k, k); L.stops3d[kind].setMatrixAt(n[kind]++, T.m.compose(T.v, T.q, T.s)); };
     for (const s of STOPS3D.list || []){
-      const x = (s.x - o.x)/m0, y = -(s.y - o.y)/m0;
-      if (x*x + y*y > R*R) continue;
-      settleStop(s); if (s.hide || n[s.kind] >= 160) continue;
-      if (s.kind === "real"){
-        const k = s.m/m0, put = (kind, sx, sy, back) => { if (n[kind] >= 160) return; T.q.setFromAxisAngle(T.z, s.a); T.v.set(x + Math.sin(s.a)*back*k, y - Math.cos(s.a)*back*k, 0.1); T.s.set(sx*k, sy*k, k); L.stops3d[kind].setMatrixAt(n[kind]++, T.m.compose(T.v, T.q, T.s)); };
-        put("slab", s.len, s.w, 0); put("edge", s.len, 1, 0); if (s.kind0 !== "pole" || s.len > 9) put(s.len >= 24 ? "kit2" : s.len >= 11 ? "kit1" : "pole", 1, 1, s.len >= 11 ? s.w - 2.3 : 0); else put("pole", 1, 1, 0); continue; }
-      const k = s.m/m0; T.q.setFromAxisAngle(T.z, s.a); T.v.set((s.x - o.x)/m0, -(s.y - o.y)/m0, 0.1); T.s.set(k, k, k);
-      L.stops3d[s.kind].setMatrixAt(n[s.kind]++, T.m.compose(T.v, T.q, T.s));
+      const x = (s.x - o.x)/m0, y = -(s.y - o.y)/m0, k = s.m/m0; if (x*x + y*y > R*R) continue;
+      if (s.kind === "fixed"){ put("pole", s.sign, s.a, s.H + 0.03, k); for (const q of s.shelters) put("shelter", q, q.a, s.H + 0.03, k); continue; }
+      settleStop(s); if (!s.hide) put("pole", s, s.a, 0.1, k);
     }
   }
+  if (L.slabs){ const O = L.slabs.O, k = O.m/m0; L.slabs.visible = !!on; L.slabs.position.set((O.x - o.x)/m0, -(O.y - o.y)/m0, 0); L.slabs.scale.setScalar(k); }
   placePlatforms(L, o, m0);
   for (const k in n){ L.stops3d[k].count = n[k]; L.stops3d[k].instanceMatrix.needsUpdate = true; }
 }

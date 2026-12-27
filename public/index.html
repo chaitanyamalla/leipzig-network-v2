@@ -1030,9 +1030,10 @@ fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   brDecode(d.items); BRIDGES.items = d.items; brIndex(); TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
-const PLACES = {ready:false, stops:[], grid:new Map()};
-fetch("places.json").then(r => r.ok ? r.json() : null).catch(() => null).then(d => {
-  if (d){ PLACES.stops = d.stops;
+const PLACES = {ready:false, fit:new Map(), roofs:[], grid:new Map()};
+Promise.all(["places.json", "stops.json"].map(f => fetch(f).then(r => r.ok ? r.json() : null).catch(() => null))).then(([d, e]) => {
+  if (e){ PLACES.roofs = e.roofs; for (const s of e.stops){ let l = PLACES.fit.get(s[0]); if (!l) PLACES.fit.set(s[0], l = []); l.push(s); } }          // every stop in its place (scripts/build_stops.py)
+  if (d){ if (e){ d.shelter.push(...e.hide); d.roof.push(...e.canopy); }
     for (const k of ["shelter", "roof"]) for (let i = 0; i < d[k].length; i += 2){ const key = Math.floor(d[k][i]*500) + "," + Math.floor(d[k][i+1]*800); let l = PLACES.grid.get(key); if (!l) PLACES.grid.set(key, l = []); l.push([d[k][i], d[k][i+1], k]); } }
   PLACES.ready = true; if (typeof cityResetBuildings === "function") cityResetBuildings(); bldgShadowData.stale = COL.stale = true; repaint();
 });
@@ -1183,7 +1184,7 @@ function buildBridgeMesh(L, list){
       continue;
     }
     if (it.b === 16){                                              // several decks side by side or meeting: one bridge with one outer edge
-      const v = it.xy, S = 0.13, H = it.k === "rail" ? 1.35 : 1.1, top = it.k === "rail" ? GROUND.rail : [0.80,0.79,0.76], z = i => it.p[i][2] - S;
+      const v = it.xy, S = 0.13, H = it.th || (it.k === "rail" ? 1.35 : 1.1), top = it.k === "rail" ? GROUND.rail : [0.80,0.79,0.76], z = i => it.p[i][2] - S;
       for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [it.t[i], it.t[i+1], it.t[i+2]]; tri([...v[a], z(a)], [...v[b], z(b)], [...v[c], z(c)], top); tri([...v[a], z(a) - H], [...v[c], z(c) - H], [...v[b], z(b) - H], BR_UNDER); }
       const lip = BR_SIDE.map(v => Math.min(1, v*1.07));
       it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])), h = ring.map(p => p[2] - S), n = q.length; let turn = 0; for (let i = 0; i + 1 < n; i++) turn += q[i][0]*q[i+1][1] - q[i+1][0]*q[i][1]; const w = (turn > 0) === (k === 0) ? 1 : -1;
@@ -1208,8 +1209,32 @@ function buildBridgeMesh(L, list){
       for (const i of [0, N]) for (const m of [-M - 1.6, M + 1.6]) for (const k of [0, 1, 2, 3]){ const s = [[1.3, 1.1], [-1.3, 1.1], [-1.3, -1.1], [1.3, -1.1]], P2 = (j, h) => { const q = at(i, m + s[j % 4][1], h); return [q[0] + dx*s[j % 4][0], q[1] + dy*s[j % 4][0], q[2]]; }; quad(P2(k, -z0), P2(k + 1, -z0), P2(k + 1, 1.5), P2(k, 1.5), BR_WALL); if (!k) quad(P2(0, 1.5), P2(1, 1.5), P2(2, 1.5), P2(3, 1.5), BR_SIDE); }          // stone piers at its feet
       continue;
     }
+    if (it.b === 19){                                              // stairs (or a ramp on a platform): treads, side beams, handrails, posts
+      const v = it.xy, n = v.length, M = it.w/2, STEP = [0.70,0.69,0.67], RISE = [0.50,0.49,0.47], dir = i => { const a = v[Math.max(0, i - 1)], b = v[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1])/l, (b[0] - a[0])/l]; }, N = v.map((_, i) => dir(i));
+      const at = (i, t, m) => [v[i][0] + (v[i+1][0] - v[i][0])*t + (N[i][0] + (N[i+1][0] - N[i][0])*t)*m, v[i][1] + (v[i+1][1] - v[i][1])*t + (N[i][1] + (N[i+1][1] - N[i][1])*t)*m];
+      for (let i = 0; i + 1 < n; i++){
+        const z0 = it.p[i][2], z1 = it.p[i+1][2], dz = z1 - z0, len = Math.hypot(v[i+1][0] - v[i][0], v[i+1][1] - v[i][1]), k = it.r || Math.abs(dz) < 0.3*Math.min(1, len) || Math.abs(dz)/len < 0.12 ? 0 : Math.max(1, Math.round(Math.abs(dz)/0.18)), E = 0.04, low = Math.min(it.d[i], it.d[i+1])/50;
+        if (!k) quad([...at(i, 0, -M), z0 + E], [...at(i + 1 < n ? i : i, 1, -M), z1 + E], [...at(i, 1, M), z1 + E], [...at(i, 0, M), z0 + E], STEP);
+        else for (let j = 0; j < k; j++){ const a = j/k, b = (j + 1)/k, zt = z0 + dz*(dz > 0 ? b : a) + E, zb = z0 + dz*(dz > 0 ? a : b) + E, r = dz > 0 ? a : b;          // a tread lies at the height of its upper end, the riser at its lower one
+          quad([...at(i, a, -M), zt], [...at(i, b, -M), zt], [...at(i, b, M), zt], [...at(i, a, M), zt], STEP); quad([...at(i, r, -M), zb], [...at(i, r, M), zb], [...at(i, r, M), zt], [...at(i, r, -M), zt], RISE); }
+        for (const m of [-M, M]){                                  // the beam: down to the ground where the stair is low, else 45 cm thick
+          const u0 = Math.max(z0 - 0.45, Math.min(z0, it.d[i]/50 - 0.1)), u1 = Math.max(z1 - 0.45, Math.min(z1, it.d[i+1]/50 - 0.1)); quad([...at(i, 0, m), u0], [...at(i, 1, m), u1], [...at(i, 1, m), z1 + 0.24], [...at(i, 0, m), z0 + 0.24], BR_SIDE);
+          const w = m > 0 ? m - 0.14 : m + 0.14; quad([...at(i, 0, w), z0], [...at(i, 1, w), z1], [...at(i, 1, w), z1 + 0.24], [...at(i, 0, w), z0 + 0.24], BR_SIDE); quad([...at(i, 0, m), z0 + 0.24], [...at(i, 1, m), z1 + 0.24], [...at(i, 1, w), z1 + 0.24], [...at(i, 0, w), z0 + 0.24], BR_SIDE);
+          fence([...at(i, 0, (m + w)/2), z0 + 0.2], [...at(i, 1, (m + w)/2), z1 + 0.2], 0.85); }
+        quad([...at(i, 0, M), z0 - 0.42], [...at(i, 1, M), z1 - 0.42], [...at(i, 1, -M), z1 - 0.42], [...at(i, 0, -M), z0 - 0.42], BR_UNDER);
+        for (let q = 0, c = Math.floor(len/5); q < c; q++){ const t = (q + 1)/(c + 1), g = (it.d[i] + (it.d[i+1] - it.d[i])*t)/50, z = z0 + dz*t - 0.4; if (z - g < 1) continue;
+          const [x, y] = at(i, t, 0), e = 0.16; for (const [a, b] of [[[-e, -e], [e, -e]], [[e, -e], [e, e]], [[e, e], [-e, e]], [[-e, e], [-e, -e]]]) quad([x + a[0], y + a[1], g], [x + b[0], y + b[1], g], [x + b[0], y + b[1], z], [x + a[0], y + a[1], z], BR_SIDE); }
+      }
+      continue;
+    }
+    if (it.b === 20){                                              // a lift: glass tower in a steel frame
+      const [x, y] = it.xy[0], M = it.w/2, z0 = it.d[0]/50 - 0.1, z1 = it.p[0][2] + 2.9, a = it.a || 0, c = Math.cos(a), s = Math.sin(a), P3 = (u, w, z) => [x + c*u - s*w, y + s*u + c*w, z], GL = [0.62,0.74,0.80], ST = [0.36,0.39,0.42];
+      const box = (r, u, w, h0, h1, col) => { const q = [[-r, -r], [r, -r], [r, r], [-r, r]]; for (let k = 0; k < 4; k++){ const A = q[k], B = q[(k + 1) % 4]; quad(P3(u + A[0], w + A[1], h0), P3(u + B[0], w + B[1], h0), P3(u + B[0], w + B[1], h1), P3(u + A[0], w + A[1], h1), col); } quad(...q.map(e => P3(u + e[0], w + e[1], h1)), col); };
+      box(M, 0, 0, z0, z1, GL); for (const u of [-M, M]) for (const w of [-M, M]) box(0.09, u, w, z0, z1 + 0.05, ST); for (let z = z0 + 0.35; z < z1; z += 2.4) box(M + 0.04, 0, 0, z - 0.06, z + 0.06, ST); box(M + 0.18, 0, 0, z1, z1 + 0.22, ST);
+      continue;
+    }
     if (it.b === 17){                                              // wall or steep edge between two levels of ground
-      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], w = it.c === "wall", c = w ? BR_WALL : GROUND.bank, T = w ? 0.06 : -0.1; quad([...a, it.d[i]/50 - 0.2], [...b, it.d[i+1]/50 - 0.2], [...b, z1 + T], [...a, z0 + T], c); if (it.f && it.f[i]) fence([...a, z0 + T], [...b, z1 + T], 1.0); }
+      for (let i = 0; i + 1 < it.xy.length; i++){ const a = it.xy[i], b = it.xy[i+1], z0 = it.p[i][2], z1 = it.p[i+1][2], w = it.c === "wall", c = w ? BR_WALL : GROUND[it.c], T = w ? 0.06 : -0.1; quad([...a, it.d[i]/50 - 0.2], [...b, it.d[i+1]/50 - 0.2], [...b, z1 + T], [...a, z0 + T], c); if (it.f && it.f[i]) fence([...a, z0 + T], [...b, z1 + T], 1.0); }
       continue;
     }
     if (it.b === 12){                                              // piers
@@ -1239,7 +1264,7 @@ function buildBridgeMesh(L, list){
       continue;
     }
     if (it.b === 7){                                               // street-level slab over a cutting: a whole junction in one piece
-      const v = it.xy, Z = 0.04, U = -0.95, PAVE = [0.80,0.79,0.76];
+      const v = it.xy, Z = 0.04, U = 0.05 - (it.th || 1), PAVE = [0.80,0.79,0.76];
       for (let i = 0; i < it.t.length; i += 3){ const [a, b, c] = [v[it.t[i]], v[it.t[i+1]], v[it.t[i+2]]]; tri([...a, Z], [...b, Z], [...c, Z], PAVE); tri([...a, U], [...c, U], [...b, U], BR_UNDER); }
       it.e.forEach((ring, k) => { const q = ring.map(p => brXY(p[0], p[1])); for (let i = 0; i + 1 < q.length; i++){ quad([...q[i], U], [...q[i+1], U], [...q[i+1], Z], [...q[i], Z], BR_SIDE); if (it.f[k][i]) fence([...q[i], Z], [...q[i+1], Z], 1.05); } });
       continue;
@@ -1287,7 +1312,7 @@ function buildBridgeMesh(L, list){
     const rails = it.k === "tram" || it.k === "rail";
     if (it.b === 1){
       if (it.m){ if (rails) for (let i = 0; i < n - 1; i++) for (const r of [0.72, -0.72]) quad(off(i, r + 0.05, pts[i][2] + 0.03), off(i, r - 0.05, pts[i][2] + 0.03), off(i+1, r - 0.05, pts[i+1][2] + 0.03), off(i+1, r + 0.05, pts[i+1][2] + 0.03), BR_STEEL); continue; }      // its body is part of a merged bridge
-      const t = it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8;
+      const t = it.th || (it.k === "rail" ? 1.3 : it.k === "road" ? 1.0 : 0.8);
       for (let i = 0; i < n - 1; i++){
         const z0 = pts[i][2], z1 = pts[i+1][2];
         quad(off(i, h, z0), off(i, -h, z0), off(i+1, -h, z1), off(i+1, h, z1), top);                     // deck
@@ -1591,7 +1616,7 @@ const vehicleLayer = {
       if (scaleXYZ) sc.set(k*scaleXYZ[0], k*scaleXYZ[1], k*scaleXYZ[2]);
       else sc.set(s, s, s);
       m4.compose(v, q, sc);
-      pool.setMatrixAt(counts[part]++, m4);
+      pool.setMatrixAt(counts[part]++, m4); near = part === base;
       const sp = castShadows && this.shadowPools[base];
       if (sp && shadowCounts[base] < MODELS[base].cap){
         this.sm4.copy(m4).premultiply(this.P);
@@ -1609,6 +1634,7 @@ const vehicleLayer = {
     }
     CAR_RECTS.length = 0; TRAM_AHEAD.length = 0;                 // solid bodies for the walk/drive mode
     const BKIND = {0:"tram", 2:"rail", 3:"road"};
+    let near = false; if (typeof signStart === "function") signStart(this);
     const placeCar = (model, veh, centre, half, flip) => {
       const f = pointOnTrip(veh, (centre + half)*zoomScale), r = pointOnTrip(veh, (centre - half)*zoomScale);
       let brg = bearingOf([r.lon, r.lat], [f.lon, f.lat]);
@@ -1621,7 +1647,8 @@ const vehicleLayer = {
       }
       const pitch = Math.max(-0.12, Math.min(0.12, Math.atan2(flip ? -dz : dz, span)));
       if (flip) brg = (brg + 180) % 360;
-      if (!hidden) put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
+      near = false; if (!hidden) put(model, (f.lon + r.lon)/2, (f.lat + r.lat)/2, brg, zc, null, pitch);
+      if (near && typeof signPut === "function") signPut(this, model, veh, m4);          // the line number on its front
       const d = this.bodyDims[model];
       if (d) CAR_RECTS.push({lon:(f.lon + r.lon)/2, lat:(f.lat + r.lat)/2, brg, hl:d.hl*zoomScale, hw:d.hw*zoomScale});
       return brg;
@@ -1655,6 +1682,7 @@ const vehicleLayer = {
     for (const [name, pool] of Object.entries(this.pools)){
       sendInstances(pool, counts[name]);
     }
+    if (typeof signEnd === "function") signEnd(this);
     for (const [name, gm] of Object.entries(this.glow)) gm.count = atm.windows > 0.02 ? counts[name] : 0, gm.visible = gm.count > 0;
     for (const [name, sp] of Object.entries(this.shadowPools)){
       sendInstances(sp, castShadows ? shadowCounts[name] : 0);
@@ -2777,7 +2805,7 @@ function offRoad(list){
   return list.filter(t => {
     let x = t.lon*TREE_KX, y = t.lat*TREE_KY, h = segAt(x, y, 0.9, r => r.kind !== "path"); if (!h) return true;
     const {s, d} = h, side = (x - s.ax)*s.dy - (y - s.ay)*s.dx > 0 ? 1 : -1, mv = 1 - d; if (mv > 2.8) return false;
-    x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path")) return false;
+    x += s.dy*side*mv; y -= s.dx*side*mv; if (segAt(x, y, 0.7, r => r.kind !== "path") || segAt(x, y, 0.4*t.h*Math.min(1, Math.pow(15/t.h, 0.4)) + 0.2, isTrack)) return false;          // nor its crown over a track
     t.lon = x/TREE_KX; t.lat = y/TREE_KY; const mc = maplibregl.MercatorCoordinate.fromLngLat({lng:t.lon, lat:t.lat}, 0); t.mx = mc.x; t.my = mc.y; t.z = groundZ(t.lon, t.lat) || 0; return true;
   });
 }

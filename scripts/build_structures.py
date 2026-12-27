@@ -26,7 +26,8 @@ from shapely.ops import unary_union
 
 LAT0, LON0 = 51.34, 12.37
 KY, KX = 110574.0, 111320.0*math.cos(math.radians(LAT0))
-H = json.load(open(sys.argv[1]))["lines"]; W0 = json.load(open(sys.argv[2])); T = json.load(open(sys.argv[3]))
+H = [l for l in json.load(open(sys.argv[1]))["lines"] if l.get("n") != "Südsehne"];          # (that railway is long gone)
+W0 = json.load(open(sys.argv[2])); T = json.load(open(sys.argv[3]))
 OMT = {"motorway": 13, "trunk": 12, "primary": 11, "secondary": 9.5, "tertiary": 8, "service": 4.2}
 WALK = {"primary": 2.8, "secondary": 2.6, "tertiary": 2.4, "service": 0, "motorway": 0, "trunk": 0}
 width = lambda l: {"rail": 4.4, "tram": 3.0}.get(l["k"]) or ((3.0 if l["c"] != "steps" else 2.4) if l["k"] == "path" else OMT.get(l["c"], 6.5) + 2*WALK.get(l["c"], 2.1))

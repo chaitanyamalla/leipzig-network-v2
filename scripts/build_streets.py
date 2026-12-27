@@ -93,7 +93,16 @@ def even(e, share=.3):                                          # one calm line 
 class Raised:
     TOL = {"rail": 3.6, "tram": 3.4, "path": 2.4, "road": 6}
     def __init__(s, items):
-        s.k = {}; cut, slab, deck, G = [], [], [], defaultdict(list)
+        s.k = {}; cut, slab, deck, G = [], [], [], defaultdict(list); top = []          # top: every surface something can lie on, as triangles
+        for it in items:
+            if it["b"] not in (1, 7, 11, 16) or it["b"] == 1 and (it.get("h") or it.get("m")): continue
+            q = np.array(it["q"], float).reshape(-1, 3).cumsum(0)*[KX/1e6, KY/1e6, 1/50]
+            if it["b"] == 1:
+                for a, b in zip(q, q[1:]):
+                    L = math.hypot(b[0] - a[0], b[1] - a[1])
+                    if L > .05: n = np.array([a[1] - b[1], b[0] - a[0], 0])/L*it["w"]/2; top += [[a - n, b - n, b + n], [a - n, b + n, a + n]]
+            else: t = np.array(it["t"]).reshape(-1, 3).copy(); t[:, 0] = t[:, 0].cumsum(); t[:, 1] += t[:, 0]; t[:, 2] += t[:, 0]; top += list(q[t])
+        top = np.array(top); a = (top[:, 1, 0] - top[:, 0, 0])*(top[:, 2, 1] - top[:, 0, 1]) - (top[:, 1, 1] - top[:, 0, 1])*(top[:, 2, 0] - top[:, 0, 0]); s.top = top[abs(a) > .02]; s.topt = STRtree(shapely.polygons(s.top[:, :, :2]))
         for it in items:
             if it["b"] not in (1, 7, 8, 11): continue
             q = np.array(it["q"], float).reshape(-1, 3).cumsum(0)*[KX/1e6, KY/1e6, 1/50]
@@ -118,6 +127,14 @@ class Raised:
                 if k != kind and not (best[i[n]] == 1e9 and Z[n] > .2): continue
                 if D[n] < best[i[n]]: best[i[n]] = D[n] if k == kind else 1e9; out[i[n]] = Z[n]
         return out
+    def carried(s, g, z):                                        # the part of this pavement (z: its height at points) that a deck or the ground carries
+        i = s.topt.query(g, predicate="intersects"); w = []
+        if len(i):
+            c = shapely.intersection(s.topt.geometries[i], g); m = shapely.area(c) > .01; i, c = i[m], c[m]
+        if len(i):
+            q = shapely.get_coordinates(shapely.centroid(c)); a, b, d = s.top[i, 0], s.top[i, 1] - s.top[i, 0], s.top[i, 2] - s.top[i, 0]; e = q - a[:, :2]; D = b[:, 0]*d[:, 1] - b[:, 1]*d[:, 0]
+            h = a[:, 2] + (e[:, 0]*d[:, 1] - e[:, 1]*d[:, 0])/D*b[:, 2] + (b[:, 0]*e[:, 1] - b[:, 1]*e[:, 0])/D*d[:, 2] - z(q); w = list(shapely.buffer(c[(h > -.55) & (h < .3)], .04))
+        q = np.array(g.representative_point().coords); return g.intersection(U(w)) if abs(z(q)[0]) > .45 else g if not w else g.intersection(U([*w, g.difference(U(list(shapely.buffer(c, .02))))]))
     def hole(s, b):
         g = U([s.cut.geometries[i] for i in s.cut.query(b)])
         return g if g.is_empty else closed(g, .05).difference(U([s.slab.geometries[i] for i in s.slab.query(b)]).buffer(.1))
@@ -286,7 +303,9 @@ def calm(v, n):                                                  # no stretch sh
 
 def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, surface, marking 0 none 1 two-way 2 one-way 3 pavement 4 path, half width, length, rings of [x, y, z, along, across])], sides with pavement
     C, M, R = D["C"], D["M"], D["R"]; B = b0.buffer(60); L = []; sides = {}; decks = lambda V: np.array([len(R.deck.query(p, predicate="within")) > 0 for p in shapely.points(V)])
-    trams = [D["T"][i][0] for i in D["Tt"].query(B) if D["T"][i][1] and D["T"][i][2] == "tram"]; TB = STRtree([t.buffer(2.2) for t in trams]); shapely.prepare(SP); shapely.prepare(GR)
+    trams = [D["T"][i][0] for i in D["Tt"].query(B) if D["T"][i][1] and D["T"][i][2] == "tram"]; TB = STRtree([t.buffer(2.2) for t in trams]); rl = [D["T"][i][0] for i in D["Tt"].query(B) if D["T"][i][2] == "rail"]; RB = STRtree([t.buffer(2.1, cap_style="flat") for t in rl])
+    def zrail(t): S_, P_, N_ = along(np.array(t.coords), 5.0); z_ = R.z(P_, N_, "rail"); return lambda V: np.interp(shapely.line_locate_point(t, shapely.points(V)), S_, z_)
+    rz = [zrail(t) for t in rl]; shapely.prepare(SP); shapely.prepare(GR)
     for i in D["Ct"].query(B):
         c = C[i]
         if not c[1]: continue
@@ -384,7 +403,9 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
             low = abs(p.at(np.array(a.centroid.coords))[2][0]) < .5
             if low: sub_ += [CW, BED]
             sub_ += [h for h in (TB.geometries[j] for j in TB.query(a, predicate="intersects"))] if t == 2 else []
+            if t == 2: sub_ += [RB.geometries[j] for j in RB.query(a, predicate="intersects") if abs(rz[j](np.array(a.centroid.coords))[0] - p.at(np.array(a.centroid.coords))[2][0]) < 2.5]
             seen[id(a)] = 1; a = a.difference(U(sub_)) if sub_ else a
+            if t == 2 and not a.is_empty: a = R.carried(a, lambda V: p.at(V)[2])          # nothing hangs beside a bridge
         for g in polys(a):
             if g.area < .25 or g.buffer(-.12).is_empty: continue
             c = g.centroid
@@ -474,7 +495,7 @@ def square(q):
     W = SP.intersection(town).difference(U([GR, CW, hole, high])); solid = U(inside + sq.pop("p", [])).difference(high)
     mid = closed(U([CW, BED]), 4).difference(U([CW, BED, hole, high, BU])).intersection(SP).difference(U([g for g in polys(GR) if g.area > 60]))      # the strips between lanes and tracks
     W = U([opened(W, .45), solid, opened(mid, .2)]); hug = CW.buffer(16); W = U([p for p in polys(W) if p.area > 6 and (p.intersects(hug) or p.intersects(solid))])
-    W = closed(W, .5).difference(U(zoneA)); W = U([Polygon(p.exterior, [r for r in p.interiors if Polygon(r).area > 35]) for p in polys(W)]).difference(BU)
+    W = closed(W, .5).difference(U([*zoneA, *[l.buffer(1.5, cap_style="flat") for l in tram], *[l.buffer(2.1, cap_style="flat") for l in rail]])); W = U([Polygon(p.exterior, [r for r in p.interiors if Polygon(r).area > 35]) for p in polys(W)]).difference(BU)
     keep = b0; sub = lambda g, *x: g.difference(U([hole, *x])).intersection(keep)
     CWo = CW.buffer(-.35); lay = []                               # an area runs a little under the one painted after it: no gap can open
     pth = {k: closed(U(l), .4) for k, l in pw.items()}; bedp = U([g for g in [*pth.values(), W]]).buffer(-.05)

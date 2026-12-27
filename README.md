@@ -58,6 +58,12 @@ DGM1, with walls where it drops at once. For that, give `build_heights.py` a fou
 measured from) and pass that file and the folder of DGM1/DOM1 squares to `build_structures.py` as fifth and sixth argument, then the Overture `water.geojson`;
 `ONLY=lon,lat,metres` builds one place for a quick look. The steel truss arch of the Brandenburger Straße bridge (1910) is a
 model of its own, measured in DOM1.
+**Nothing in the way of trains, trams, cars and people.** Four steps keep the ways clear; the whole order is
+`platform_paths.py` (paths and stairs that end on a platform get its height) → `build_structures.py` → `clear_ways.py` (keeps a clear space
+over every track, street and path, gives each its own bed, thins or trims what comes too low) → `build_access.py` (real stairs with treads and
+handrails, open platforms, lifts from `scripts/lifts.json`: a list of `[lon, lat]`) → `build_streets.py` → `list_stops.js` and `build_stops.py`
+(platforms, shelters, signs and waiting people of tram and bus stops, `public/stops.json`) → `build_trees.py` → `clear_trees.py` (no tree on or over a track,
+path, platform or house). Each script tells its arguments at the top.
 Streets themselves stay at height 0, because the city on the page is flat. The two north ramps of the City Tunnel are corrected by hand
 (see the script), because the terrain model has filled one of them in. Vehicles, the ride view and the drawn tracks
 share these heights (`bridgeZ`, `tripZ`, `groundZ`). Areas that never rise or fall 1.6 m count as plain street level.
@@ -75,17 +81,18 @@ kerbs, which are measured across every street in the terrain model DGM1; where n
 land survey (GeoSN ALKIS, dl-de/by-2-0), so there are none where the city has none, and none on top of mapped paths. Surfaces, lane
 directions, crossings and parking spaces are OpenStreetMap data by way of Overture Maps (ODbL); aerial photos tell grass, ballast and paved track
 beds apart. The same files hold the lines that cars, people, stops and trees ask "is this a street?". On bridges, on ramps and in cuttings
-the same plan is kept with a height at every corner, so lanes, pavements and tracks stay one surface there too (a pavement never crosses a lane). Outside the city plain streets come from the map tiles. To renew it after some months:
+the same plan is kept with a height at every corner, so lanes, pavements and tracks stay one surface there too (a pavement never crosses a lane or a track, and never hangs beside a bridge). Outside the city plain streets come from the map tiles. To renew it after some months:
 `scripts/fetch_streets.py DATA_DIR RELEASE`, then `scripts/build_streets.py DATA_DIR public` (about 20 minutes).
 
-**Trees and green areas:** `public/trees.bin` holds 544,000 trees at their real place and height. `scripts/build_trees.py`
+**Trees and green areas:** `public/trees.bin` holds 535,000 trees at their real place and height. `scripts/build_trees.py`
 finds them in the same laser data (surface minus terrain, without buildings, bridges and tracks); infrared aerial photos (GeoSN
 DOP-CIR, dl-de/by-2-0) tell which are evergreen. `scripts/build_green.py` makes `public/green/`, picture tiles of the ground
 that is green in those photos.
 
 **Platforms:** `scripts/build_platforms.py` takes the mapped platforms, shelters and canopies from Overture Maps (ODbL). Railway
 platforms go through `scripts/platforms.json` into `public/bridges.json`; tram and bus platforms, and the small roofs the page
-must not draw as houses, are in `public/places.json`. Run it before `build_structures.py` and `build_trees.py`.
+must not draw as houses, are in `public/places.json`. Shelters stand only where the map or the
+surface scan shows one. Run it before `build_structures.py` and `build_trees.py`.
 
 **Landmarks (`landmarks3d.js`, `landmarks.json`):** 25 sights and official buildings have their own 3D model.
 Outlines, heights and roof shapes come from the Overture Maps buildings and building parts (ODbL), fetched by

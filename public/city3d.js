@@ -1239,7 +1239,7 @@ function refreshTraffic(G){
       const gap = LANE_LAMP[ln.cls];
       if (gap && ln.walk) for (let s = gap*0.5, i = 0; s < ln.len && lamps.length < capL; s += gap, i++){
         const side = ln.sides && ln.sides < 3 ? (ln.sides === 1 ? 1 : -1) : i % 2 ? 1 : -1, [x, y, a, z] = lanePoint(ln, s, side*(ln.hw + (ln.r.done ? 0.6 : 1.25))); if (Math.abs(z) > 0.05 || nearTram(x, y, masts)) continue;
-        { const [X, Y] = localKX(G, x, y); if (segAt(X, Y, 0.4, r => isRoad(r) || isTrack(r))) continue; }
+        { const [X, Y] = localKX(G, x, y); if (segAt(X, Y, 0.4, r => isRoad(r) || isTrack(r)) || byWay(X, Y)) continue; }
         lamps.push([x, y, a - side*Math.PI/2, z, 1]);
       }
     }
@@ -1247,10 +1247,8 @@ function refreshTraffic(G){
   // people waiting at the stops
   if (typeof STOPS3D !== "undefined" && STOPS3D.list) STOPS3D.list.forEach((s, i) => {
     if (s.hide) return; const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (peds.length >= 395 || Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) > 500) return;
-    const n = Math.floor(hash2(i, 3, 61)*(s.kind === "tram" ? 5.4 : 3.2));
-    for (let k = 0; k < n; k++){ const u = (hash2(i, k, 67) - 0.5)*(s.kind === "real" ? Math.min(24, s.len - 2) : s.kind === "tram" ? 24 : 8), v = -0.7 - hash2(i, k, 71)*0.9, c = Math.cos(s.a), sn = Math.sin(s.a);
-      { const [X, Y] = localKX(G, x + c*u - sn*v, y + sn*u + c*v); if (segAt(X, Y, 0.25, isStreet)) continue; }
-      peds.push({fixed:[x + c*u - sn*v, y + sn*u + c*v, s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.kind === "tram" ? 0.24 : 0.15], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0}); }
+    if (!s.wait) return; const n = Math.min(s.wait.length, Math.floor(hash2(i, 3, 61)*(s.rings.length ? 6.4 : 3.2)));          // on spots that are free of streets and tracks
+    for (let k = 0; k < n; k++) peds.push({fixed:[x + s.wait[k][0], y + s.wait[k][1], s.a + Math.PI/2 + (hash2(i, k, 73) - 0.5)*1.8, s.H + 0.03], col:PED_COLS[Math.floor(hash2(i, k, 79)*PED_COLS.length)], k:hash2(i, k, 83) < 0.5 ? 1 : 0});
   });
   T.parked = parked; T.lamps = lamps; T.masts = masts; T.fresh = true;
   // cars of the same lane, so that they keep their distance
@@ -1268,7 +1266,11 @@ function walkRuns(ln, side, G){
   }
   return (c[side] = out);
 }
-const mastOk = (m, G) => { const [X, Y] = localKX(G, m[0], m[1]); return !segAt(X, Y, 0.45, isTrack) && !segAt(X, Y, 0.3, isRoad); };
+const mastOk = (m, G) => { const [X, Y] = localKX(G, m[0], m[1]); return !segAt(X, Y, 0.45, isTrack) && !segAt(X, Y, 0.3, isRoad) && !byWay(X, Y); };
+// is any track or raised way of the city here, at whatever height? Masts and lamps stand on the ground and would come up through it
+const byWay = (X, Y) => { const lon = X/C_KX, lat = Y/C_KY; if (typeof snapAll === "function" && SNAP.ready) for (const k of ["rail", "tram"]) if (snapAll(k, lon*SNAP_KX, lat*SNAP_KY, 1.9).length) return true;
+  if (!BRIDGES.O) return false; const [x, y] = brXY(lon, lat);
+  return (BRIDGES.grid.get(Math.floor(x/BR_G) + "," + Math.floor(y/BR_G)) || []).some(e => { const t = Math.max(0, Math.min(e.len, (x - e.ax)*e.dx + (y - e.ay)*e.dy)); return e.prof && Math.hypot(e.ax + e.dx*t - x, e.ay + e.dy*t - y) < (e.k === "road" ? e.w/2 + 0.3 : e.k === "path" ? 1.4 : 1.9); }); };
 // where in the road can cars of this direction drive without being on tram tracks? null: nowhere
 function freeLane(ln, dir, G){
   let c = ln.free; if (!c || c.n !== CITYLOOK.s.reg.size) c = ln.free = {n:CITYLOOK.s.reg.size}; if (c[dir] !== undefined) return c[dir];

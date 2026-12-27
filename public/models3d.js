@@ -142,6 +142,29 @@ MODELS.sbEnd.geo = () => {
 MODELS.sbMid.geo = () => withParts(veh3("sbMid", SB3.map(b => b.slice(0, 5)), {rF:0.15, rB:0.15, top:C.sbTop, noseDepth:0, doorCol:C.green, doorZ:[0.8, 2.75]}),
   [...bogie(7.4, 2.2, 0.42, 1.2), ...bogie(-7.4, 2.2, 0.42, 1.2), [G3.box(7, 1.6, 0.4, 0, 0, 0.55), C.skirt]]);
 
+/* ---------------- the line number, lit on the front (and on the far end of trams and trains) ---------------- */
+const SIGNS = {tramEnd:[4.17, 2.60, 1.35, 0.44, 90], bus:[5.84, 2.50, 1.7, 0.42, 130], sbEnd:[10.17, 2.98, 1.5, 0.46, 60]};     // x, middle z, width, height, how many at once
+const SIGN_TEX = {cv:null, tx:null, at:new Map(), from:null};
+function signCell(name){                                             // its place in the picture of all numbers, painted when first needed
+  const S = SIGN_TEX; let c = S.at.get(name); if (c !== undefined) return c; if (S.at.size >= 256) return 0;
+  c = S.at.size; S.at.set(name, c); const g = S.cv.getContext("2d"), x = (c % 16)*128, y = Math.floor(c/16)*40; g.fillStyle = "#0b0d10"; g.fillRect(x, y, 128, 40); g.fillStyle = "#ffb52e"; g.textAlign = "center"; g.textBaseline = "middle";
+  let px = 38; do g.font = `800 ${px}px Inter, Arial, sans-serif`; while (g.measureText(name).width > 118 && (px -= 2) > 12); g.fillText(name, x + 64, y + 21.5); S.tx.needsUpdate = true; return c;
+}
+function signStart(L){
+  const S = SIGN_TEX; if (!S.cv){ S.cv = document.createElement("canvas"); S.cv.width = 2048; S.cv.height = 640; S.tx = new THREE.CanvasTexture(S.cv); S.tx.anisotropy = 4; }
+  if (!L.signs){
+    const mat = new THREE.MeshBasicMaterial({map:S.tx}); mat.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace("#include <common>", "attribute vec2 cell;\n#include <common>").replace("#include <uv_vertex>", "vUv = (uv + vec2(cell.x, 15.0 - cell.y))/16.0;"); };
+    L.signs = {}; for (const [k, [x, z, w, h, cap]] of Object.entries(SIGNS)){
+      const g = new THREE.PlaneBufferGeometry(w, h).rotateX(Math.PI/2).rotateZ(Math.PI/2).translate(x, 0, z), a = new THREE.InstancedBufferAttribute(new Float32Array(cap*2), 2); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute("cell", a);
+      const m = new THREE.InstancedMesh(g, mat, cap); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.renderOrder = 12; m.count = 0; L.scene.add(m); L.signs[k] = m; }
+  }
+  for (const k in L.signs) L.signs[k].n = 0;
+}
+function signPut(L, model, veh, m4){
+  const m = L.signs[model]; if (!m || m.n >= SIGNS[model][4]) return; const c = signCell(String(routeOf(veh.trip).name)); m.setMatrixAt(m.n, m4); m.geometry.attributes.cell.setXY(m.n++, c % 16, Math.floor(c/16));
+}
+function signEnd(L){ for (const k in L.signs){ const m = L.signs[k]; m.count = m.n; m.visible = m.n > 0; if (m.n){ m.instanceMatrix.needsUpdate = true; m.geometry.attributes.cell.needsUpdate = true; } } }
+
 /* ---------------- cars ---------------- */
 // a rounded body: cross sections along the car [x, half width, bottom, top]; returns quads with flat shading
 function loftGeo(st, inset){
