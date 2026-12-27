@@ -233,6 +233,8 @@ def load(D, pub):
             if not on[i] and (j - i)*l.length/n > 8 and mid < .6: out.append((shapely.ops.substring(l, i*l.length/n, j*l.length/n), *c[1:]))
             i = j
     print("bus lanes on tram tracks:", len(chains) - len(out), "fewer"); chains = out
+    side = lambda c: c[1] == 1 and c[4] and c[5] and all(len(TT.query(q, predicate="dwithin", distance=c[5]/2 + 3)) and not len(TT.query(q, predicate="dwithin", distance=c[5]/2)) for q in (c[0].interpolate(v, normalized=True) for v in (.25, .5, .75)))
+    chains = [(*c[:8], "beside tram") if side(c) else c for c in chains]; print("carriageways beside the tracks of a bridge:", sum(c[8] == "beside tram" for c in chains))
     at = {}
     for s in S:
         for q in s["connectors"] or []:
@@ -243,7 +245,7 @@ def load(D, pub):
 def init(D): global HS; HS = Heights(D)
 def measure(c):                                                  # -> stations, points, normals, half width left and right
     l, up, k, sf, one, w, *_ = c; xy = np.array(l.coords); d = OMT[k]/2; s, P, N = along(xy, 5.0); f = lambda v: np.full(len(s), v)
-    if up == 1: return s, P, N, f(d), f(d), 0
+    if up == 1: d = min(d, w/2) if c[8] == "beside tram" else d; return s, P, N, f(d), f(d), 0          # (its own width, so that the asphalt ends before the tracks)
     if w: d = min(max(w, 2.2), 24)/2
     elif k == "service": d = {"driveway": 1.6, "parking_aisle": 2.7, "alley": 1.6}.get(c[7], 2.1)
     elif one: d = {"motorway": 5.7, "trunk": 4.5, "primary": 4, "secondary": 3.6, "tertiary": 3.1}.get(k, 2.4)

@@ -4652,7 +4652,7 @@ const tripDist = (veh, off = 0) => (tripTunnel(veh.trip).cum?.[veh.si ?? 0] || 0
 function underTrip(veh, off){ const T = tripTunnel(veh.trip); if (!T.R.length) return false; const d = tripDist(veh, off); return T.R.some(r => d >= r[0] && d <= r[1]); }
 // height of the track under a vehicle, off metres ahead of its middle
 const tripZ0 = (veh, off, p, brg, kind) => veh.type === 2 && underTrip(veh, off) ? TUNNEL_Z : bridgeZ(p.lon, p.lat, brg, kind);
-const ZM = 160, ZS = 4, ZG = {rail:0.045, tram:0.085, road:0.09};
+const ZM = 160, ZS = 4, ZG = {rail:0.065, tram:0.085, road:0.09};
 function tripZ(veh, off, p, brg, kind){
   if (!SNAP.ready || !BRIDGES.O) return 0;
   const seg = tripSeg(veh.trip, veh.si ?? 0), f = (veh.dist + off - (veh.back || 0) + ZM)/ZS;
