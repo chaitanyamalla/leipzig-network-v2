@@ -174,6 +174,11 @@ for it in json.loads((ROOT / "public/bridges.json").read_text())["items"]:
         roofs.append([round(hh*100), *np.round(np.c_[12.37 + q[:, 0]/KX, 51.34 + q[:, 1]/KY]*1e6).astype(int).ravel().tolist()]); stat["platform roofs"] += 1; stat["roof m"] += round(u1 - u0)
     for i in AT.query(g, predicate="intersects"):                # the outline of such a roof is no house
         if cls[i] in ("roof", "shelter", "carport", "") and g.intersection(ag[i]).area > 0.35*ag[i].area and (cls[i] or ag[i].area < 400): p = ag[i].representative_point(); hide += [round(12.37 + p.x/KX, 6), round(51.34 + p.y/KY, 6)]
+for it in json.loads((ROOT / "public/bridges.json").read_text())["items"]:          # a lift has its own model: the plain block of its shaft goes
+    if it["b"] != 20: continue
+    p = Point((it["q"][0]/1e6 - 12.37)*KX, (it["q"][1]/1e6 - 51.34)*KY)
+    for i in AT.query(p, predicate="dwithin", distance=1.5):
+        if ag[i].area < 30: q = ag[i].representative_point(); hide += [round(12.37 + q.x/KX, 6), round(51.34 + q.y/KY, 6)]; stat["lift shafts"] += 1
 CP = [cano[i].representative_point() for i in sorted(set(canopy))]; canopy = [v for p in CP for v in (round(12.37 + p.x/KX, 6), round(51.34 + p.y/KY, 6))]; stat["canopies at stops"] = len(CP)
 stat["outlines that are no houses"] = len(hide)//2
 (ROOT / "public/stops.json").write_text(json.dumps({"stops": out, "roofs": roofs, "hide": hide, "canopy": canopy}, separators=(",", ":"), ensure_ascii=False)); print(dict(stat), "kB", (ROOT / "public/stops.json").stat().st_size//1000)

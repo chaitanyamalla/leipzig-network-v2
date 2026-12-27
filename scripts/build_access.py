@@ -207,8 +207,8 @@ for lo, la in json.load(open(sys.argv[3])):
     t = ptop(x, y, 4)
     if t is not None: zs.append(t)
     if not zs: continue
-    lo_, hi = min(zs), max(zs)
-    if hi - lo_ < 2: lo_ = min(lo_, ground(x, y, hi - 2)); 
-    if hi - lo_ < 2: stat["lifts without a height"] += 1; continue
-    add.append({"k": "path", "b": 20, "w": 2.3, "q": enc([(x, y, hi)]), "d": [round(lo_*50)]}); stat["lifts"] += 1
+    lo_, hi = min(zs), max(zs); r = RT.query(Point(x, y), predicate="dwithin", distance=6); near = min((rail[k].distance(Point(x, y)) for k in r), default=9)
+    if hi - lo_ < 2.3: lo_ = min(lo_, ground(x, y, hi - 2))          # only the upper way is mapped: down to the ground
+    if hi - lo_ < 2.3 or hi < -1 or near < 2.7 or void.contains(Point(x, y)): stat["lifts not drawn"] += 1; continue          # below the street, too close to a track, or at a footbridge that is not there
+    add.append({"k": "path", "b": 20, "w": round(min(2.3, 2*(near - 1.75)), 2), "q": enc([(x, y, hi)]), "d": [round(lo_*50)]}); stat["lifts"] += 1
 D["items"] = [i for i in items + add if not (i["b"] == 11 and not i["t"])]; json.dump(D, open(sys.argv[4], "w"), separators=(",", ":")); print(dict(stat), "items", len(D["items"]))
