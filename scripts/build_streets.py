@@ -90,6 +90,8 @@ def even(e, share=.3):                                          # one calm line 
 
 
 # ---- heights along the bridges: what the page's bridgeZ() does. A line is "raised" where it does not lie at street level
+def missing(l, gone): return l.length < 25 and any(gone.covers(Point(q)) for q in (l.coords[0], l.coords[-1]))          # path of a footbridge that is not there
+def gone_(d): return U([Polygon(np.array(r, float).reshape(-1, 3).cumsum(0)[:, :2]*[KX/1e6, KY/1e6]) for r in d.get("gone", [])])
 class Raised:
     TOL = {"rail": 3.6, "tram": 3.4, "path": 2.4, "road": 6}
     def __init__(s, items):
@@ -171,7 +173,7 @@ def surface(v, cls, path):
 
 # ---- step 1: every line of the city, measured
 def load(D, pub):
-    S = pickle.load(open(f"{D}/segf.pkl", "rb")); R = Raised(json.load(open(f"{pub}/bridges.json"))["items"]); nodes, roads, paths = Counter(), [], []
+    S = pickle.load(open(f"{D}/segf.pkl", "rb")); J_ = json.load(open(f"{pub}/bridges.json")); R = Raised(J_["items"]); GONE = gone_(J_); nodes, roads, paths = Counter(), [], []
     for s in S:
         if s["subtype"] != "road" or s["geometry"].geom_type != "LineString": continue
         c, k = s["class"], CLS.get(s["class"])
@@ -192,7 +194,7 @@ def load(D, pub):
             if k:
                 back = any(q["access_type"] == "denied" and (q.get("when") or {}).get("heading") == "backward" and not (q["when"].get("mode") or q["when"].get("using")) for q in s["access_restrictions"] or [] if not q.get("between") or q["between"][0] <= t <= q["between"][1])
                 roads.append((l, k, sf, back, w, (s["names"] or {}).get("primary"), s["subclass"] or "", c))
-            else: paths.append((l, c, sf, w, s["subclass"] or ""))
+            elif not missing(l, GONE): paths.append((l, c, sf, w, s["subclass"] or ""))
     # one street, one line: joined where nothing branches off
     G = defaultdict(list); [G[r[1:]].append(r[0]) for r in roads]; chains = []
     for p, l in G.items():
@@ -404,6 +406,7 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
             if low: sub_ += [CW, BED]
             sub_ += [h for h in (TB.geometries[j] for j in TB.query(a, predicate="intersects"))] if t == 2 else []
             if t == 2: sub_ += [RB.geometries[j] for j in RB.query(a, predicate="intersects") if abs(rz[j](np.array(a.centroid.coords))[0] - p.at(np.array(a.centroid.coords))[2][0]) < 2.5]
+            if kind == "p" and t == 1: sub_ += [RB.geometries[j] for j in RB.query(a, predicate="intersects") if abs(rz[j](np.array(a.centroid.coords))[0] - p.at(np.array(a.centroid.coords))[2][0]) < 2.5]          # a path may cross a track, its round end may not reach onto one
             seen[id(a)] = 1; a = a.difference(U(sub_)) if sub_ else a
             if t == 2 and not a.is_empty: a = R.carried(a, lambda V: p.at(V)[2])          # nothing hangs beside a bridge
         for g in polys(a):

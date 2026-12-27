@@ -103,7 +103,27 @@ for l in H:
             for x, y, v in V: t = ptop(x, y); below.append(t if t is not None and t < v + .3 else ground(x, y, v - .5))
             add.append({"k": "path", "b": 19, "w": w, "q": enc(V), "d": [round(b*50) for b in below], **({"r": 1} if flat else {})}); corr.append(LineString(V[:, :2]).buffer(w/2 + .15, cap_style="flat")); stat["ramps" if flat else "stairs"] += 1
         a = i
-CO = STRtree(corr)
+# ---- a stair that leads up to nothing: the footbridge on the map is not there any more (or not yet), the surface scan does not show it
+solid = [LineString(dec(it["q"])[:, :2]).buffer(it["w"]/2) for it in items if it["b"] == 1 and len(it["q"]) > 5 and LineString(dec(it["q"])[:, :2]).length > 4]; zs = [dec(it["q"])[:, 2] for it in items if it["b"] == 1 and len(it["q"]) > 5 and LineString(dec(it["q"])[:, :2]).length > 4]; SO = STRtree(solid)
+def held(x, y, v):                                               # does something carry the way here: a deck, a bridge or the ground?
+    if any(zs[k].min() - 1.2 < v < zs[k].max() + 1.2 for k in SO.query(Point(x, y), predicate="dwithin", distance=3.5)): return True
+    for T, tr in bodies:
+        j = tr.query(Point(x, y), predicate="dwithin", distance=3.5)
+        if len(j) and (abs(T[j][:, :, 2].max(1) - v) < 1.5).any(): return True
+    j = GS.query(Point(x, y), predicate="dwithin", distance=3.0); j = j[[ptop(*GT[k].mean(0)[:2]) is None for k in j]] if len(j) else j
+    if len(j) and (abs(GT[j][:, :, 2].max(1) - v) < 1.0).any(): return True
+    return abs(v) < 1.0 and ptop(x, y) is None
+E_ = [dec(a["q"])[[0, -1]] for a in add]; ok = [False]*len(add); hi = [e[e[:, 2].argmax()] for e in E_]
+for n, a in enumerate(add): b = a["d"][0 if E_[n][:, 2].argmax() == 0 else -1]/50; ok[n] = hi[n][2] - b < 1.6 or held(*hi[n])
+for _ in range(6):                                               # one flight carries the next
+    for n in range(len(add)): ok[n] = ok[n] or any(ok[m] and m != n and np.hypot(*(e[:2] - hi[n][:2])) < 5 and abs(e[2] - hi[n][2]) < 1 for m in range(len(add)) for e in E_[m])
+gone = [n for n in range(len(add)) if not ok[n]]; void = unary_union([corr[n].buffer(4) for n in gone])
+for n in gone: print("leads to nothing:", *(round(c, 5) for c in (LON0 + hi[n][0]/KX, LAT0 + hi[n][1]/KY)), "height", round(hi[n][2], 1))
+add = [a for n, a in enumerate(add) if ok[n]]; corr = [c for n, c in enumerate(corr) if ok[n]]; CO = STRtree(corr)
+def lost(it): v = dec(it["q"]); return it["k"] == "path" and it["b"] in (1, 6, 8, 12, 14, 17) and len(v) > 1 and void.contains(LineString(v[:, :2]))
+if gone:
+    n = len(items); items = [it for it in items if not (it.get("q") and lost(it))]; stat["pieces of missing footbridges gone"] = n - len(items)
+    D["gone"] = [enc([(*p, 0) for p in g.exterior.coords]) for g in polys(void)]          # build_streets.py leaves out the paths in here
 
 # ---- platforms: no earth, banks, walls or railings of the old ramps on them
 decks = STRtree([g for g in (LineString(dec(it["q"])[:, :2]).buffer(it["w"]/2 + .6) if it["b"] == 1 and len(it["q"]) > 5 else unary_union(list(shapely.polygons(dec(it["q"])[undt(it["t"])][:, :, :2]))).buffer(.6) if it["b"] in (7, 16) else None for it in items) if g is not None])
