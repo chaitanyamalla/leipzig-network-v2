@@ -1221,14 +1221,13 @@ function refreshTraffic(G){
   const stops = []; if (typeof STOPS3D !== "undefined" && STOPS3D.list) for (const s of STOPS3D.list){ const x = (s.x - G.x)/G.m, y = -(s.y - G.y)/G.m; if (Math.hypot(x - (T.cx || 0), y - (T.cy || 0)) < 1500) stops.push([x, y]); }
   // a parked car must not stand on another road, a path, a track, at a corner or near a stop
   const parkOk = (ln, x, y, a, own) => { if (stops.some(q => Math.abs(q[0] - x) < 28 && Math.abs(q[1] - y) < 28)) return false;
-    { const [X, Y] = localKX(G, x, y); if (crossing(X, Y, a, 0, ln.r, 5)) return false; }
     for (const d of [-2.6, 0, 2.6]){ const [X, Y] = localKX(G, x + Math.cos(a)*d, y + Math.sin(a)*d); if (segAt(X, Y, 2.6, (r, s) => isTrack(r) || r.kind === "path" || (r.kind === "road" && Math.abs(s.dx*Math.cos(a) + s.dy*Math.sin(a)) < 0.94)) || segAt(X, Y, -0.9, r => isRoad(r) && r !== own)) return false; }
     return true; };
   let slotN = 0; const parked = [], lamps = [], masts = [], capK = phone ? 110 : 330, capS = phone ? 50 : 180, capL = phone ? 160 : 380, capM = phone ? 160 : 380;
   for (const ch of chunks){
     for (const m of ch.extra.masts || []) if (masts.length < capM && mastOk(m, G) && !masts.some(q => Math.abs(q[0] - m[0]) < 4.4 && Math.abs(q[1] - m[1]) < 4.4)) masts.push(m);
     ch.extra.slots?.forEach(([x, y, a], i) => {           // the real parking spaces
-      if (slotN >= capS || hash2(Math.round(x), Math.round(y), 41) > 0.5) return; { const [X, Y] = localKX(G, x, y); if (segAt(X, Y, 0.5, r => isRoad(r) && r.cls !== "service") && crossing(X, Y, a, 0, null, 2)) return; } slotN++; const r = hash2(Math.round(x), i, 43); parked.push([x, y, a + (r*50 % 1 < 0.5 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(i, Math.round(y), 47)*CAR_COLS.length)]]); });
+      if (slotN >= capS || hash2(Math.round(x), Math.round(y), 41) > 0.5) return; slotN++; const r = hash2(Math.round(x), i, 43); parked.push([x, y, a + (r*50 % 1 < 0.5 ? Math.PI : 0), 0, r < 0.55 ? 0 : r < 0.9 ? 1 : 2, CAR_COLS[Math.floor(hash2(i, Math.round(y), 47)*CAR_COLS.length)]]); });
     for (const ln of ch.extra){
       const seed = Math.round(ln.pts[0][0]*13 + ln.pts[0][1]*7);
       const share = ln.bridge ? 0 : PARKED[ln.cls] || 0;
@@ -1258,24 +1257,6 @@ function refreshTraffic(G){
   T.cars = cars; T.peds = peds; T.G = G;
 }
 const isStreet = r => isRoad(r) || isTrack(r);
-// a junction: another road (no driveway) runs across here at the same level
-const crossing = (X, Y, a, z, own, pad) => !!segAt(X, Y, pad, (r, s) => isRoad(r) && r !== own && r.cls !== "service" && (r.bridge ? !!own?.bridge : Math.abs(z) < 1.5) && Math.abs(s.dx*Math.cos(a) + s.dy*Math.sin(a)) < 0.8);
-// no cars on junctions: which metres of this lane are part of one (a value every 2 m)
-function junctionsOf(ln, off, G){
-  const n0 = CITYLOOK.s.reg.size; let c = ln.junc; if (!c || c.n !== n0) c = ln.junc = {n:n0}; const key = off.toFixed(1); if (c[key]) return c[key];
-  const l = new Uint8Array(Math.ceil(ln.len/2) + 1);
-  for (let i = 0; i < l.length; i++){ const [x, y, a, z] = lanePoint(ln, i*2, off), [X, Y] = localKX(G, x, y); if (crossing(X, Y, a, z, ln.r, 3.5)) l[i] = 1; }
-  return (c[key] = l);
-}
-// does this car touch one that is drawn already? cells of 8 m
-function carTouches(cells, x, y, a, z){
-  const cx = Math.floor(x/8), cy = Math.floor(y/8), ux = Math.cos(a), uy = Math.sin(a);
-  for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (const o of cells.get(i + "," + j) || []){
-    if (Math.abs(o[4] - z) > 2.5) continue;
-    for (const d of [-2.2, 0, 2.2]){ const dx = x + ux*d - o[0], dy = y + uy*d - o[1]; if (Math.abs(dx*o[2] + dy*o[3]) < 3 && Math.abs(dx*o[3] - dy*o[2]) < 1.9) return true; }
-  }
-  const k = cx + "," + cy; let l = cells.get(k); if (!l) cells.set(k, l = []); l.push([x, y, ux, uy, z]); return false;
-}
 // the stretches of a pavement (side 1/-1) or path (0) that lie on no road and no track: [from, to] in metres along the street
 function walkRuns(ln, side, G){
   const n0 = CITYLOOK.s.reg.size; let c = ln.runs; if (!c || c.n !== n0) c = ln.runs = {n:n0}; if (c[side]) return c[side];
@@ -1397,18 +1378,16 @@ const cityStreetsLayer = {
       const k = G.m/m0, gx = (G.x - o.x)/m0, gy = -(G.y - o.y)/m0, moving = state.playing ? 1 : 0, dim = 1 - 0.35*atm.night;
       T.cx = -gx/k; T.cy = -gy/k;
       if (STOPS3D.list && !T.stops){ T.stops = true; CITYLOOK.s.changed = true; }
-      const put = (mesh, i, x, y, a, zz, e = 1) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k*e, k*e, k*e); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
-      trafficBoxes(G, T); const cells = new Map();
+      const put = (mesh, i, x, y, a, zz) => { this.q.setFromAxisAngle(this.ax, a); this.v.set(gx + x*k, gy + y*k, zz*k); this.sc.set(k, k, k); mesh.setMatrixAt(i, this.m4.compose(this.v, this.q, this.sc)); };
+      trafficBoxes(G, T);
       for (const c of T.cars){
         const clear = driveCar(c, dt*moving);
         if (c.s > c.ln.len) c.s -= c.ln.len; else if (c.s < 0) c.s += c.ln.len;
         const [x, y, a, zz] = lanePoint(c.ln, c.s, -c.dir*c.lane);
         if (!clear) continue;
-        const want = junctionsOf(c.ln, -c.dir*c.lane, G)[Math.round(c.s/2)] || carTouches(cells, x, y, a, zz) ? 0 : 1;
-        c.size = !moving || c.size === undefined ? want : Math.max(0, Math.min(1, c.size + (want ? 1 : -1)*dt*5)); if (!c.size) continue;      // it goes and comes softly
         const X = gx + x*k, Y = gy + y*k; if (!VIEW.sees(X, Y, 6, zz)) continue;
         const kd = VIEW.ppm(X, Y) < 14 ? c.k + 3 : c.k, M = this.carM[kd], i = nc[kd]++; if (i >= 600) continue;
-        put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz, c.size); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
+        put(M, i, x, y, a + (c.dir < 0 ? Math.PI : 0), 0.13 + zz); M.instanceColor.setXYZ(i, c.col[0]*dim, c.col[1]*dim, c.col[2]*dim);
       }
       let turn = 0; for (const p of T.peds){
         if (LITE.on && turn++ % 2) continue;

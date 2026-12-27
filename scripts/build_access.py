@@ -291,6 +291,15 @@ for it in list(items):
     if m.all(): items.remove(it)
     else: it["q"], it["t"] = mesh(T[~m])
 
+# ---- ground beside and between tram tracks reaches up to them: no holes under a tram at foot crossings
+SV = np.array([(v[i], v[i+1]) for v in (dec(it["q"]) for it in items if it["b"] == 8 and it["k"] == "tram") for i in range(len(v) - 1) if np.hypot(*(v[i+1] - v[i])[:2]) > .05]); TV = STRtree(shapely.linestrings(SV[:, :, :2]))
+for it in items + add:
+    if it["b"] != 11 or not it["t"]: continue
+    v = dec(it["q"]); q, j = TV.query_nearest(shapely.points(v[:, :2]), max_distance=2.4, all_matches=False)
+    if not len(q): continue
+    a, d = SV[j, 0], SV[j, 1] - SV[j, 0]; u = np.clip(((v[q, :2] - a[:, :2])*d[:, :2]).sum(1)/(d[:, :2]**2).sum(1), 0, 1); z = a[:, 2] + d[:, 2]*u; m = (v[q, 2] < z - .12) & (v[q, 2] > z - .75)
+    if m.any(): v[q[m], 2] = z[m] - .04; it["q"] = enc(v); stat["raised to the tram"] += int(m.sum())
+
 # ---- lifts
 for lo, la in json.load(open(sys.argv[3])):
     x, y = (lo - LON0)*KX, (la - LAT0)*KY; q = PT.query(Point(x, y), predicate="dwithin", distance=5.5); zs = []

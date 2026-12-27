@@ -212,6 +212,27 @@ def load(D, pub):
     # a lane for trams and buses only is no road: it becomes the bed of its tracks
     TT = STRtree([t[0] for t in T]); onT = lambda l: np.mean([len(TT.query(l.interpolate(v, normalized=True), predicate="dwithin", distance=2.2)) > 0 for v in np.linspace(.04, .96, 24)])
     chains = [c for c in chains if c[2] != "service" or c[7] or c[1] or c[0].length < 20 or onT(c[0]) < .7]
+    # the same for the part of a longer bus lane that runs along tram tracks: only the rest stays a road
+    def along_tram(l, u):
+        p, a, b = l.interpolate(u), l.interpolate(max(0, u - 2)), l.interpolate(min(l.length, u + 2)); n = max(a.distance(b), 1e-6)
+        for j in TT.query(p, predicate="dwithin", distance=2.2):
+            if T[j][2] != "tram": continue
+            t = T[j][0]; v = t.project(p); e, f = t.interpolate(max(0, v - 2)), t.interpolate(v + 2)
+            if abs((b.x - a.x)*(f.x - e.x) + (b.y - a.y)*(f.y - e.y)) > .9*n*max(e.distance(f), 1e-6): return True
+        return False
+    out = []
+    for c in chains:
+        if c[2] != "service" or c[7] or c[1] or c[0].length < 10: out.append(c); continue
+        l = c[0]; n = max(4, round(l.length/2)); on = [along_tram(l, (i + .5)*l.length/n) for i in range(n)]
+        if sum(on)*l.length/n < 10: out.append(c); continue
+        i = 0
+        while i < n:
+            j = i
+            while j < n and on[j] == on[i]: j += 1
+            mid = np.mean([len(TT.query(l.interpolate((q + .5)*l.length/n), predicate="dwithin", distance=4.5)) > 0 for q in range(i, j)])          # between the tracks: no road of its own either
+            if not on[i] and (j - i)*l.length/n > 8 and mid < .6: out.append((shapely.ops.substring(l, i*l.length/n, j*l.length/n), *c[1:]))
+            i = j
+    print("bus lanes on tram tracks:", len(chains) - len(out), "fewer"); chains = out
     at = {}
     for s in S:
         for q in s["connectors"] or []:
