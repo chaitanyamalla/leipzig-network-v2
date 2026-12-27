@@ -84,13 +84,18 @@ for li, l in enumerate(H):
 for n in inner & set(near_n):                                    # the next points outside lie deep: a portal
     out_ = [q for p, q in near_n[n] if math.dist(p[:2], q[:2]) > 0.05]
     if not [q for q in out_ if q[2] < -2.5] and not any(b[2] < -2.5 for q in out_ for _, b in near_n[key(q)]): continue
+    todo, seen = [(0.0, n)], {}                                  # how high the tracks lie where the ramp ends: street level, or a railway embankment
+    while todo:
+        todo.sort(); d, m = todo.pop(0)
+        if m not in seen and d <= RAMP: seen[m] = d; todo += [(d + math.dist(p[:2], q[:2]), key(q)) for p, q in near_n[m]]
+    end_ = max([0.0] + [p[2] for m, d in seen.items() if d > RAMP - 25 for p, _ in near_n[m]])
     o = max(out_, key=lambda q: math.dist(q[:2], n)); todo, seen = [(0.0, n)], {}
     while todo:
         todo.sort(); d, m = todo.pop(0)
         if m in seen or d > RAMP: continue
         seen[m] = d
         for p, q in near_n[m]:
-            z = PORTAL*(1 - d/RAMP); p[2] = min(p[2], z); todo.append((d + math.dist(p[:2], q[:2]), key(q)))
+            z = PORTAL + (end_ - PORTAL)*d/RAMP; p[2] = min(p[2], z); todo.append((d + math.dist(p[:2], q[:2]), key(q)))
     far = max((m for m, d in seen.items() if d < 22), key=lambda m: seen[m]); a = math.atan2(n[1] - far[1], n[0] - far[0])          # looking into the tunnel
     portal.append((*n, a, min(p[2] for p, _ in near_n[n])))
 print("portals", [(round(LON0 + x/KX, 5), round(LAT0 + y/KY, 5), round(a, 2), round(z, 1)) for x, y, a, z in portal])

@@ -90,9 +90,10 @@ for it in items:
     if it["k"] == "rail": st_ = abs(np.gradient(P[:, 2]))/np.maximum(np.hypot(*np.gradient(P[:, :2], axis=0).T), .05); ok &= (st_ < .09)[a]          # the drop at a tunnel mouth passes a deck, it does not lie on it
     if not ok.any(): continue
     z0 = P[:, 2].copy(); z = np.full(len(P), -1e9); np.maximum.at(z, a[ok], h[ok]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]; k = 0.03 if it["k"] == "rail" else 0.08
+    base_ = z0 if it["k"] == "rail" else 0*z0; z = z - base_     # a railway ramp keeps its own slope: what fades out is the lift
     for i in range(1, len(z)): z[i] = max(z[i], z[i-1] - k*(s[i] - s[i-1]))
     for i in range(len(z) - 2, -1, -1): z[i] = max(z[i], z[i+1] - k*(s[i+1] - s[i]))
-    z = np.maximum(z, z0)                                        # (ramps only from what was lifted: the way itself stays as it was)
+    z = np.maximum(z + base_, z0)                                        # (ramps only from what was lifted: the way itself stays as it was)
     keep = [0]                                                   # thinned again: straight pieces up to 4 cm off
     old = np.r_[0, np.cumsum(n)].tolist()
     for i, j in zip(old, old[1:]):
