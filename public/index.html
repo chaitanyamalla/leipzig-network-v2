@@ -1027,7 +1027,7 @@ const BR_SIDE = [0.79,0.76,0.70], BR_UNDER = [0.70,0.67,0.62], BR_RAIL = [0.56,0
       BR_WATER = [0.17,0.47,0.60], BR_BANKWALL = [0.70,0.67,0.60];
 fetch("bridges.json").then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
-  brDecode(d.items); BRIDGES.items = d.items; brIndex(); TREES.chunks.clear(); TREES.listKey = ""; repaint();
+  brDecode(d.items); BRIDGES.items = d.items; brIndex(); if (typeof WATER !== "undefined") WATER.dirty = true; TREES.chunks.clear(); TREES.listKey = ""; repaint();
 }).catch(() => {});
 // mapped stop platforms, and small roofs which are no houses (scripts/build_platforms.py)
 const PLACES = {ready:false, fit:new Map(), roofs:[], grid:new Map()};
@@ -4174,7 +4174,7 @@ function smoothRail(path){
 }
 function snapPath(pts, kind){
   if (!SNAP.ready || pts.length < 2) return pts;
-  const key = kind + "|v14|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
+  const key = kind + "|v15|" + pts.length + "|" + pts[0] + "|" + pts.at(-1) + "|" + pts[pts.length >> 1];
   const hit = SNAP.cache.get(key); if (hit) return hit;
   const P = pts.map(([x, y]) => [x*SNAP_KX, y*SNAP_KY]), S = [P[0]];
   let raw = 0;
@@ -4310,6 +4310,20 @@ function snapPath(pts, kind){
       }
       k = Math.max(k, b - 1);
     }
+  }
+  // trains: a stretch beside the rails (a change of track the matching could not follow) runs over the switches of the track network
+  if (rail) for (let k = 1; k < n - 1; k++){
+    if (pick[k] !== -2 && !(pick[k] >= 0 && pick[k-1] >= 0 && C[k][pick[k]].id !== C[k-1][pick[k-1]].id && Math.hypot(C[k][pick[k]].x - C[k-1][pick[k-1]].x, C[k][pick[k]].y - C[k-1][pick[k-1]].y) > 6)) continue;
+    let b = k; while (b < n - 1 && pick[b] === -2) b++;
+    let done = false;
+    for (let w = 0; w <= 160 && !done; w += 4) for (const [wa, wb] of [[w, w], [w, 0], [0, w]]){
+      const a2 = Math.max(0, k - 1 - wa), b2 = Math.min(n - 1, b + wb); if (pick[a2] < 0 || pick[b2] < 0) continue;
+      const r = routeOnTracks("rail", C[a2][pick[a2]], C[b2][pick[b2]], true); if (!r || r.length < 2) continue;
+      let len = 0, way = 0; for (let i = 1; i < r.length; i++) len += Math.hypot(r[i][0] - r[i-1][0], r[i][1] - r[i-1][1]); for (let q = a2 + 1; q <= b2; q++) way += step(q);
+      if (len > way*1.08 + 6) continue;
+      insert.set(a2, r); for (let q = a2 + 1; q < b2; q++) pick[q] = -4; b = b2; done = true; break;
+    }
+    k = b;
   }
   // a platform beside the street: drop the path's short detour off the track to reach it
   if (farEnd[0]) for (let k = 1; k < Math.min(n - 1, 40) && pick[k] === -2; k++) pick[k] = -4;
@@ -4645,14 +4659,18 @@ function tripZ(veh, off, p, brg, kind){
   if (f < 0 || f > (seg.total + 2*ZM)/ZS) return tripZ0(veh, off, p, brg, kind);
   if (!seg.zs || seg.zk !== kind){                             // the heights along this section once, without steps: no slope steeper than a real one
     const n = Math.ceil((seg.total + 2*ZM)/ZS) + 1, v = {trip:veh.trip, type:veh.type, si:veh.si ?? 0, dist:0}, z = new Float32Array(n), g = ZG[kind]*ZS;
-    let a = pointOnTrip(v, -ZM - 4), b = pointOnTrip(v, -ZM);
+    // before the first and after the last stop there is no way to follow: the height there stays as it is at the stop
+    const o0 = v.si === 0 ? 0 : -1e9, o1 = v.si === veh.trip.stops.length - 2 ? seg.total : 1e9, at = o => pointOnTrip(v, Math.max(o0, Math.min(o1, o))), brg = (p, q) => p.lon === q.lon && p.lat === q.lat ? null : bearingOf([p.lon, p.lat], [q.lon, q.lat]);
+    let a = at(-ZM - 4), b = at(-ZM), last = 0; if (o0 === 0) last = brg(at(0), at(ZS)) ?? 0;
     // Every point has the tracks in reach as candidates; the chain with the least sideways distance and no jumps in
     // height wins. So a train stays on its own level where tracks cross or run above each other.
     const cs = [], from = [], ALL = []; let cost = null;
     for (let i = 0; i < n; i++){
-      const off = -ZM + i*ZS, c = pointOnTrip(v, off + ZS), br = bearingOf([a.lon, a.lat], [c.lon, c.lat]); let l;
+      const off = -ZM + i*ZS, c = at(off + ZS), br = last = brg(a, c) ?? last; let l;
       if (veh.type === 2 && underTrip(v, off)) l = [[0, TUNNEL_Z]];
-      else { ALL.length = 0; bridgeZ(b.lon, b.lat, br, kind, ALL); l = ALL.map(q => [q[0], q[1]]); if (!l.length) l = [[0, 0]]; else if (!l.some(q => Math.abs(q[1]) < 0.3)) l.push([3.2, 0]); }
+      else { ALL.length = 0; bridgeZ(b.lon, b.lat, br, kind, ALL); l = ALL.map(q => [q[0], q[1]]);
+        const gr = []; if (kind === "rail" && !l.some(q => q[0] < 1) && !snapAll("rail", b.lon*SNAP_KX, b.lat*SNAP_KY, 1).length) triZ(11, b.lon, b.lat, gr);          // between two tracks: the shaped ground counts, not the street level
+        if (!l.length) l = gr.length ? gr.map(h => [2, h]) : [[0, 0]]; else if (!l.some(q => Math.abs(q[1]) < 0.3)) l.push([gr.length && !gr.some(h => Math.abs(h) < 0.3) ? 7 : 3.2, 0]); }
       const f = [], k = l.map(([d, h]) => { let m = Infinity, w = 0; if (!cost) m = 0; else cs[i-1].forEach((q, j) => { const e = cost[j] + 6*Math.max(0, Math.abs(h - q[1]) - g*1.5); if (e < m){ m = e; w = j; } }); f.push(w); return m + d; });
       cs.push(l); from.push(f); cost = k; a = b; b = c;
     }

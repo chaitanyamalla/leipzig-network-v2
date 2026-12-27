@@ -111,7 +111,7 @@ const placeSight = s => {              // move the benches to free ground once t
   return (s.benches = out);
 };
 function waterAt(lon, lat){
-  const k = Math.round(lon*4000) + "," + Math.round(lat*6000); if (waterAt.k !== k){ waterAt.k = k; waterAt.f = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}).flatMap(f => polysOf(f.geometry)); }
+  const k = Math.round(lon*4000) + "," + Math.round(lat*6000); if (waterAt.k !== k){ waterAt.k = k; waterAt.f = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}).flatMap(f => polysOf(f.geometry).map(openWater)); }
   return waterAt.f.some(p => pointInRing(lon, lat, p[0]) && !p.slice(1).some(r => pointInRing(lon, lat, r)));
 }
 const benchGeometry = () => { const w = [0.66, 0.46, 0.28], m = [0.20, 0.23, 0.25], p = [];

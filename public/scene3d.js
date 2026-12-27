@@ -38,15 +38,24 @@ function isBasin(cls, ring, ll, area){
   const U = ring.map(p => p[0]*Math.cos(a) + p[1]*Math.sin(a)), V = ring.map(p => p[1]*Math.cos(a) - p[0]*Math.sin(a));
   return area/((Math.max(...U) - Math.min(...U))*(Math.max(...V) - Math.min(...V))) > 0.93 || (area < 1200 && 4*Math.PI*area/P/P > 0.88);
 }
+// the map leaves a gap in the water for every bridge pier: under a deck that is no island, the water goes on there (the piers are drawn with the bridge)
+function openWater(poly){
+  if (poly.length < 2 || typeof BRIDGES === "undefined" || !BRIDGES.O) return poly;
+  return poly.filter((r, i) => {
+    if (!i) return true; let a = 0, x = 0, y = 0; const n = r.length - 1;
+    for (let k = 0; k < n; k++){ a += (r[k][0] - r[0][0])*(r[k+1][1] - r[0][1]) - (r[k+1][0] - r[0][0])*(r[k][1] - r[0][1]); x += r[k][0]/n; y += r[k][1]/n; }
+    return Math.abs(a)/2*C_KX*C_KY > 400 || !(onDeck(x, y) || r.some(p => onDeck((p[0] + x)/2, (p[1] + y)/2)));
+  });
+}
 function waterGeometry(){
   const G = WATER.G, top = [], wall = [], foam = [], kind = [], shore = [], shoreK = [], D = WATER.depth, seen = new Set(), life = WATER.life = {reeds:[], birds:[], boats:[], v:(WATER.life?.v || 0) + 1};
   const feats = map.querySourceFeatures(vectorSrc, {sourceLayer:"water"}), areas = [];
-  for (const f of feats) if (f.properties?.brunnel !== "tunnel" && f.properties?.class !== "swimming_pool") for (const poly of polysOf(f.geometry)) if (poly[0]?.length > 3){
+  for (const f of feats) if (f.properties?.brunnel !== "tunnel" && f.properties?.class !== "swimming_pool") for (const poly of polysOf(f.geometry).map(openWater)) if (poly[0]?.length > 3){
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of poly[0]){ x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } areas.push([x0, x1, y0, y1, poly]); }
   const wet = (lon, lat) => areas.some(a => lon > a[0] && lon < a[1] && lat > a[2] && lat < a[3] && inRings(lon, lat, a[4]));        // where two waters meet there is no bank
   for (const f of feats){
     if (f.properties?.brunnel === "tunnel" || f.properties?.class === "swimming_pool") continue;
-    for (const poly of polysOf(f.geometry)){
+    for (const poly of polysOf(f.geometry).map(openWater)){
       if (!poly[0] || poly[0].length < 4) continue;
       const key = poly[0][0].join() + "," + poly[0].length + "," + poly[0][1].join();
       if (seen.has(key)) continue;

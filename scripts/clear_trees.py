@@ -2,7 +2,7 @@
 """No tree on a track, bridge, path, platform or house, no crown in the way of trains and trams.
 (One at the edge of a street is a street tree: the page puts it beside the kerb, offRoad() in index.html.)
 
-Usage: clear_trees.py heights.json CACHE_DIR trees.bin OUT.bin        (after build_trees.py, build_streets.py and build_stops.py)
+Usage: clear_trees.py heights.json CACHE_DIR trees.bin OUT.bin [water.geojson]        (after build_trees.py, build_streets.py and build_stops.py)
 A tree beside a track is drawn smaller if its crown would reach over it, and left out if even the smallest one would.
 """
 import json, math, pickle, struct, sys
@@ -39,6 +39,15 @@ for s in json.loads((ROOT / "public/stops.json").read_text())["stops"]:
     if s[6]: pl.append(Polygon(np.array(s[6][0]).reshape(-1, 2).cumsum(0)/100 + O))
     pl += [shapely.Point(O + np.array(q[:2])/100).buffer(2.4) for q in s[7]]
 drop(inside(shapely.make_valid(np.array(pl)), 0.8), "on a platform")
+if len(sys.argv) > 5:                                            # water.geojson: a small hole in the water with a street or track over it is a bridge pier
+    ways = [LineString(np.array(l["p"])[:, :2] + [12.37*KX, 51.34*KY]) for l in json.load(open(sys.argv[1]))["lines"] if 1 in l.get("f", []) and l["k"] != "path"]; wt = STRtree(ways); isl = []
+    for f in json.load(open(sys.argv[5]))["features"]:
+        g = shapely.geometry.shape(f["geometry"])
+        for q in getattr(g, "geoms", [g]):
+            for r in getattr(q, "interiors", []):
+                h = Polygon(np.array(r.coords)[:, :2]*[KX, KY])
+                if h.area < 400 and len(wt.query(h.centroid, predicate="dwithin", distance=9)): isl.append(h.buffer(1))
+    drop(inside(np.array(isl)), "on a bridge pier")
 E_, half = [], []
 for l in json.load(open(sys.argv[1]))["lines"]:
     if l["k"] not in ("rail", "tram") or l.get("n") == "Südsehne": continue

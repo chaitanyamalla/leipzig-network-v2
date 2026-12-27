@@ -50,4 +50,20 @@ for n, l in enumerate(L):
         if abs(P[e][2] - t) > .5: stat["stairs brought to a platform"] += 1; print(round(LON0 + P[e][0]/KX, 5), round(LAT0 + P[e][1]/KY, 5), round(P[e][2], 1), "->", round(t, 1), "from", round(a, 1), "over", round(float(s.max())), "m")
         for q, u in zip(P, s): q[2] = round(a + (t - a)*float(u)/float(s.max()), 2)
         break
+# ---- two tracks side by side cannot be 1-2 m apart in height: where the scan says so (bushes, a wagon), both run on evenly from what is measured around
+R_ = [l for l in D["lines"] if l["k"] == "rail" and l.get("n") != "Südsehne"]; SG = [(a, b, n) for n, l in enumerate(R_) for a, b, f in zip(l["p"], l["p"][1:], l["f"]) if f == 0 and math.dist(a[:2], b[:2]) > .05]
+st = STRtree([LineString([a[:2], b[:2]]) for a, b, _ in SG]); odd = []
+for a, b, n in SG:
+    m = Point((a[0] + b[0])/2, (a[1] + b[1])/2); z = (a[2] + b[2])/2
+    for j in st.query(m, predicate="dwithin", distance=3.3):
+        if SG[j][2] == n: continue
+        g = st.geometries[j]; u = g.project(m)/g.length; d = abs(z - SG[j][0][2] - (SG[j][1][2] - SG[j][0][2])*u)
+        if 1.2 < d < 2.6 and not any(math.dist(o, m.coords[0]) < 45 for o in odd): odd.append(m.coords[0])
+for o in odd:
+    V = [(p, math.dist(p[:2], o)) for l in R_ for p in l["p"]]; r = [p for p, d in V if 45 < d < 80]
+    if not r: continue
+    A = np.array([[1, p[0] - o[0], p[1] - o[1]] for p in r]); c = np.linalg.lstsq(np.r_[A, np.diag([0, 30., 30.])], np.r_[[p[2] for p in r], 0, 0, 0], rcond=None)[0]
+    for p, d in V:
+        if d < 65: w = min(1, (65 - d)/20); p[2] = round(p[2]*(1 - w) + w*float(c @ [1, p[0] - o[0], p[1] - o[1]]), 2)
+print("tracks side by side evened out:", [(round(LON0 + o[0]/KX, 4), round(LAT0 + o[1]/KY, 4)) for o in odd])
 json.dump(D, open(sys.argv[3], "w"), separators=(",", ":")); print(dict(stat))

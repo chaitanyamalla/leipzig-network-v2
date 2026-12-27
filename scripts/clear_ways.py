@@ -87,10 +87,12 @@ for it in items:
     if not len(a): continue
     ok = np.where(DR[b] == 2, it["k"] == "path", DR[b] == (it["k"] == "rail")); a, b = a[ok], b[ok]; h = zat(DK[b], P[a, :2]); d = h - P[a, 2]; own = np.isin(a, np.unique(BLT[it["k"]].query(g, predicate="dwithin", distance=1)[0])) if it["k"] in BLT else False
     ok = (d > 0.08) & (d < (0.9 if it["k"] == "rail" else np.where(own, 2.7, 1.3)))
+    if it["k"] == "rail": st_ = abs(np.gradient(P[:, 2]))/np.maximum(np.hypot(*np.gradient(P[:, :2], axis=0).T), .05); ok &= (st_ < .09)[a]          # the drop at a tunnel mouth passes a deck, it does not lie on it
     if not ok.any(): continue
-    z = P[:, 2].copy(); np.maximum.at(z, a[ok], h[ok]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]; k = 0.03 if it["k"] == "rail" else 0.08
+    z0 = P[:, 2].copy(); z = np.full(len(P), -1e9); np.maximum.at(z, a[ok], h[ok]); s = np.r_[0, np.cumsum(np.hypot(*np.diff(P[:, :2], axis=0).T))]; k = 0.03 if it["k"] == "rail" else 0.08
     for i in range(1, len(z)): z[i] = max(z[i], z[i-1] - k*(s[i] - s[i-1]))
     for i in range(len(z) - 2, -1, -1): z[i] = max(z[i], z[i+1] - k*(s[i+1] - s[i]))
+    z = np.maximum(z, z0)                                        # (ramps only from what was lifted: the way itself stays as it was)
     keep = [0]                                                   # thinned again: straight pieces up to 4 cm off
     old = np.r_[0, np.cumsum(n)].tolist()
     for i, j in zip(old, old[1:]):
