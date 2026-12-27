@@ -2,6 +2,7 @@
 const {chromium} = require("playwright"), fs = require("fs");
 (async () => {
   const b = await chromium.launch({args:["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]}), g = await b.newPage();
+  await g.route(/daily-data/, r => r.abort());                     // the full timetable in data.json, not today's: on Sundays many stops have no service
   await g.goto(process.argv[2]); await g.waitForFunction("typeof SNAP !== 'undefined' && SNAP.ready && stopIndex.size && PLACES.ready && state.data", null, {timeout:60000});
   const r = await g.evaluate(() => {
     const o = [], seen = new Set();

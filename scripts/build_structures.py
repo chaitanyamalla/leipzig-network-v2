@@ -173,7 +173,7 @@ deck_paths()
 
 # ---- one street, one height: tram tracks, paths and pavements that lie in or right beside a street share its height
 # (the surface model often shows a passing tram or a railing instead of the track, which put one track metres above the other)
-def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5):
+def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5, most=4.5, least=0.0, name=False):
     """vertices of `kinds` take the height of the parallel line of `refs` they lie on; the correction fades out along the line"""
     R = [(p, q, l) for l in H if l["k"] in refs for p, q, f in zip(l["p"], l["p"][1:], l["f"]) if f != 2 and math.dist(p[:2], q[:2]) > 0.3]
     g = shapely.linestrings(np.array([[p[:2], q[:2]] for p, q, _ in R])); za, zb = np.array([p[2] for p, _, _ in R]), np.array([q[2] for _, q, _ in R]); ln = shapely.length(g)
@@ -182,7 +182,9 @@ def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5):
     pt = shapely.points(np.array([l["p"][i][:2] for l, i in V])); a, b = t.query(pt, predicate="dwithin", distance=float(lim.max())); d = shapely.distance(pt[a], g[b])
     dv = np.array([np.subtract(l["p"][min(i + 1, len(l["p"]) - 1)][:2], l["p"][max(i - 1, 0)][:2]) for l, i in V], float); dv /= np.maximum(np.hypot(*dv.T), 0.01)[:, None]
     z = np.array([l["p"][i][2] for l, i in V]); zr = za[b] + (zb[b] - za[b])*np.clip(shapely.line_locate_point(g[b], pt[a])/ln[b], 0, 1)
-    ok = (d < lim[b]) & (abs((dv[a]*di[b]).sum(1)) > 0.9) & ((abs(zr - z[a]) < 4.5) | (abs(zr - z[a]) < off) & (zr < -1.2) & (np.array([1 not in l["f"][max(0, i-1):i+1] for l, i in V])[a])) & (own[b] != np.array([id(l) for l, _ in V])[a])
+    ok = (d < lim[b]) & (abs((dv[a]*di[b]).sum(1)) > 0.9) & ((abs(zr - z[a]) < most) | (abs(zr - z[a]) < off) & (zr < -1.2) & (np.array([1 not in l["f"][max(0, i-1):i+1] for l, i in V])[a])) & (own[b] != np.array([id(l) for l, _ in V])[a])
+    ok &= d >= least
+    if name: na, nb_ = np.array([l.get("n") or "?" for l, _ in V]), np.array([l.get("n") or "-" for _, _, l in R]); ok &= na[a] == nb_[b]
     src = {}
     for i, zz, dd in sorted(zip(a[ok], zr[ok], d[ok]), key=lambda q: q[2]): src.setdefault(int(i), float(pick(z[i], zz) if pick else zz))
     nk = lambda l, i: (l["k"], round(l["p"][i][0], 1), round(l["p"][i][1], 1)); adj = defaultdict(list)
@@ -203,6 +205,11 @@ def share(kinds, refs, reach, pick=None, fade=50.0, off=4.5):
         dz = done.get(nk(l, i), 0); n += abs(dz) > 0.35; l["p"][i][2] = l["p"][i][2] + dz
     print("one height:", "/".join(kinds), "to", "/".join(refs), "corrected points", n)
 rw = lambda l: OMT.get(l["c"], 6.5)/2
+# carriageways whose asphalt touches are one street: a tree or a van over one of them in the scan must not lift it (more than 3.2 m: one really lies above the other)
+# and the two directions of one street, with the tracks between them, lie at one height
+MAIN = ("primary", "secondary", "tertiary")
+for _ in range(2): share(("road",), ("road",), lambda l: 15.0 if l["c"] in MAIN else 0, lambda z, r: (z + r)/2, off=3.2, most=3.2, least=4.0, name=True)
+for _ in range(2): share(("road",), ("road",), lambda l: rw(l) + 2.5, lambda z, r: z if abs(z) <= abs(r) else r, off=3.2, most=3.2, least=0.8)
 share(("tram",), ("road",), lambda l: rw(l) + 0.6)
 share(("tram",), ("tram",), lambda l: 4.6, lambda z, r: z if abs(z) <= abs(r) else r)
 share(("path",), ("road",), lambda l: rw(l) + 3.5, off=9.0)         # the pavement of an underpass: the scan shows the ground above its wall

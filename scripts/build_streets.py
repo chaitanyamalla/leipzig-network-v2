@@ -129,13 +129,13 @@ class Raised:
                 if k != kind and not (best[i[n]] == 1e9 and Z[n] > .2): continue
                 if D[n] < best[i[n]]: best[i[n]] = D[n] if k == kind else 1e9; out[i[n]] = Z[n]
         return out
-    def carried(s, g, z):                                        # the part of this pavement (z: its height at points) that a deck or the ground carries
+    def carried(s, g, z, deep=.55):                                        # the part of this pavement (z: its height at points) that a deck or the ground carries
         i = s.topt.query(g, predicate="intersects"); w = []
         if len(i):
             c = shapely.intersection(s.topt.geometries[i], g); m = shapely.area(c) > .01; i, c = i[m], c[m]
         if len(i):
             q = shapely.get_coordinates(shapely.centroid(c)); a, b, d = s.top[i, 0], s.top[i, 1] - s.top[i, 0], s.top[i, 2] - s.top[i, 0]; e = q - a[:, :2]; D = b[:, 0]*d[:, 1] - b[:, 1]*d[:, 0]
-            h = a[:, 2] + (e[:, 0]*d[:, 1] - e[:, 1]*d[:, 0])/D*b[:, 2] + (b[:, 0]*e[:, 1] - b[:, 1]*e[:, 0])/D*d[:, 2] - z(q); w = list(shapely.buffer(c[(h > -.55) & (h < .3)], .04))
+            h = a[:, 2] + (e[:, 0]*d[:, 1] - e[:, 1]*d[:, 0])/D*b[:, 2] + (b[:, 0]*e[:, 1] - b[:, 1]*e[:, 0])/D*d[:, 2] - z(q); w = list(shapely.buffer(c[(h > -deep) & (h < .3)], .04))
         q = np.array(g.representative_point().coords); return g.intersection(U(w)) if abs(z(q)[0]) > .45 else g if not w else g.intersection(U([*w, g.difference(U(list(shapely.buffer(c, .02))))]))
     def hole(s, b):
         g = U([s.cut.geometries[i] for i in s.cut.query(b)])
@@ -414,6 +414,29 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
             c = g.centroid
             if not (b0.bounds[0] <= c.x < b0.bounds[2] and b0.bounds[1] <= c.y < b0.bounds[3]): continue
             out.append((k, g.simplify(.03) if t != 1 else g, 3 if t == 2 else 4 if kind == "p" else 0 if t == 1 or len(JX.query(c, predicate="within")) else p.mark))
+    # what stays bare between the asphalt: slits close up, islands and strips in the middle get paving or grass
+    RD = [d for d in done if d[3] == "r" and d[2] != 2]; rs = U([d[1] for d in RD]).buffer(.03, join_style="mitre")
+    if not rs.is_empty:
+        flat_ = CW.intersection(rs.buffer(12)); AS = area(U([rs, flat_])); WK = U([d[1] for d in done if d[2] == 2 or d[3] == "p"]); TR = U([*TB.geometries, *[t.buffer(2.6, cap_style="flat") for t in rl], BED.intersection(rs.buffer(12)), WK])
+        rt_ = STRtree([d[1] for d in RD]); isl = [Polygon(r) for p in polys(AS) for r in p.interiors if Polygon(r).area < 260]; shapely.prepare(rs)
+        bare = area(U([closed(AS, 4.5), closed(area(U([AS, WK])), .8), *isl])).difference(U([AS, TR])); parts = []
+        for g in polys(bare):                                    # long strips in squares: a street rises along them
+            x0_, y0_, x1_, y1_ = g.bounds; slit = g.buffer(-.65).is_empty
+            parts += [(w, slit) for cx in range(int(x0_//12), int(x1_//12) + 1) for cy in range(int(y0_//12), int(y1_//12) + 1) for w in polys(g.intersection(box(cx*12, cy*12, cx*12 + 12, cy*12 + 12)))]
+        for g, slit in parts:
+            if g.area < .04 or not g.intersects(rs.buffer(.1)): continue
+            c = g.representative_point(); q = sorted({RD[j][0] for j in rt_.query(g, predicate="dwithin", distance=1.5)}, key=lambda j: L[j].line.distance(c))
+            q = [j for j in q if L[j].line.distance(c) < L[j].wide + 7] or q[:1]
+            if not q or not (b0.bounds[0] <= c.x < b0.bounds[2] and b0.bounds[1] <= c.y < b0.bounds[3]): continue
+            z = [L[j].at(np.array(c.coords))[2][0] for j in q]
+            if np.ptp(z) > 1: continue
+            k = q[0]
+            if not slit: g = R.carried(g, lambda V: L[k].at(V)[2], 1.3)          # between two bridges there is nothing
+            for w in polys(g):
+                if slit: out.append((k, w.buffer(.04, join_style="mitre").difference(TR), 0)); continue
+                if w.area < 1: continue
+                out.append((k, w.buffer(.04, join_style="mitre"), 5 if w.intersection(GR).area > .5*w.area else 3))
+        out = [(k, w, mk) for k, g, mk in out for w in polys(g)]
     # heights: all streets of one surface have a say, the nearest the most
     rings = [[np.array(r.coords)[:-1] for r in (g.exterior, *g.interiors)] for _, g, _ in out]
     if not out: return [], sides
@@ -426,7 +449,7 @@ def raised(D, b0, SP, GR, CW, BED):                              # -> [(middle, 
     for q, (k, g, mk) in zip(rings, out):
         p = L[k]; rr = []
         for r_ in q: e = n + len(r_); rr.append(np.c_[r_, z[n:e], u[n:e], o[n:e]]); n = e
-        res.append((g.centroid, "w" if mk == 3 else p.sf, mk, float(np.median(p.L + p.R))/2, p.line.length, rr))
+        res.append((g.centroid, "w" if mk == 3 else "t" if mk == 5 else p.sf, 4 if mk == 5 else mk, float(np.median(p.L + p.R))/2, p.line.length, rr))
     return res, sides
 
 

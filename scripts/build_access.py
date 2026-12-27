@@ -4,6 +4,7 @@
 Usage: build_access.py heights.json bridges.json lifts.json OUT.json
   - mapped steps with a height become real stairs (item 19: middle line with heights, width, r: 1 a ramp, d: height of the ground below), with treads, side beams, handrails and posts drawn by the page
   - on railway platforms nothing but the platform itself is ground: earth, banks and walls under stairs and ramps there are taken out
+  - stairs down into a cutting beside the track are solid (s: 1), with a clean floor up to the track; a low platform has a wall behind it
   - lifts (OpenStreetMap highway=elevator, [[lon, lat], ...]) become glass towers from the lowest to the highest way beside them (item 20)
   - on embankments beside stairs there is grass, not pavement
 """
@@ -125,6 +126,72 @@ if gone:
     n = len(items); items = [it for it in items if not (it.get("q") and lost(it))]; stat["pieces of missing footbridges gone"] = n - len(items)
     D["gone"] = [enc([(*p, 0) for p in g.exterior.coords]) for g in polys(void)]          # build_streets.py leaves out the paths in here
 
+# ---- stairs down into a cutting, beside the track: solid down to the platform, and between them and the track a clean floor instead of the scan's leftover slopes
+rail = [LineString(np.array(l["p"])[:, :2]) for l in A_ if l["k"] == "rail" and l.get("n") != "Südsehne" and len(l["p"]) > 1]; RT = STRtree(rail); FLR = []          # (area, floor, [line, heights])
+E_ = [dec(a["q"]) for a in add]; fl = {}
+for n, v in enumerate(E_):
+    e = v[0] if v[0, 2] < v[-1, 2] else v[-1]; t = ptop(e[0], e[1], 1.5)
+    if t is not None and t < -1.5 and abs(e[2] - t) < 1 and np.ptp(v[:, 2]) > 1.2 and not add[n].get("r"): fl[n] = t - TOP
+for _ in range(4):
+    for n, v in enumerate(E_):
+        if n in fl or add[n].get("r"): continue
+        e = v[0] if v[0, 2] < v[-1, 2] else v[-1]
+        for m in list(fl):
+            o = E_[m][E_[m][:, 2].argmax()]
+            if np.hypot(*(o - e)[:2]) < 4 and abs(o[2] - e[2]) < 1: fl[n] = fl[m]; break
+for n, z in fl.items():
+    v = E_[n]; L = LineString(v[:, :2]); m = L.interpolate(.5, normalized=True); q = RT.query(m, predicate="dwithin", distance=11)
+    if not len(q): continue
+    r = min((rail[k] for k in q), key=lambda g: g.distance(m)); u = np.linspace(0, L.length, max(2, int(L.length/2) + 1)); P = shapely.get_coordinates(shapely.line_interpolate_point(L, u)); w = shapely.get_coordinates(shapely.line_interpolate_point(r, shapely.line_locate_point(r, shapely.points(P))))
+    a, b = P[-1] - P[0], w[-1] - w[0]; d = shapely.distance(shapely.points(P), r)
+    if abs(a @ b) < .93*np.hypot(*a)*max(np.hypot(*b), .1) or np.hypot(*b) < .7*np.hypot(*a) or d.min() < 2.9: continue          # only beside the track, not across it
+    g = unary_union([Polygon(np.r_[P, w[::-1]]).buffer(0), L.buffer(add[n]["w"]/2 - .2, cap_style="flat")]).difference(r.buffer(2.0)); FLR.append((g, z, L, v)); add[n]["d"] = [round(z*50)]*len(v); add[n]["s"] = 1; stat["solid stairs"] += 1
+FT = STRtree([f[0] for f in FLR]); floor = unary_union([f[0] for f in FLR]) if FLR else Polygon(); done = []
+def under(j, x, y): g, z, L, v = FLR[j]; return z, float(np.interp(L.project(Point(x, y)), np.r_[0, np.hypot(*np.diff(v[:, :2], axis=0).T).cumsum()], v[:, 2]))
+for n, it in enumerate(items):
+    if it["b"] == 11 and it["t"] and it["c"] != "road":
+        T = dec(it["q"])[undt(it["t"])]; g = shapely.polygons(T[:, :, :2]); q = FT.query(g, predicate="intersects"); by = {}; out = []; hit = False
+        for i, j in zip(*q): by.setdefault(i, []).append(j)
+        for i, t in enumerate(T):
+            r = g[i]
+            if r.area < .1 and np.ptp(t[:, 2]) > .8 and it["c"] != "rail" and len(FT.query(r.centroid, predicate="dwithin", distance=2.2)): hit = True; stat["upright slivers at stairs"] += 1; continue          # stands on edge before the wall
+            for j in by.get(i, []):
+                c = r.intersection(FLR[j][0])
+                if c.area < .02: continue
+                z = zat(t[None], np.array(c.centroid.coords))[0]; lo, hi = under(j, c.centroid.x, c.centroid.y)
+                if lo - .6 < z < hi + .4: r = r.difference(FLR[j][0])
+            if r is g[i]: out.append(t); continue
+            hit = True; stat["ground under stairs cleared"] += 1
+            for w in polys(r):
+                for c in shapely.constrained_delaunay_triangles(w).geoms:
+                    if c.area > .01: e = shapely.get_coordinates(c)[:3]; out.append(np.c_[e, zat(np.repeat(t[None], 3, 0), e)])
+        if hit: it["q"], it["t"] = mesh(out) if out else ([], [])
+    elif it["b"] in (6, 14, 17) and it.get("q") and FLR:
+        v = dec(it["q"]); keep, run = [], [0]; ex = {k: it[k] for k in ("d", "f", "u") if isinstance(it.get(k), list)}
+        for i in range(len(v) - 1):
+            m = (v[i] + v[i+1])/2; bad = False
+            for j in FT.query(Point(m[:2]), predicate="within"): lo, hi = under(j, *m[:2]); bad |= lo - 1 < m[2] < hi + .6
+            if bad:
+                if len(run) > 1: keep.append(run)
+                run = [i + 1]; stat["walls under stairs cleared"] += 1
+            else: run.append(i + 1)
+        if len(run) > 1: keep.append(run)
+        if keep == [list(range(len(v)))]: continue
+        for r in keep: o = {**it, "q": enc(v[r])}; o.update({k: [x[i] for i in (r if len(x) == len(v) else r[:-1])] for k, x in ex.items()}); add.append(o)
+        items[n] = None
+items = [i for i in items if i is not None]
+for _, z, L, v in FLR:                                           # at its upper end the solid stair reaches the abutment of the street
+    h, k = (v[0], v[1]) if v[0, 2] > v[-1, 2] else (v[-1], v[-2]); d = (h - k)[:2]/max(np.hypot(*(h - k)[:2]), .01); n = np.array([-d[1], d[0]])
+    if any(np.hypot(*(w[e] - h)[:2]) < 4 and w is not v for *_, w in FLR for e in (0, -1)): continue
+    for sg in (-1.19, 1.19): add.append({"k": "rail", "c": "wall", "b": 17, "q": enc([(*(h[:2] + n*sg), h[2]), (*(h[:2] + n*sg + d*1.4), h[2])]), "d": [round(z*50)]*2})
+for g, z, L, v in FLR:
+    near = L.buffer(30); walls = [LineString(q_[:, :2]).buffer(.04) for q_ in (dec(i["q"]) for i in items + add if i["b"] in (6, 17) and i.get("q") and len(i["q"]) > 5) if near.intersects(LineString(q_[:, :2])) and len(q_) > 1]
+    have = unary_union([shapely.polygons(k_) for k_ in GT[GS.query(near, predicate="intersects")][:, :, :2]] + [f[0] for f in FLR]).buffer(.02); own = unary_union([p for p, _ in plat if p.distance(L) < 1.5])
+    strip = own.buffer(2.6, join_style="mitre").difference(unary_union([*walls, have, own, *[rail[k].buffer(2.0) for k in RT.query(near)]])).intersection(near)          # between the platform and the wall behind it
+    g = unary_union([g, *[w for w in polys(strip) if w.distance(own) < .1 and w.area > .05]]).buffer(.02)
+    z -= .05; t = [np.c_[shapely.get_coordinates(k)[:3], [z]*3] for w in polys(g.difference(unary_union(done))) for k in shapely.constrained_delaunay_triangles(w).geoms if k.area > .01]; done.append(g)
+    if t: q, t = mesh(t); add.append({"k": "rail", "c": "rail", "b": 11, "q": q, "t": t})
+
 # ---- platforms: no earth, banks, walls or railings of the old ramps on them
 decks = STRtree([g for g in (LineString(dec(it["q"])[:, :2]).buffer(it["w"]/2 + .6) if it["b"] == 1 and len(it["q"]) > 5 else unary_union(list(shapely.polygons(dec(it["q"])[undt(it["t"])][:, :, :2]))).buffer(.6) if it["b"] in (7, 16) else None for it in items) if g is not None])
 PU = [(p.buffer(-.02), v) for p, v in plat]; ways = STRtree([LineString(np.array(l["p"])[:, :2]) for l in H if len(l["p"]) > 1])
@@ -167,6 +234,31 @@ for n, it in enumerate(items):
         if len(k) < len(v): stat["piers gone"] += len(v) - len(k); it["q"] = enc(v[k]); it["d"] = [it["d"][i] for i in k]; it["a"] = [it["a"][i] for i in k]
 items = [i for i in items if i is not None and not (i["b"] == 11 and not i["t"]) and not (i["b"] == 12 and not i["a"])]
 
+# ---- a platform in a cutting has a wall behind it: put back where cleaning took it or the scan never showed one
+WL = STRtree([LineString(v[:, :2]) for v in (dec(i["q"]) for i in items + add if i["b"] in (6, 17) and i.get("q") and len(i["q"]) > 5)])
+for p, v in plat:
+    if v[:, 2].max() + TOP > -1.2: continue
+    way = False; ring = shapely.get_coordinates(p.exterior if p.geom_type == "Polygon" else max(polys(p), key=lambda g: g.area).exterior); ccw = Polygon(ring).exterior.is_ccw; run = []
+    def close():
+        if len(run) > 1:                                          # a metre more at both ends, so that it meets the next wall
+            for e, f, i in ((0, 1, 0), (-1, -2, len(run) + 1)):
+                g = run[e][0] - run[f][0]; g = g/max(np.hypot(*g), .01); q = Point(run[e][0] + g*1.4)
+                if not len(RT.query(q, predicate="dwithin", distance=2.6)): run.insert(i, (run[e][0] + g, *run[e][1:]))
+            add.append({"k": "rail", "c": "wall", "b": 17, "q": enc([(*a, z) for a, z, _ in run]), "d": [round(d*50) for *_, d in run]}); stat["m of wall behind platforms"] += round(sum(np.hypot(*(a[0] - b[0])) for a, b in zip(run, run[1:])))
+        run.clear()
+    for a, b in zip(ring, ring[1:]):
+        L_ = np.hypot(*(b - a)); m = max(1, int(L_/2)); o = np.array([b[1] - a[1], a[0] - b[0]])/max(L_, .01)*(1 if ccw else -1)
+        for c, d in zip(np.linspace(a, b, m + 1), np.linspace(a, b, m + 1)[1:]):
+            mid = (c + d)/2; out_ = mid + o*1.5; top = ptop(*mid, .5); h = zat(GT[k], np.array([out_]*len(k))) if len(k := GS.query(Point(out_), predicate="intersects")) else [0.]
+            z = max(max(h), min(0., max(h) + 9)) if len(k) else 0.
+            if top is None or z - top < .8 or z - top > 9 or min(h) < top + .5 or RT.query(LineString([mid, out_ + o]), predicate="dwithin", distance=1.9).size or ptop(*out_) is not None or all(len(WL.query(LineString([e - o*.6, e + o*2.4]), predicate="intersects")) for e in (c, d)) or len(FT.query(Point(out_), predicate="within")) or any(not add[k].get("s") for k in CO.query(Point(out_), predicate="within")) or (way := any(S[k][:, 2].min() < top + 1.2 for k in PT.query(LineString([mid + o*.5, out_]), predicate="intersects"))):
+                if run and (way or np.hypot(*(d - run[-1][0])) > 6): close()          # a short gap is walled up, a way through stays open
+                continue
+            if run and np.hypot(*(c - run[-1][0])) > 6: close()
+            if not run: run.append((c + o*.05, z, top - TOP))
+            run.append((d + o*.05, z, top - TOP))
+    close()
+
 # ---- no railing across the mouth of a stair
 mouth = STRtree([g.buffer(.7, cap_style="flat") for g in corr])
 for it in items:
@@ -177,7 +269,6 @@ for it in items:
             if f[i] and len(mouth.query(Point((v[i, :2] + v[i+1, :2])/2), predicate="within")): f[i] = 0; stat["mouths opened"] += 1
 
 # ---- no parapet across the tracks where a railway bridge begins or ends
-rail = [LineString(np.array(l["p"])[:, :2]) for l in A_ if l["k"] == "rail" and l.get("n") != "Südsehne" and len(l["p"]) > 1]; RT = STRtree(rail)
 for it in items:
     if it["b"] != 16 or it["k"] != "rail": continue
     for ring, f in zip(it["e"], it["f"]):

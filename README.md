@@ -61,6 +61,7 @@ model of its own, measured in DOM1.
 **Nothing in the way of trains, trams, cars and people.** Four steps keep the ways clear; the whole order is
 `platform_paths.py` (paths and stairs that end on a platform get its height) → `build_structures.py` → `clear_ways.py` (keeps a clear space
 over every track, street and path, gives each its own bed, thins or trims what comes too low) → `build_access.py` (real stairs with treads and
+solid sides in a cutting, walls behind low platforms and
 handrails, open platforms, lifts from `scripts/lifts.json`: a list of `[lon, lat]`) → `build_streets.py` → `list_stops.js` and `build_stops.py`
 (platforms, shelters, signs and waiting people of tram and bus stops, `public/stops.json`) → `build_trees.py` → `clear_trees.py` (no tree on or over a track,
 path, platform or house). Each script tells its arguments at the top.
@@ -83,6 +84,8 @@ directions, crossings and parking spaces are OpenStreetMap data by way of Overtu
 beds apart. The same files hold the lines that cars, people, stops and trees ask "is this a street?". On bridges, on ramps and in cuttings
 the same plan is kept with a height at every corner, so lanes, pavements and tracks stay one surface there too (a pavement never crosses a lane or a track, and never hangs beside a bridge). Outside the city plain streets come from the map tiles. To renew it after some months:
 `scripts/fetch_streets.py DATA_DIR RELEASE`, then `scripts/build_streets.py DATA_DIR public` (about 20 minutes).
+On bridges and ramps the asphalt of all lanes that meet is one surface too: slits between them close up, islands and strips in the middle get paving or grass.
+Both directions of one street, and lanes whose asphalt touches, share one height (`share()` in `scripts/build_structures.py`).
 
 **Trees and green areas:** `public/trees.bin` holds 535,000 trees at their real place and height. `scripts/build_trees.py`
 finds them in the same laser data (surface minus terrain, without buildings, bridges and tracks); infrared aerial photos (GeoSN

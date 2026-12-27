@@ -792,16 +792,17 @@ if (vS.w > 19.5){                                       // markings and kerbs: s
 } else if (vS.w < 2.5 || (vS.w > 4.5 && vS.w < 5.5)){
   // asphalt: large lighter and darker areas, repair patches, fine grain close up
   float broad = sn(vW2*0.06), grain = sn(vW2*9.0) - 0.5;
-  diffuseColor.rgb *= 0.96 + 0.08*broad + 0.12*grain*near;
+  float area = vS.w < 2.5 ? step(8.0, vL.w) : 0.0;          // on bridges and ramps: painted like the finished streets around them, so that no joint shows
+  diffuseColor.rgb *= mix(0.96 + 0.08*broad + 0.12*grain*near, 0.97 + 0.06*sn(vW2*0.05) + 0.10*grain*near, area);
   snowy = 0.45;
   if (vS.w < 2.5 && uPass < 0.5){
-    float ay = abs(vS.y), hw = vS.z, big = step(7.5, 2.0*hw);
+    float ay = abs(vS.y), hw = vS.z, big = step(7.5, 2.0*hw)*(1.0 - area);
     diffuseColor.rgb *= 1.0 - 0.07*lb(0.9, 1.7, abs(ay - hw*0.5 + 0.2)*1.6, 0.5)*big;         // worn wheel tracks
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.63, 0.62, 0.60), lb(hw - 0.28, hw + 1.0, ay, wy)*0.75*step(5.5, 2.0*hw));   // gutter
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.63, 0.62, 0.60), lb(hw - 0.28, hw + 1.0, ay, wy)*0.75*step(5.5, 2.0*hw)*(1.0 - area));   // gutter
     float s0 = vL.y > 0.5 ? vS.x - vL.y : 1e4, s1 = vL.z > 0.5 ? vL.x - vS.x - vL.z : 1e4, s = min(s0, s1);   // metres to the junction area
     float open = step(0.0, s - 5.2);
     float edge = lb(hw - 0.62, hw - 0.47, ay, wy)*big*open;
-    float centre = vS.w < 1.5 ? lb(-0.07, 0.07, vS.y, wy)*(s < 22.0 ? 1.0 : lb(0.0, 3.0, mod(vS.x, 7.5), wx)) : 0.0;
+    float centre = vS.w < 1.5 ? lb(-0.07, 0.07, vS.y, wy)*(s < 22.0 ? 1.0 : lb(0.0, 3.0, mod(vS.x, area > 0.5 ? 9.0 : 7.5), wx)) : 0.0;
     centre *= step(5.8, 2.0*hw)*open;
     // the crossing for pedestrians: two dashed lines; the stop line lies before it, on the right half of the road
     float dash = lb(0.0, 0.5, mod(vS.y, 1.0), wy), ford = (lb(0.6, 0.78, s, wx) + lb(3.6, 3.78, s, wx))*dash*big;
@@ -810,7 +811,7 @@ if (vS.w > 19.5){                                       // markings and kerbs: s
     float m = clamp(max(max(edge, centre), max(ford, stopl)), 0.0, 1.0)*(0.80 + 0.2*sn(vW2*3.0));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.95, 0.92), m*(0.88 - 0.35*uNight));
   }
-  diffuseColor.rgb *= 1.0 - 0.30*uWet;
+  diffuseColor.rgb *= 1.0 - mix(0.30, 0.25, area)*uWet;
 } else if (vS.w < 3.5){
   // pavement: Leipzig's granite slabs in the middle, small stones on both sides, a pale kerb
   float ay = abs(vS.y), e = vS.z - ay, slab = 1.0 - lb(0.02, 0.98, fract(vS.x/1.0), wx), cob = 1.0 - lb(0.12, 0.88, fract(vS.x*5.0), wx*5.0)*lb(0.12, 0.88, fract(vS.y*5.0), wy*5.0);
@@ -846,7 +847,7 @@ else {
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), uSnow*snowy*(0.75 + 0.35*sn(vW2*0.35)));`)
       .replace("#include <dithering_fragment>", FOG_GLSL);
   };
-  mat.customProgramCacheKey = () => "city-street-5";
+  mat.customProgramCacheKey = () => "city-street-6";
   return mat;
 }
 // heights along a line: on bridges, ramps and in trenches (from the page's bridges); 0 elsewhere
@@ -999,7 +1000,7 @@ function buildChunkStreets(list, G, near, key){
     for (const [sf, mk, hw, len, rings] of F.h || []){
       const R = rings.map(q => { const o = []; let x = 0, y = 0, z = 0, u = 0, v = 0; for (let i = 0; i < q.length; i += 5){ x += q[i]; y += q[i+1]; z += q[i+2]; u += q[i+3]; v += q[i+4]; const l = at2([(X0 + x/20)/C_KX, (Y0 + y/20)/C_KY]), w = new THREE.Vector2(l[0], l[1]); w.h = z/50; w.u = u/10; w.v = v/20; o.push(w); } return o; }), all = R.flat();
       const walk = mk === 3, path = mk === 4, lit = path && sf === "a", [k0, ...col] = lit ? ST_LIGHT : ST_FLAT[sf], kind = sf === "a" && (mk === 1 || mk === 2) ? mk : k0, dz = walk || path ? 0.1 : 0.13, {P, C, S, E} = B[walk ? "walkR" : path ? "pathR" : "roadR"];
-      for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; if (i === f[0] && !path) onRoad.push([all[f[0]], all[f[1]], all[f[2]]]); P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 0); }
+      for (const f of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) for (const i of f){ const w = all[i]; if (i === f[0] && !path) onRoad.push([all[f[0]], all[f[1]], all[f[2]]]); P.push(w.x, w.y, w.h + dz); C.push(...col); S.push(w.u, w.v, hw, kind); E.push(len, 0, 0, 9); }
     }
   }
   for (const r of list){
